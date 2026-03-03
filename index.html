@@ -6380,7 +6380,7 @@
                     const source = mapData[state.sourceProvinceId];
 
                     if (target.owner === source.owner) { alert("自国へは送れません"); updateUI(); return; }
-                    if (target.owner === 99) { alert("中立地帯へは送れません"); updateUI(); return; }
+                    if (target.owner == null) { alert("中立地帯へは送れません"); updateUI(); return; }
 
                     // USER REQUEST: Gift is Busho-to-Busho
                     // We need to pick a target busho.
