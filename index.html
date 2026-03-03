@@ -4877,7 +4877,7 @@
                     b.lordId = b.lordName ? lookup[b.lordName] : null;
                     b.parentId = b.parentName ? lookup[b.parentName] : null;
                     if (b.isDaimyo) {
-                        b.owner = b.uid; // Daimyo owns themselves
+                        b.owner = b.uid; // Temporarily set to UID; will be replaced with faction ID below
                         b.lordId = null; // Daimyos have no lord regardless of raw data
                         b.isDiscovered = true;
                     } else {
@@ -4895,11 +4895,23 @@
                     }
                 });
 
+                // Pass 2.5: Create Faction registry and remap owner UIDs to stable faction IDs
+                let uidToFactionId = {};
+                allBushos.filter(b => b.isDaimyo).forEach(b => {
+                    let fid = createFaction(b.uid, b.name + "家");
+                    uidToFactionId[b.uid] = fid;
+                });
+                // Remap all busho owners from daimyo UID to faction ID
+                allBushos.forEach(b => {
+                    if (b.owner != null && uidToFactionId[b.owner] !== undefined) {
+                        b.owner = uidToFactionId[b.owner];
+                    }
+                });
+
                 // Pass 3: Initialize Provinces and set Owners based on Daimyo locations
                 for (let i = 0; i < 68; i++) {
-                    // Find the Daimyo located in this province. If none, look for any busho.
                     let localDaimyo = allBushos.find(b => b.location === i && b.isDaimyo);
-                    let owner = localDaimyo ? localDaimyo.uid : i; // fallback to province ID if completely neutral, though normally impossible with 700.
+                    let owner = localDaimyo ? uidToFactionId[localDaimyo.uid] : null; // Use faction ID; null if no daimyo
 
                     const hist = HISTORICAL_PROVINCE_STATS[i];
 
@@ -4951,17 +4963,16 @@
 
                 // Now make sure player selection overrides
                 if (PLAYER_ID !== null) {
-                    // Need to change the mapData owner of the selected province to PLAYER_Daimyo UID
+                    // Need to change the mapData owner of the selected province to the player's faction ID
                     let playerProv = mapData.find(p => p.id === PLAYER_ID);
                     let playerDaimyo = allBushos.find(b => b.location === PLAYER_ID && b.isDaimyo);
-                    if (playerDaimyo) {
-                        PLAYER_ID = playerDaimyo.uid; // Convert PLAYER_ID from province int to UID string
+                    if (playerDaimyo && uidToFactionId[playerDaimyo.uid]) {
+                        PLAYER_ID = uidToFactionId[playerDaimyo.uid]; // Convert PLAYER_ID from province int to faction ID
                         playerProv.owner = PLAYER_ID;
                         // Force all bushos in player province to serve player
                         allBushos.forEach(b => {
                             if (b.location === playerProv.id && !b.isDaimyo) {
                                 b.owner = PLAYER_ID;
-                                b.lordId = PLAYER_ID;
                             }
                         });
                     }
@@ -5040,7 +5051,13 @@
                 // Standard start allows viewing map first.
             }
 
-            let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoIndex: -1, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [] };
+            let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoIndex: -1, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {} };
+            let nextFactionId = 1;
+            function createFaction(daimyoUid, name) {
+                let id = nextFactionId++;
+                state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name };
+                return id;
+            }
             let currentProvince = null;
             let pendingCommand = null;
             let marketMode = 'sell'; // 'sell' or 'buy'
@@ -5998,34 +6015,32 @@
                     // Sort by total stats (war + int + cha) to find the most capable successor
                     remainingBushos.sort((a, b) => (b.war + b.int + b.cha) - (a.war + a.int + a.cha));
                     let successor = remainingBushos[0];
-                    let newFactionId = successor.uid;
 
                     successor.isDaimyo = true;
+                    remainingBushos.forEach(b => { if (b !== successor) b.isDaimyo = false; });
 
-                    // Update ownership of bushos
-                    remainingBushos.forEach(b => {
-                        b.owner = newFactionId;
-                        b.lordId = newFactionId;
-                        if (b !== successor) b.isDaimyo = false;
-                    });
-
-                    // Update ownership of provinces
-                    mapData.filter(p => p.owner === fallenFactionId).forEach(p => {
-                        p.owner = newFactionId;
-                    });
+                    // Update faction registry (no need to rewrite all owner references!)
+                    if (state.factions[fallenFactionId]) {
+                        state.factions[fallenFactionId].daimyoUid = successor.uid;
+                        state.factions[fallenFactionId].name = successor.name + "家";
+                    }
 
                     log(`主君を失った旧勢力は、${successor.name}を新たな大名として推戴しました！`, 'history');
 
                     if (PLAYER_ID === fallenFactionId) {
-                        PLAYER_ID = newFactionId;
                         log(`あなたは今日から ${successor.name} としてプレイを続行します。`, 'history');
                     }
                 } else {
-                    // Total collapse
+                    // Total collapse - transfer provinces and bushos to conqueror
                     mapData.filter(p => p.owner === fallenFactionId).forEach(p => {
                         p.owner = conquerorFactionId;
                         log(`支配者を完全に失った${p.name} は、${getFactionName(conquerorFactionId)} の支配下に入りました。`, 'info');
                     });
+                    allBushos.filter(b => b.owner === fallenFactionId && b.status === 'alive').forEach(b => {
+                        b.owner = conquerorFactionId;
+                    });
+                    // Remove defunct faction from registry
+                    delete state.factions[fallenFactionId];
                 }
             }
 
@@ -6037,41 +6052,21 @@
                 const val = parseInt(document.getElementById('amount-slider') ? document.getElementById('amount-slider').value : 0);
 
                 if (pendingCommand === 'succession') {
-                    const oldDaimyo = allBushos.find(b => b.uid === PLAYER_ID);
+                    const oldDaimyo = getDaimyo(PLAYER_ID);
                     const newDaimyo = busho;
 
-                    if (!oldDaimyo || newDaimyo.uid === PLAYER_ID) return; // Failsafe
+                    if (!oldDaimyo || newDaimyo === oldDaimyo) return; // Failsafe
 
-                    const oldId = PLAYER_ID;
-                    const newId = newDaimyo.uid;
-
-                    // 1. Update all provinces owned by the old Daimyo
-                    mapData.forEach(prov => {
-                        if (prov.owner === oldId) {
-                            prov.owner = newId;
-                        }
-                    });
-
-                    // 2. Update all bushos loyal to the old Daimyo
-                    allBushos.forEach(b => {
-                        if (b.owner === oldId) {
-                            b.owner = newId;
-                            if (b.lordId === oldId) {
-                                b.lordId = newId;
-                            }
-                        }
-                    });
-
-                    // 3. Swap specific Daimyo flags
+                    // 1. Swap Daimyo flags
                     oldDaimyo.isDaimyo = false;
                     newDaimyo.isDaimyo = true;
 
-                    // Old daimyo becomes a direct retainer to the new daimyo
-                    oldDaimyo.owner = newId;
-                    oldDaimyo.lordId = newId;
-
-                    // 4. Update Global Player ID
-                    PLAYER_ID = newId;
+                    // 2. Update faction registry (no need to rewrite all owner references!)
+                    if (state.factions[PLAYER_ID]) {
+                        state.factions[PLAYER_ID].daimyoUid = newDaimyo.uid;
+                        state.factions[PLAYER_ID].name = newDaimyo.name + "家";
+                    }
+                    // PLAYER_ID remains the same!
 
                     newDaimyo.acted = true;
                     log(`【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
@@ -7054,7 +7049,7 @@
                                 if (parent && parent.status === 'alive') {
                                     // Inherit parent's location and lord/faction
                                     c.location = parent.location;
-                                    c.owner = parent.isDaimyo ? parent.uid : parent.owner;
+                                    c.owner = parent.owner; // Inherit faction ID from parent
                                     assignedOwner = c.owner;
                                     c.isDiscovered = true;
                                     logPrefix = `【元服】${parent.name}の子、${c.name} が元服し、`;
@@ -7217,29 +7212,28 @@
                 updateUI();
             }
 
-            // 大名が存在しない勢力は、最も優秀な武将を大名にする
             function ensureDaimyoExists() {
-                let factions = {}; // ownerId -> []
-                mapData.forEach(p => {
-                    if (!factions[p.owner]) factions[p.owner] = [];
-                    // Collect all commanders for this faction
-                    factions[p.owner].push(...getCommanders(p.id));
-                });
+                // Check each faction in the registry
+                for (let fid in state.factions) {
+                    let faction = state.factions[fid];
+                    let daimyo = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
 
-                for (let ownerId in factions) {
-                    let cmds = factions[ownerId];
-                    if (cmds.length === 0) continue;
-                    let hasDaimyo = cmds.some(c => c.isDaimyo);
+                    if (!daimyo) {
+                        // Daimyo is dead; promote best candidate
+                        let factionBushos = allBushos.filter(b => b.owner === parseInt(fid) && b.status === 'alive');
+                        if (factionBushos.length === 0) continue;
 
-                    if (!hasDaimyo) {
-                        // Promote best candidate (Highest Ambition + Charisma)
-                        cmds.sort((a, b) => (b.cha + b.amb) - (a.cha + a.amb));
-                        let newDaimyo = cmds[0];
+                        factionBushos.sort((a, b) => (b.cha + b.amb) - (a.cha + a.amb));
+                        let newDaimyo = factionBushos[0];
                         newDaimyo.isDaimyo = true;
                         newDaimyo.loyalty = 100;
-                        // If Player faction OR Spectator, log it
-                        if (parseInt(ownerId) === PLAYER_ID || PLAYER_ID === -1) {
-                            log(`【継承】${getFactionName(ownerId)}: 当主不在のため、${newDaimyo.name} が新たな当主となりました！`, 'info');
+
+                        // Update faction registry
+                        faction.daimyoUid = newDaimyo.uid;
+                        faction.name = newDaimyo.name + "家";
+
+                        if (parseInt(fid) === PLAYER_ID || PLAYER_ID === -1) {
+                            log(`【継承】${faction.name}: 当主不在のため、${newDaimyo.name} が新たな当主となりました！`, 'info');
                         }
                     }
                 }
@@ -7452,7 +7446,7 @@
                 // 2. Resolve Instant Win (No Loyalists)
                 if (loyalists.length === 0) {
                     // Instant Independence
-                    let newOwner = 100 + p.id + Math.floor(Math.random() * 1000); // New Faction ID
+                    let newOwner = createFaction(governor.uid, governor.name + "軍"); // New Faction via registry
                     p.owner = newOwner;
                     governor.isDaimyo = true;
 
@@ -7473,7 +7467,7 @@
                 let daimyoInCastle = loyalists.some(c => c.isDaimyo);
 
                 // Determine Roles
-                let newRebelFactionId = 100 + p.id + Math.floor(Math.random() * 1000);
+                let newRebelFactionId = createFaction(governor.uid, governor.name + "軍");
 
                 if (daimyoInCastle) {
                     // A. Loyalists Defend (Daimyo holds Castle)
@@ -8374,9 +8368,12 @@
 
             // --- Loyalty / Relation Helpers ---
 
-            function getDaimyo(ownerId) {
-                // Find busho with isDaimyo in allBushos
-                return allBushos.find(c => c.owner === ownerId && c.isDaimyo && c.status === 'alive');
+            function getDaimyo(factionId) {
+                // Look up daimyo via faction registry
+                let faction = state.factions[factionId];
+                if (!faction) return null;
+                let d = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
+                return d || null;
             }
 
             function getLoyalty(busho) {
@@ -8466,8 +8463,10 @@
                 return p ? p.name : `国${id}`;
             }
 
-            function getFactionName(id) {
-                let d = getDaimyo(id);
+            function getFactionName(factionId) {
+                let faction = state.factions[factionId];
+                if (faction) return faction.name;
+                let d = getDaimyo(factionId);
                 return d ? d.name + "家" : "独立勢力";
             }
 
