@@ -6080,7 +6080,7 @@
 
                     p.gold -= hireCost;
                     busho.owner = PLAYER_ID;
-                    busho.lordId = PLAYER_ID;
+                    busho.lordId = getDaimyo(PLAYER_ID) ? getDaimyo(PLAYER_ID).uid : null;
                     busho.acted = true;
                     log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
                 }
@@ -7069,7 +7069,8 @@
                                     logPrefix = `【元服】${c.name} が元服し、`;
                                 }
 
-                                c.lordId = assignedOwner; // For simplicity, set lord directly to the Daimyo owner
+                                let daimyoForLord = getDaimyo(assignedOwner);
+                                c.lordId = daimyoForLord ? daimyoForLord.uid : null; // Set lord to faction's daimyo UID
 
                                 if (assignedOwner === PLAYER_ID) {
                                     log(`${logPrefix}当家に仕官しました！`, 'history');
@@ -8064,33 +8065,15 @@
                         const newDaimyo = bestAction.data;
 
                         if (oldDaimyo && newDaimyo && oldDaimyo.uid !== newDaimyo.uid) {
-                            const oldId = oldDaimyo.uid;
-                            const newId = newDaimyo.uid;
-
-                            // 1. Update all provinces owned by the old Daimyo
-                            mapData.forEach(prov => {
-                                if (prov.owner === oldId) {
-                                    prov.owner = newId;
-                                }
-                            });
-
-                            // 2. Update all bushos loyal to the old Daimyo
-                            allBushos.forEach(b => {
-                                if (b.owner === oldId) {
-                                    b.owner = newId;
-                                    if (b.lordId === oldId) {
-                                        b.lordId = newId;
-                                    }
-                                }
-                            });
-
-                            // 3. Swap specific Daimyo flags
+                            // 1. Swap Daimyo flags
                             oldDaimyo.isDaimyo = false;
                             newDaimyo.isDaimyo = true;
 
-                            // Old daimyo becomes a direct retainer to the new daimyo
-                            oldDaimyo.owner = newId;
-                            oldDaimyo.lordId = newId;
+                            // 2. Update faction registry (no need to rewrite all owner references!)
+                            if (state.factions[p.owner]) {
+                                state.factions[p.owner].daimyoUid = newDaimyo.uid;
+                                state.factions[p.owner].name = newDaimyo.name + "家";
+                            }
 
                             oldDaimyo.acted = true;
                             log(`[AI] 【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
@@ -8116,7 +8099,8 @@
                         let hireCost = ronin.war + ronin.int + ronin.cha;
                         p.gold -= hireCost;
                         ronin.owner = p.owner;
-                        ronin.lordId = p.owner;
+                        let hireDaimyo = getDaimyo(p.owner);
+                        ronin.lordId = hireDaimyo ? hireDaimyo.uid : null;
                         actor.acted = true;
                         log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(hireCost)}貫で召抱えました`, 'success');
                         updateUI();
