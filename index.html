@@ -213,9 +213,9 @@
 
         #modal-content {
             background: var(--bg-modal);
-            width: 800px;
+            width: 900px;
             /* Wider for tabs */
-            height: 600px;
+            max-height: 85vh;
             border-radius: 2px;
             border: 1px solid #555;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
@@ -228,7 +228,7 @@
         /* Modal Header */
         .modal-header-bar {
             background: linear-gradient(to right, #222, #333);
-            padding: 10px 20px;
+            padding: 5px 15px;
             border-bottom: 1px solid #444;
             display: flex;
             justify-content: space-between;
@@ -236,7 +236,7 @@
         }
 
         .modal-title {
-            font-size: 1.3em;
+            font-size: 1.1em;
             color: var(--text-main);
             font-weight: bold;
         }
@@ -255,35 +255,34 @@
 
         /* Stats Dashboard */
         .modal-dashboard {
-            display: grid;
-            grid-template-columns: repeat(5, 1fr);
-            gap: 10px;
-            padding: 15px 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px 12px;
+            padding: 4px 12px;
             background: rgba(0, 0, 0, 0.2);
             border-bottom: 1px solid var(--border-light);
         }
 
         .stat-card {
-            text-align: center;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
         }
 
         .stat-label {
-            font-size: 0.75em;
+            font-size: 0.7em;
             color: var(--text-muted);
-            display: block;
-            margin-bottom: 2px;
         }
 
         .stat-value {
-            font-size: 1.1em;
+            font-size: 0.85em;
             font-weight: bold;
         }
 
         .progress-bar-bg {
-            width: 100%;
+            width: 50px;
             height: 4px;
             background: #444;
-            margin-top: 5px;
             border-radius: 2px;
         }
 
@@ -302,7 +301,7 @@
 
         /* Left Panel: Busho List */
         .left-panel {
-            width: 250px;
+            width: 220px;
             background: #222;
             border-right: 1px solid #444;
             display: flex;
@@ -310,8 +309,8 @@
         }
 
         .left-panel-header {
-            padding: 10px;
-            font-size: 0.9em;
+            padding: 4px 8px;
+            font-size: 0.8em;
             font-weight: bold;
             border-bottom: 1px solid #333;
             color: var(--accent-gold);
@@ -326,8 +325,8 @@
 
         .busho-card {
             background: #333;
-            margin-bottom: 5px;
-            padding: 8px;
+            margin-bottom: 2px;
+            padding: 4px 6px;
             border-radius: 2px;
             border: 1px solid transparent;
             cursor: pointer;
@@ -349,17 +348,17 @@
 
         .busho-name {
             font-weight: bold;
-            font-size: 0.9em;
+            font-size: 0.8em;
             display: flex;
             justify-content: space-between;
         }
 
         .busho-stats {
-            font-size: 0.75em;
+            font-size: 0.7em;
             color: #aaa;
-            margin-top: 3px;
+            margin-top: 1px;
             display: flex;
-            gap: 8px;
+            gap: 6px;
         }
 
         /* Right Panel: Tabs & Actions */
@@ -378,14 +377,14 @@
 
         .tab-btn {
             flex: 1;
-            padding: 12px;
+            padding: 6px;
             background: none;
             border: none;
             color: #888;
             cursor: pointer;
             font-weight: bold;
-            font-size: 0.9em;
-            border-bottom: 3px solid transparent;
+            font-size: 0.8em;
+            border-bottom: 2px solid transparent;
             transition: all 0.2s;
         }
 
@@ -402,7 +401,7 @@
 
         .tab-content {
             flex: 1;
-            padding: 20px;
+            padding: 8px;
             overflow-y: auto;
             display: none;
         }
@@ -413,63 +412,60 @@
 
         /* Command Grid */
         .cmd-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
         }
 
         .cmd-btn {
             background: #3a3a3a;
             border: 1px solid #555;
             color: #ecf0f1;
-            padding: 15px;
-            border-radius: 4px;
+            padding: 6px 10px;
+            border-radius: 3px;
             cursor: pointer;
-            display: flex;
-            flex-direction: column;
+            display: inline-flex;
             align-items: center;
-            gap: 5px;
-            transition: all 0.2s;
+            gap: 4px;
+            transition: all 0.15s;
+            font-size: 0.8em;
         }
 
         .cmd-btn:hover {
             background: #4a4a4a;
             border-color: #777;
-            transform: translateY(-2px);
         }
 
         .cmd-btn:active {
-            transform: translateY(0);
+            background: #555;
         }
 
         .cmd-btn.disabled {
             opacity: 0.35;
             cursor: not-allowed;
             pointer-events: none;
-            transform: none;
         }
 
         .cmd-icon {
-            font-size: 1.5em;
-            margin-bottom: 5px;
+            font-size: 1em;
         }
 
         .cmd-label {
-            font-size: 0.9em;
+            font-size: 0.85em;
             font-weight: bold;
         }
 
         .cmd-cost {
-            font-size: 0.75em;
-            color: #bbb;
+            font-size: 0.7em;
+            color: #999;
         }
 
         /* Action Panel (Bottom) */
         #action-execution-panel {
             background: #202020;
-            padding: 15px 20px;
+            padding: 8px 12px;
             border-top: 1px solid #444;
-            min-height: 80px;
+            min-height: 50px;
             display: flex;
             flex-direction: column;
             justify-content: center;
@@ -968,7 +964,7 @@
             <button id="end-turn-btn" onclick="endTurn()">ターン終了</button>
             <div style="position: relative;">
                 <button id="sys-mailbox-btn" onclick="openMailboxList()"
-                    style="background:#8e44ad; color:white; border:none; padding:15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:1.2em; width: 15ch; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: background 0.2s;">書状</button>
+                    style="background:#8e44ad; color:white; border:none; padding:10px 15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9em; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: background 0.2s;">書状</button>
                 <div id="sys-mailbox-badge"
                     style="position: absolute; top: -8px; right: -8px; background: #e74c3c; color: white; border-radius: 50%; width: 24px; height: 24px; font-size: 0.9em; font-weight: bold; display: flex; justify-content: center; align-items: center; display: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); border: 2px solid #2c3e50;">
                     0</div>
