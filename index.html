@@ -4043,14 +4043,16 @@
             // Attacker in pending battles (this month's declared attacks)
             if (state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
 
-            // Defender: province is target of pending battle
-            if (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === loc)) return true;
+            // Defender: province is target of pending battle AND busho belongs to defending faction
+            if (state.pendingBattles && state.pendingBattles.some(b =>
+                b.targetProvince.id === loc && b.targetProvince.factionId === busho.factionId
+            )) return true;
 
-            // Active war (ongoing from previous month): attacker or castle advisor
+            // Active war (ongoing from previous month): attacker, castle advisor, or defender
             if (state.activeWars && state.activeWars.some(w =>
                 w.units.some(u => u.bushoUid === uid) ||
                 (w.castleAdvisorUids || []).includes(uid) ||
-                w.targetProvinceId === loc
+                (w.targetProvinceId === loc && w.targetFactionId === busho.factionId)
             )) return true;
 
             return false;
@@ -8820,7 +8822,7 @@
                         hex.onclick = () => battleSystem.onHexClick(r, c);
 
                         // Storage
-                        this.cells.set(`${r},${c} `, {
+                        this.cells.set(`${r},${c}`, {
                             r: r, c: c,
                             el: hex,
                             unit: null,
@@ -8833,7 +8835,7 @@
                 }
             }
 
-            getCell(r, c) { return this.cells.get(`${r},${c} `); }
+            getCell(r, c) { return this.cells.get(`${r},${c}`); }
 
             clearHighlights() {
                 this.cells.forEach(cell => {
@@ -9893,7 +9895,7 @@
                 let costs = new Map(); // "r,c" -> minCost
                 let queue = [{ r: startR, c: startC, cost: 0 }];
 
-                costs.set(`${startR},${startC} `, 0);
+                costs.set(`${startR},${startC}`, 0);
                 this.grid.clearHighlights();
 
                 while (queue.length > 0) {
@@ -10954,7 +10956,7 @@
                 let moves = [];
                 let costs = new Map();
                 let queue = [{ r: unit.r, c: unit.c, cost: 0 }];
-                costs.set(`${unit.r},${unit.c} `, 0);
+                costs.set(`${unit.r},${unit.c}`, 0);
 
                 let maxMove = unit.move;
                 if (this.timePhase === 'Night') maxMove = Math.max(1, maxMove - 1);
@@ -10964,7 +10966,7 @@
                     queue.sort((a, b) => a.cost - b.cost);
                     let current = queue.shift();
 
-                    moves.push({ r: current.r, c: current.c });
+                    if (current.cost > 0) moves.push({ r: current.r, c: current.c });
 
                     let neighbors = this.getNeighbors(current.r, current.c, 1);
                     for (let n of neighbors) {
