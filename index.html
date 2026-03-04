@@ -8367,11 +8367,8 @@
             }
 
             function getLoyalty(busho) {
-                // Find factionId of busho
                 let daimyo = getDaimyo(busho.factionId);
-                if (!daimyo) return 50;
-                if (daimyo === busho) return 100;
-                return getRelation(busho.uid, daimyo.uid);
+                return getRelation(busho.uid, daimyo ? daimyo.uid : busho.uid);
             }
 
             function getRelationWithPlayer(busho) {
