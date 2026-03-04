@@ -6481,7 +6481,35 @@
 
 
             async function resolvePendingBattles() {
-                // First, resolve any continuing wars (activeWars)
+                // First, merge reinforcements: pendingBattles targeting same province as activeWar
+                if (state.activeWars && state.activeWars.length > 0 && state.pendingBattles && state.pendingBattles.length > 0) {
+                    let remainingPending = [];
+                    for (let pb of state.pendingBattles) {
+                        let existingWar = state.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
+                        if (existingWar) {
+                            // Merge attackers as new units into the existing war
+                            pb.attackers.forEach(busho => {
+                                existingWar.units.push({
+                                    bushoUid: busho.uid,
+                                    factionId: busho.factionId,
+                                    r: 0, c: 0, // Will be placed by resumeBattle
+                                    hp: busho.soldiers,
+                                    maxHp: busho.soldiers,
+                                    rice: Math.floor(pb.carriedRice / Math.max(1, pb.attackers.length)),
+                                    gold: Math.floor(pb.carriedGold / Math.max(1, pb.attackers.length)),
+                                    type: 'inf', range: 1, move: 2,
+                                    isReinforcement: true // Flag for resumeBattle to place on edge
+                                });
+                            });
+                            log(`【援軍到着】${pb.targetProvince.name}の戦場に${pb.attackers.length}部隊の援軍が合流しました！`, 'success');
+                        } else {
+                            remainingPending.push(pb);
+                        }
+                    }
+                    state.pendingBattles = remainingPending;
+                }
+
+                // Process continuing wars (activeWars)
                 if (state.activeWars && state.activeWars.length > 0) {
                     let wars = [...state.activeWars];
                     state.activeWars = []; // Clear before processing (stalemate will re-add)
@@ -6490,6 +6518,18 @@
                         let targetProv = mapData.find(p => p.id === war.targetProvinceId);
                         let sourceProv = mapData.find(p => p.id === war.sourceProvinceId);
                         if (!targetProv || !sourceProv) continue;
+
+                        // Alliance check: if target province is now owned by an ally or self, cancel war
+                        let attackerFactions = [...new Set(war.units.filter(u => u.factionId !== war.targetFactionId).map(u => u.factionId))];
+                        let allAllied = attackerFactions.every(fid => {
+                            if (fid === targetProv.factionId) return true;
+                            let p = mapData.find(mp => mp.factionId === fid);
+                            return p && p.allies.includes(targetProv.factionId);
+                        });
+                        if (allAllied) {
+                            log(`【戦争終結】${targetProv.name}は同盟国の支配下に。戦争は終結しました。`, 'info');
+                            continue;
+                        }
 
                         // Check if any attackers are still alive
                         let hasLiveAttackers = war.units.some(u => u.factionId !== war.targetFactionId && u.hp > 0);
@@ -9026,9 +9066,10 @@
                     this.weather = warData.weather || '晴';
                     this.timePhase = warData.timePhase || 'Morning';
 
-                    // Determine Auto-Play
+                    // Determine Auto-Play — check ALL participating factions
                     this.playerFactionId = null;
-                    if (sourceProvince.factionId === PLAYER_ID || targetProvince.factionId === PLAYER_ID) {
+                    let participatingFactions = [...new Set(warData.units.map(u => u.factionId))];
+                    if (participatingFactions.includes(PLAYER_ID) || sourceProvince.factionId === PLAYER_ID || targetProvince.factionId === PLAYER_ID) {
                         this.playerFactionId = PLAYER_ID;
                     }
                     this.autoPlay = (this.playerFactionId === null);
@@ -9044,26 +9085,52 @@
                     // Re-initialize the hex grid for the same province
                     this.grid.init(targetProvince.terrain, targetProvince.id);
 
+                    // Track reinforcement count
+                    let reinforcementCount = 0;
+
                     // Restore units from serialized data
-                    warData.units.forEach(savedUnit => {
+                    warData.units.forEach((savedUnit, idx) => {
                         let busho = allBushos.find(b => b.uid === savedUnit.bushoUid);
                         if (!busho || busho.status !== 'alive') return; // Skip dead bushos
 
-                        let u = {
-                            busho: busho,
-                            factionId: savedUnit.factionId || savedUnit.side, // backward compat
-                            r: savedUnit.r,
-                            c: savedUnit.c,
-                            type: savedUnit.type,
-                            maxHp: savedUnit.maxHp,
-                            hp: savedUnit.hp,   // Restored HP (includes damage from previous month)
-                            range: savedUnit.range,
-                            move: savedUnit.move,
-                            acted: false,
-                            gold: savedUnit.gold,
-                            rice: savedUnit.rice,
-                            id: Math.random().toString(36).substr(2, 9)
-                        };
+                        let u;
+                        if (savedUnit.isReinforcement) {
+                            // Create proper unit from busho (reinforcements need full type calc)
+                            u = this.createUnit(busho, savedUnit.factionId, 0, 0);
+                            u.gold = savedUnit.gold;
+                            u.rice = savedUnit.rice;
+
+                            // Place at edge (like new attacker arriving)
+                            let spawnR = 0, spawnC = reinforcementCount % this.grid.cols;
+                            let foundSpawn = false;
+                            for (let depth = 0; depth < this.grid.rows && !foundSpawn; depth++) {
+                                spawnR = depth;
+                                spawnC = (reinforcementCount + depth) % this.grid.cols;
+                                let cell = this.grid.getCell(spawnR, spawnC);
+                                if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain') {
+                                    foundSpawn = true;
+                                }
+                            }
+                            u.r = spawnR;
+                            u.c = spawnC;
+                            reinforcementCount++;
+                        } else {
+                            u = {
+                                busho: busho,
+                                factionId: savedUnit.factionId || savedUnit.side, // backward compat
+                                r: savedUnit.r,
+                                c: savedUnit.c,
+                                type: savedUnit.type,
+                                maxHp: savedUnit.maxHp,
+                                hp: savedUnit.hp,   // Restored HP (includes damage from previous month)
+                                range: savedUnit.range,
+                                move: savedUnit.move,
+                                acted: false,
+                                gold: savedUnit.gold,
+                                rice: savedUnit.rice,
+                                id: Math.random().toString(36).substr(2, 9)
+                            };
+                        }
 
                         // Validate position is on valid terrain
                         let cell = this.grid.getCell(u.r, u.c);
