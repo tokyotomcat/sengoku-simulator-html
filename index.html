@@ -6487,7 +6487,20 @@
             }
 
             updateUI();
-            if (currentProvince) renderCommandPanel(currentProvince);
+            if (currentProvince) {
+                renderCommandPanel(currentProvince);
+                // Refresh province dashboard stats in the modal
+                const p = currentProvince;
+                const el = (id) => document.getElementById(id);
+                if (el('dash-gold')) el('dash-gold').innerText = strKan(p.gold) + '貫';
+                if (el('dash-rice')) el('dash-rice').innerText = p.rice + '石';
+                if (el('dash-soldiers')) el('dash-soldiers').innerText = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                if (el('dash-power')) el('dash-power').innerText = p.power;
+                if (el('dash-commerce')) el('dash-commerce').innerText = p.commerce;
+                if (el('dash-guns')) el('dash-guns').innerText = p.guns || 0;
+                if (el('dash-horses')) el('dash-horses').innerText = p.horses || 0;
+                if (el('dash-bows')) el('dash-bows').innerText = p.bows || 0;
+            }
         }
 
         function getBestAgent(targetId) {
