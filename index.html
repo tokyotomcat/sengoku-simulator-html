@@ -3997,7 +3997,7 @@
                     morale: 50 + Math.floor(Math.random() * 30),
 
                     tactic: tactic,
-                    loyalty: (factionId === PLAYER_ID) ? 90 : 50 + Math.floor(Math.random() * 40),
+                    loyalty: 50 + Math.floor(Math.random() * 40),
 
                     type: "混成", // Legacy field just in case, or for main type display
                     policy: 'neutral',
@@ -6388,9 +6388,6 @@
                 }
 
                 state.selectingTarget = false;
-
-
-                state.selectingTarget = false;
                 const source = mapData[state.sourceProvinceId];
                 let sourceCommanders = getCommanders(source.id);
                 let indices = [state.activeBushoIndex, ...state.followers];
@@ -6419,11 +6416,14 @@
                 } else if (source.allies.includes(target.factionId)) {
                     // Friendly Fire Prevention
                     alert("同盟国へは攻撃できません！");
-                    // Return troops
-                    source.commanders.push(...movingBushos);
+                    // Refund: reset acted flags and return resources
+                    movingBushos.forEach(b => { b.acted = false; });
                     source.rice += 10; source.gold += state.valGold; source.rice += state.valRice; // Refund
                     updateUI();
                 } else {
+                    // Move attackers to target province immediately
+                    movingBushos.forEach(b => moveBusho(b, target.id));
+
                     // Queue for End-of-Month Resolution
                     state.pendingBattles.push({
                         attackers: movingBushos,
@@ -6438,7 +6438,6 @@
                 }
             }
 
-            // 戦闘処理 & レポート (Async)
             // 戦闘処理 & レポート (Async)
             function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null) {
                 return new Promise((resolve) => {
@@ -7931,8 +7930,8 @@
                             }
                         });
 
-                        // Remove from Province is handled by moveBusho in BattleSystem (via -99 location)
-                        // We don't need to manually remove them from p.commanders anymore!
+                        // Move attackers to target province immediately
+                        moving.forEach(b => moveBusho(b, target.id));
 
                         let cGold = Math.floor(p.gold * 0.3);
                         let cRice = Math.floor(p.rice * 0.3);
@@ -8295,7 +8294,38 @@
             }
 
             function showBushoSelectorForDiplomacy(targetProvId) {
-                alert("外交対象の武将選択機能は現在準備中です。");
+                // Diplomacy target selection - find daimyo of target province
+                let targetProv = mapData.find(p => p.id === targetProvId);
+                if (!targetProv) { state.selectingTarget = false; state.commandType = null; updateUI(); return; }
+
+                let targetDaimyo = getDaimyo(targetProv.factionId);
+                if (!targetDaimyo) {
+                    alert("対象勢力の大名が見つかりません。");
+                    state.selectingTarget = false; state.commandType = null; updateUI(); return;
+                }
+
+                // Use the daimyo as the default diplomacy target
+                let source = mapData[state.sourceProvinceId];
+                let agent = getCommanders(source.id)[state.activeBushoIndex];
+
+                if (state.diploType === 'alliance') {
+                    // Alliance request → send immediately to the daimyo
+                    let delay = Math.max(0, getProvinceDistance(source.id, targetProvId) - 1);
+                    queueMail({
+                        type: 'alliance_req',
+                        fromFactionId: source.factionId,
+                        fromProvId: source.id,
+                        toFactionId: targetProv.factionId,
+                        toProvId: targetProvId,
+                        actorUid: agent.uid,
+                        targetUid: targetDaimyo.uid,
+                        data: {}
+                    }, delay);
+                    source.gold -= 100;
+                    agent.acted = true;
+                    log(`${agent.name} が ${getFactionName(targetProv.factionId)} へ同盟の使者を派遣しました。`, 'info');
+                }
+
                 state.selectingTarget = false;
                 state.commandType = null;
                 updateUI();
@@ -8359,7 +8389,8 @@
                 const p = currentProvince;
                 const c = getCommanders(p.id)[state.activeBushoIndex];
                 c.isDelegated = !c.isDelegated;
-                document.getElementById('btn-delegate').innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
+                const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
+                if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
                 renderBushoList(); // Re-render to show [委]
             }
 
@@ -8571,7 +8602,7 @@
                                     war: 30 + Math.floor(Math.random() * 20),
                                     int: 10,
                                     cha: 10,
-                                    troops: { inf: soldiersPerUnit, cav: 0, gun: 0 },
+                                    troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
                                     soldiers: soldiersPerUnit,
                                     maxSoldiers: soldiersPerUnit,
                                     loyalty: 0,
@@ -8588,7 +8619,7 @@
                             log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
 
                             if (!battleSystem.active) {
-                                battleSystem.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
+                                battleSystem.startBattle(ikkiUnits, p, stealGold, stealRice, p, false /* isCivilWar */, null /* onComplete */, true /* isIkki */);
                             }
                         }
                     });
@@ -8845,7 +8876,7 @@
 
                     // Calculate Supply Per Unit
                     let atkCount = attackers.length;
-                    let defCount = explicitDefenders ? explicitDefenders.length : getCommanders(targetProvince.id).length;
+                    let defCount = explicitDefenders ? explicitDefenders.length : getCommanders(targetProvince.id).filter(c => !attackers.includes(c)).length;
 
                     let atkGoldPer = Math.floor(carriedGold / Math.max(1, atkCount));
                     let atkRicePer = Math.floor(carriedRice / Math.max(1, atkCount));
@@ -8916,8 +8947,8 @@
                     // If no castle (e.g., failsafe), place dynamically based on defender edge (opposite of attacker)
                     let defEdge = (atkEdge === 'West') ? 'East' : (atkEdge === 'East') ? 'West' : (atkEdge === 'North') ? 'South' : 'North';
 
-                    // Deploy Defenders around Castle
-                    let defCommanders = this.explicitDefenders || getCommanders(targetProvince.id);
+                    // Deploy Defenders around Castle (exclude attackers who may be at the same location)
+                    let defCommanders = this.explicitDefenders || getCommanders(targetProvince.id).filter(c => !attackers.includes(c));
                     defCommanders.forEach((busho, i) => {
                         let placed = false;
                         for (let radius = 0; radius < 15 && !placed; radius++) {
@@ -9686,9 +9717,9 @@
                     let attackers = this.units.filter(u => u.side === 'atk').map(u => u.busho);
                     let battleDefenders = this.units.filter(u => u.side === 'def').map(u => u.busho);
 
-                    // Non-combatants are those in targetProvince who didn't fight
+                    // Non-combatants are those in targetProvince who didn't fight (exclude attackers)
                     // In civil wars, use explicitDefenders to avoid mixing factions
-                    let allDefendersInProv = this.explicitDefenders || getCommanders(this.targetProvince.id);
+                    let allDefendersInProv = this.explicitDefenders || getCommanders(this.targetProvince.id).filter(c => !attackers.includes(c));
                     // Note: battleDefenders are already in `allDefendersInProv` usually, unless they came from elsewhere?
                     // Defenders always come from targetProvince.
                     let nonCombatants = allDefendersInProv.filter(c => !battleDefenders.includes(c));
@@ -9855,7 +9886,8 @@
                                 } else {
                                     // Defeat Logic (Dead or Captured)
                                     if (Math.random() < 0.5) {
-                                        c.loyalty = Math.max(0, c.loyalty - 20);
+                                        let daimyo = getDaimyo(c.factionId);
+                                        if (daimyo) modRelation(c.uid, daimyo.uid, -20);
                                         returners.push(c);
                                         moveBusho(c, this.sourceProvince.id); // Limped back
                                     } else {
@@ -9868,7 +9900,8 @@
                                                 this.pendingCaptives.push(c);
                                                 setBushoStatus(c, 'alive');
                                             } else {
-                                                c.loyalty = Math.max(10, c.loyalty - 40);
+                                                let oldDaimyo = getDaimyo(c.factionId);
+                                                if (oldDaimyo) modRelation(c.uid, oldDaimyo.uid, -40);
                                                 setBushoFaction(c, this.targetProvince.factionId);
                                                 moveBusho(c, this.targetProvince.id); // Stay in jail
                                                 setBushoStatus(c, 'alive'); // Prisoner
@@ -9968,7 +10001,8 @@
 
                     if (action === 'hire') {
                         setBushoFaction(captive, PLAYER_ID);
-                        captive.loyalty = 30; // Starts low
+                        let playerDaimyo = getDaimyo(PLAYER_ID);
+                        if (playerDaimyo) modRelation(captive.uid, playerDaimyo.uid, -20); // Starts with low relation
                         moveBusho(captive, this.targetProvince.id);
                         this.log(`【録用】${captive.name} を配下に加えました。`);
                     } else if (action === 'release') {
