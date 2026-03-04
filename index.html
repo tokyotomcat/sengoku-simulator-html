@@ -4041,7 +4041,7 @@
             function setBushoStatus(busho, status) {
                 busho.status = status; // 'alive', 'dead', 'captured'
                 if (status === 'dead') {
-                    busho.location = 99; // Remove from map
+                    busho.location = null; // Remove from map
                 }
             }
             // -----------------------------------------
@@ -5557,7 +5557,7 @@
                             </button>
                         </div>` : ''}
                         
-                        ${(isOwn && !isRonin && allBushos.find(b => b.uid === PLAYER_ID && b.location === p.id) && busho.uid !== PLAYER_ID) ? `
+                        ${(isOwn && !isRonin && (() => { let d = getDaimyo(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
                         <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
                             <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
                             <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" onclick="prepCommand('succession')">
@@ -7200,7 +7200,7 @@
                 if (PLAYER_ID !== -1) {
                     const pCount = mapData.filter(p => p.factionId === PLAYER_ID).length;
                     if (pCount === 0) { state.gameOver = true; alert("ゲームオーバー"); }
-                    else if (pCount === 9) { state.gameOver = true; alert("天下統一！"); }
+                    else if (pCount === mapData.length) { state.gameOver = true; alert("天下統一！"); }
                 } else {
                     // Spectator Check: Game Over if one faction owns all
                     const uniqueFactionIds = new Set(mapData.map(p => p.factionId));
@@ -8232,7 +8232,8 @@
                             type: 'bribe_req',
                             fromFactionId: p.factionId,
                             fromProvId: p.id,
-                            toProvId: province.id, // Direct to Busho, no toFactionId
+                            toFactionId: province.factionId,
+                            toProvId: province.id,
                             actorUid: actor.uid,
                             targetUid: target.uid,
                             data: { amount: 500 }
