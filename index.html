@@ -5130,6 +5130,15 @@
                 // Restore PLAYER_ID
                 PLAYER_ID = data.PLAYER_ID;
 
+                // Reconnect pendingBattles object references (JSON.parse breaks them)
+                if (state.pendingBattles) {
+                    state.pendingBattles.forEach(pb => {
+                        pb.targetProvince = mapData.find(p => p.id === pb.targetProvince.id);
+                        pb.sourceProvince = mapData.find(p => p.id === pb.sourceProvince.id);
+                        pb.attackers = pb.attackers.map(a => allBushos.find(b => b.uid === a.uid)).filter(Boolean);
+                    });
+                }
+
                 // Reset UI state
                 state.selectingTarget = false;
                 state.activeBushoUid = null;
