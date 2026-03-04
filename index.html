@@ -6021,7 +6021,7 @@
                     successor.isDaimyo = true;
                     remainingBushos.forEach(b => { if (b !== successor) b.isDaimyo = false; });
 
-                    // Update faction registry (no need to rewrite all factionId references!)
+                    // Update faction registry
                     if (state.factions[fallenFactionId]) {
                         state.factions[fallenFactionId].daimyoUid = successor.uid;
                         state.factions[fallenFactionId].name = successor.name + "家";
@@ -6031,6 +6031,35 @@
 
                     if (PLAYER_ID === fallenFactionId) {
                         log(`あなたは今日から ${successor.name} としてプレイを続行します。`, 'history');
+                    }
+
+                    // Rally: check if faction still has territory
+                    let hasTerritory = mapData.some(p => p.factionId === fallenFactionId);
+                    if (!hasTerritory) {
+                        // Faction lost all territory — rally to daimyo's location or allied territory
+                        let daimyoLoc = successor.location;
+                        let rallyPoint = daimyoLoc;
+
+                        // If daimyo's current location is not friendly, find allied territory
+                        let daimyoProv = mapData.find(p => p.id === daimyoLoc);
+                        if (!daimyoProv || (daimyoProv.factionId !== fallenFactionId)) {
+                            // Find an allied province to rally to
+                            let factionProv = mapData.find(mp => mp.factionId === fallenFactionId);
+                            let allies = factionProv ? factionProv.allies : (state.factions[fallenFactionId] ? state.factions[fallenFactionId].allies || [] : []);
+                            let alliedProv = mapData.find(p => allies.includes(p.factionId));
+                            if (alliedProv) {
+                                rallyPoint = alliedProv.id;
+                            } else if (daimyoProv) {
+                                rallyPoint = daimyoProv.id; // Stay where they are
+                            }
+                        }
+
+                        // Move all remaining busho to rally point
+                        remainingBushos.forEach(b => {
+                            moveBusho(b, rallyPoint);
+                        });
+
+                        log(`${getFactionName(fallenFactionId)} は全領土を失いましたが、残党は${mapData.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
                     }
                 } else {
                     // Total collapse - transfer provinces and bushos to conqueror
@@ -6419,19 +6448,12 @@
                 // コスト
                 source.rice -= 10; source.gold -= state.valGold; source.rice -= state.valRice;
 
-                if (target.factionId === PLAYER_ID) {
-                    // Move to target
+                if (target.factionId === PLAYER_ID || source.allies.includes(target.factionId)) {
+                    // Move to own or allied territory
                     movingBushos.forEach(b => moveBusho(b, target.id));
 
                     target.gold += state.valGold; target.rice += state.valRice;
                     log(`武将${movingBushos.length}名が${target.name} へ移動完了。`, 'success');
-                    updateUI();
-                } else if (source.allies.includes(target.factionId)) {
-                    // Friendly Fire Prevention
-                    alert("同盟国へは攻撃できません！");
-                    // Refund: reset acted flags and return resources
-                    movingBushos.forEach(b => { b.acted = false; });
-                    source.rice += 10; source.gold += state.valGold; source.rice += state.valRice; // Refund
                     updateUI();
                 } else {
                     // Move attackers to target province immediately
@@ -8999,6 +9021,7 @@
                         }
 
                         let u = this.createUnit(busho, busho.factionId, r, c);
+                        u.sourceProvinceId = this.sourceProvince.id;
                         u.gold = atkGoldPer;
                         u.rice = atkRicePer;
                         this.units.push(u);
@@ -9028,6 +9051,7 @@
                                     let cell = this.grid.getCell(tr, tc);
                                     if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain' && cell.terrain !== 'deep-river' && !cell.unit) { // Avoid stacking on exact same hex if already deployed
                                         let u = this.createUnit(busho, busho.factionId, tr, tc);
+                                        u.sourceProvinceId = this.targetProvince.id;
                                         cell.unit = u; // temporary mark
                                         u.gold = defGoldPer;
                                         u.rice = defRicePer;
@@ -9099,6 +9123,7 @@
                             u = this.createUnit(busho, savedUnit.factionId, 0, 0);
                             u.gold = savedUnit.gold;
                             u.rice = savedUnit.rice;
+                            u.sourceProvinceId = savedUnit.sourceProvinceId || this.sourceProvince.id;
 
                             // Place at edge (like new attacker arriving)
                             let spawnR = 0, spawnC = reinforcementCount % this.grid.cols;
@@ -9128,7 +9153,8 @@
                                 acted: false,
                                 gold: savedUnit.gold,
                                 rice: savedUnit.rice,
-                                id: Math.random().toString(36).substr(2, 9)
+                                id: Math.random().toString(36).substr(2, 9),
+                                sourceProvinceId: savedUnit.sourceProvinceId || this.sourceProvince.id
                             };
                         }
 
@@ -9189,7 +9215,8 @@
                         acted: false,
                         gold: 0,
                         rice: 0,
-                        id: Math.random().toString(36).substr(2, 9)
+                        id: Math.random().toString(36).substr(2, 9),
+                        sourceProvinceId: null // set by caller
                     };
                 }
 
@@ -9209,6 +9236,52 @@
                     if (fid === PLAYER_ID) return true;
                     let pp = mapData.find(p => p.factionId === PLAYER_ID);
                     return pp && pp.allies.includes(fid);
+                }
+
+                // Find best retreat destination for a unit
+                // Priority: 1) origin province (if still own) 2) adjacent own territory 3) allied territory 4) weakest neighbor
+                findRetreatDestination(unit) {
+                    let fid = unit.factionId;
+                    let neighbors = (adjacents[this.targetProvince.id] || []).map(nid => mapData.find(m => m.id === nid)).filter(p => p);
+
+                    // 1. Origin province if still own territory and adjacent
+                    if (unit.sourceProvinceId) {
+                        let origin = mapData.find(p => p.id === unit.sourceProvinceId);
+                        if (origin && origin.factionId === fid && neighbors.some(n => n.id === origin.id)) {
+                            return origin;
+                        }
+                    }
+
+                    // 2. Adjacent own territory
+                    let ownLands = neighbors.filter(p => p.factionId === fid);
+                    if (ownLands.length > 0) return ownLands[0];
+
+                    // 3. Allied territory
+                    let alliedLands = neighbors.filter(p => {
+                        if (p.factionId === fid) return false;
+                        let myProv = mapData.find(mp => mp.factionId === fid);
+                        return myProv && myProv.allies.includes(p.factionId);
+                    });
+                    if (alliedLands.length > 0) return alliedLands[0];
+
+                    // 4. Weakest neighbor (weighted random, lower soldiers = higher chance)
+                    if (neighbors.length > 0) {
+                        // Calculate soldiers per province
+                        let weighted = neighbors.map(p => {
+                            let soldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
+                            return { prov: p, weight: Math.max(1, 10000 - soldiers) };
+                        });
+                        let totalWeight = weighted.reduce((s, w) => s + w.weight, 0);
+                        let roll = Math.random() * totalWeight;
+                        let cumulative = 0;
+                        for (let w of weighted) {
+                            cumulative += w.weight;
+                            if (roll <= cumulative) return w.prov;
+                        }
+                        return weighted[weighted.length - 1].prov;
+                    }
+
+                    return null; // No neighbors at all (shouldn't happen)
                 }
 
                 renderUnits() {
@@ -9253,7 +9326,7 @@
                             if (isVisible) {
                                 let div = document.createElement('div');
                                 div.className = `battle-unit ${u.acted ? 'acted' : ''}`;
-                                div.style.backgroundColor = this.isPlayerFaction(u.factionId) ? '#3498db' : (this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId)) ? '#2ecc71' : '#e74c3c';
+                                div.style.backgroundColor = getFactionColor(u.factionId);
                                 // Icon
                                 let icon = (u.type === 'gun') ? '🔫' : (u.type === 'bow') ? '🏹' : (u.move > 3) ? '🐎' : '⚔️';
                                 div.innerHTML = `<span>${icon}</span><span>${u.busho.name[0]}</span>`;
@@ -9645,23 +9718,34 @@
                         this.enableControls(false);
                         this.delayCall(() => this.nextUnit(), 500);
                     } else if (action === 'retreat') {
-                        // Retreat Logic
+                        // Retreat Logic — use findRetreatDestination for the current unit
+                        let dest = this.findRetreatDestination(u);
+
                         if (u.factionId !== this.targetProvince.factionId) {
-                            this.log(`${u.busho.name}: 全軍退却！`);
-                            this.endBattle('retreat_atk');
+                            // Attacker retreat — only THIS faction retreats, not all attackers
+                            let retreatingFactionId = u.factionId;
+                            let factionUnits = this.units.filter(unit => unit.factionId === retreatingFactionId && unit.hp > 0);
+
+                            factionUnits.forEach(unit => {
+                                let unitDest = this.findRetreatDestination(unit);
+                                if (unitDest) {
+                                    moveBusho(unit.busho, unitDest.id);
+                                }
+                                unit.hp = 0; // Remove from battle
+                            });
+
+                            this.log(`${getFactionName(retreatingFactionId)}: 全軍退却！${dest ? dest.name + ' 方面へ' : ''}`);
+
+                            // Check if any enemies remain — if not, battle ends
+                            this.reconcileUnits();
+                            this.checkVictory();
                         } else {
                             // Defender Retreat
-                            // Find target
-                            let neighbors = adjacents[this.targetProvince.id] || [];
-                            let friendly = neighbors.map(nid => mapData.find(m => m.id === nid))
-                                .filter(p => p && !this.isEnemy(u.factionId, p.factionId));
-
-                            if (friendly.length > 0) {
-                                let dest = friendly[0]; // Just pick first
+                            if (dest) {
                                 this.log(`${u.busho.name}: ${dest.name} へ撤退します！`);
                                 this.endBattle('retreat_def', dest);
                             } else {
-                                this.log('撤退可能な隣国がありません！'); // Should be disabled but failsafe
+                                this.log('撤退可能な隣国がありません！');
                             }
                         }
                     }
@@ -9837,6 +9921,10 @@
                     def.hp = Math.max(0, def.hp - atkPulse);
                     atk.hp = Math.max(0, atk.hp - defPulse);
 
+                    // Track who killed whom (for capture assignment)
+                    if (def.hp <= 0) def.capturedByFactionId = atk.factionId;
+                    if (atk.hp <= 0) atk.capturedByFactionId = def.factionId;
+
                     // 4. Log Combat Results
                     if (teppoMoved) {
                         this.log(`⚠️ 移動後のため鉄砲の威力が半減！`);
@@ -9947,7 +10035,8 @@
                                 gold: u.gold,
                                 type: u.type,
                                 range: u.range,
-                                move: u.move
+                                move: u.move,
+                                sourceProvinceId: u.sourceProvinceId
                             }));
 
                         if (serializedUnits.some(u => u.factionId !== this.targetProvince.factionId)) {
@@ -10061,36 +10150,38 @@
                                 survivors.forEach(s => reportLog.push(`${s.name} は${retreatDest.name} へ退却しました`));
                                 log(`守備軍は${retreatDest.name} へ無事撤退しました`, 'info');
                             } else {
-                                // 2. Forced Defeat (Regular)
-                                const retreatTarget = adjacents[this.targetProvince.id]
-                                    .map(id => mapData[id])
-                                    .find(n => n.factionId === defeatedFactionId && n.id !== this.targetProvince.id);
-
+                                // 2. Forced Defeat (Regular) — each defender uses findRetreatDestination
                                 defenders.forEach(c => {
+                                    // Create a pseudo-unit for findRetreatDestination
+                                    let pseudoUnit = { factionId: defeatedFactionId, sourceProvinceId: this.targetProvince.id };
+                                    let retreatTarget = this.findRetreatDestination(pseudoUnit);
+
                                     if (c.soldiers > 0 && retreatTarget) {
                                         survivors.push(c);
-                                        moveBusho(c, retreatTarget.id); // RETREAT
+                                        moveBusho(c, retreatTarget.id);
+                                        reportLog.push(`${c.name} は${retreatTarget.name} へ敗走しました`);
                                     } else {
-                                        // Capture check
+                                        // Capture check — captured by final conqueror (winnerFactionId)
                                         let captureChance = retreatTarget ? 0.5 : 1.0;
 
-                                        if (c.soldiers <= 0 && retreatTarget && Math.random() < 0.5) {
+                                        if (c.soldiers <= 0 && retreatTarget && Math.random() > captureChance) {
                                             survivors.push(c); // Retreat injured
                                             moveBusho(c, retreatTarget.id);
+                                            reportLog.push(`${c.name} は辛くも${retreatTarget.name} へ逃れました`);
                                         } else {
-                                            // Captured
+                                            // Captured by winnerFactionId
                                             let wasDaimyo = c.isDaimyo;
                                             c.isDaimyo = false;
                                             if (wasDaimyo) daimyoFell = true;
 
-                                            if (this.sourceProvince.factionId === PLAYER_ID) {
+                                            if (winnerFactionId === PLAYER_ID) {
                                                 this.pendingCaptives.push(c);
                                                 captured.push(c);
                                                 setBushoStatus(c, 'alive');
                                             } else {
                                                 let oldBoss = getDaimyo(c.factionId);
                                                 if (oldBoss) modRelation(c.uid, oldBoss.uid, -50);
-                                                setBushoFaction(c, this.sourceProvince.factionId);
+                                                setBushoFaction(c, winnerFactionId);
                                                 moveBusho(c, this.targetProvince.id);
                                                 captured.push(c);
                                                 setBushoStatus(c, 'alive');
@@ -10098,12 +10189,27 @@
                                         }
                                     }
                                 });
-
-                                if (retreatTarget && survivors.length > 0) {
-                                    survivors.forEach(s => reportLog.push(`${s.name} は${retreatTarget.name} へ敗走しました`));
-                                    log(`敗残兵は${retreatTarget.name} へ撤退しました`, 'info');
-                                }
                             }
+
+                            // Handle non-combatant capture:
+                            // Non-combatants in the target province captured by the conqueror
+                            nonCombatants.forEach(nc => {
+                                if (winnerFactionId === PLAYER_ID) {
+                                    this.pendingCaptives.push(nc);
+                                    captured.push(nc);
+                                    setBushoStatus(nc, 'alive');
+                                } else {
+                                    let oldBoss = getDaimyo(nc.factionId);
+                                    if (oldBoss) modRelation(nc.uid, oldBoss.uid, -30);
+                                    let wasDaimyo = nc.isDaimyo;
+                                    nc.isDaimyo = false;
+                                    if (wasDaimyo) daimyoFell = true;
+                                    setBushoFaction(nc, winnerFactionId);
+                                    moveBusho(nc, this.targetProvince.id);
+                                    captured.push(nc);
+                                    setBushoStatus(nc, 'alive');
+                                }
+                            });
 
                             if (captured.length > 0) {
                                 captured.forEach(c => {
@@ -10112,7 +10218,7 @@
                             }
 
                             if (daimyoFell) {
-                                checkDaimyoFallConsequences(defeatedFactionId, this.sourceProvince.factionId);
+                                checkDaimyoFallConsequences(defeatedFactionId, winnerFactionId);
                             }
 
                             // Surviving attackers stay at target (already moved during attack declaration)
@@ -10120,9 +10226,11 @@
                                 reportLog.push(`${a.name} は${this.targetProvince.name} へ入城しました`);
                             });
 
-                            // Dead Attackers
-                            attackers.forEach(a => {
-                                if (a.soldiers <= 0) setBushoStatus(a, 'dead');
+                            // Dead Attackers — each returns to their own sourceProvinceId
+                            this.units.filter(u => u.factionId !== this.targetProvince.factionId).forEach(u => {
+                                if (u.busho.soldiers <= 0) {
+                                    setBushoStatus(u.busho, 'dead');
+                                }
                             });
 
                             this.targetProvince.gold += this.carriedGold;
@@ -10151,24 +10259,41 @@
                             let siegeDmg = Math.floor(attackers.length * 5);
                             this.targetProvince.defense = Math.max(0, this.targetProvince.defense - siegeDmg);
 
-                            // Handle Attackers (Escape or Capture)
+                            // Handle Attackers (Escape or Capture) — each returns to their own origin
                             let returners = [];
 
+                            // Build unit-to-sourceProvince map for each attacker
+                            let attackerUnitMap = {};
+                            this.units.filter(u => u.factionId !== this.targetProvince.factionId).forEach(u => {
+                                attackerUnitMap[u.busho.uid] = u;
+                            });
+
                             attackers.forEach(c => {
-                                if (c.soldiers > 0) {
+                                let unitData = attackerUnitMap[c.uid];
+                                let returnDest = null;
+                                if (unitData) {
+                                    returnDest = this.findRetreatDestination(unitData);
+                                }
+
+                                if (c.soldiers > 0 && returnDest) {
                                     returners.push(c);
-                                    // Return to Source
-                                    moveBusho(c, this.sourceProvince.id);
+                                    moveBusho(c, returnDest.id);
+                                    reportLog.push(`${c.name} は${returnDest.name} へ敗走しました`);
+                                } else if (c.soldiers > 0) {
+                                    // No return destination — stays at target as captive
+                                    returners.push(c);
+                                    moveBusho(c, this.targetProvince.id);
                                 } else {
                                     // Defeat Logic (Dead or Captured)
-                                    if (Math.random() < 0.5) {
+                                    if (Math.random() < 0.5 && returnDest) {
                                         let daimyo = getDaimyo(c.factionId);
                                         if (daimyo) modRelation(c.uid, daimyo.uid, -20);
                                         returners.push(c);
-                                        moveBusho(c, this.sourceProvince.id); // Limped back
+                                        moveBusho(c, returnDest.id); // Limped back
+                                        reportLog.push(`${c.name} は辛くも${returnDest.name} へ逃れました`);
                                     } else {
                                         if (Math.random() < 0.5) {
-                                            // Captured
+                                            // Captured by defender (targetProvince.factionId)
                                             let wasDaimyo = c.isDaimyo;
                                             c.isDaimyo = false;
 
@@ -10179,12 +10304,12 @@
                                                 let oldDaimyo = getDaimyo(c.factionId);
                                                 if (oldDaimyo) modRelation(c.uid, oldDaimyo.uid, -40);
                                                 setBushoFaction(c, this.targetProvince.factionId);
-                                                moveBusho(c, this.targetProvince.id); // Stay in jail
-                                                setBushoStatus(c, 'alive'); // Prisoner
+                                                moveBusho(c, this.targetProvince.id);
+                                                setBushoStatus(c, 'alive');
                                             }
 
                                             reportLog.push(`${c.name}は捕らえられました...`);
-                                            if (wasDaimyo) checkDaimyoFallConsequences(this.sourceProvince.factionId, this.targetProvince.factionId);
+                                            if (wasDaimyo) checkDaimyoFallConsequences(c.factionId, this.targetProvince.factionId);
                                         } else {
                                             reportLog.push(`${c.name}は討ち死にしました...`);
                                             setBushoStatus(c, 'dead');
@@ -10240,7 +10365,16 @@
                     const content = document.getElementById('br-content');
                     const closeBtn = document.getElementById('br-close-btn');
 
-                    let winnerName = (winner === 'atk') ? '攻撃軍' : (winner === 'def' ? '防衛軍' : (winner === 'retreat_atk' ? '防衛軍 (敵退却)' : '攻撃軍 (敵退却)'));
+                    let winnerName;
+                    if (typeof winner === 'number') {
+                        winnerName = getFactionName(winner);
+                    } else if (winner === 'retreat_atk') {
+                        winnerName = '防衛軍 (敵退却)';
+                    } else if (winner === 'retreat_def') {
+                        winnerName = '攻撃軍 (敵退却)';
+                    } else {
+                        winnerName = '引き分け';
+                    }
                     title.textContent = `${winnerName} の勝利！`;
                     if (detailLogs.length === 0) {
                         content.innerHTML = "<div>特に特筆すべき損害なし</div>";
