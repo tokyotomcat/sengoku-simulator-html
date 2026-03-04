@@ -5612,7 +5612,7 @@
 
                 // Render Grid - Domestic, Military, Strategy
                 // Wartime-blocked commands (cannot be executed while inBattle)
-                const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession'];
+                const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
                 let cmds = [];
                 if (tabId === 'domestic') {
                     cmds = [
@@ -5624,7 +5624,7 @@
                     ];
                 } else if (tabId === 'military') {
                     cmds = [
-                        { id: 'recruit', label: '徴兵', icon: '💂', cost: '金30+人' },
+                        { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60+人 ※戦時' : '金30+人' },
                         { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
                         { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
                         { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫消費' },
@@ -10579,6 +10579,7 @@
                         let canScheme = (this.dayCount - lastDay) >= 1;
                         let isPlayerSide = this.isPlayerFaction(adv.factionId);
                         html += `<div style="display:flex; align-items:center; gap:4px; margin:2px 0; padding:2px; background:#333; border-radius:3px;">
+                            <span style="font-size:0.65em; color:${isPlayerSide ? '#3498db' : '#e74c3c'};">${isPlayerSide ? '味' : '敵'}</span>
                             <span style="flex:1; color:${canScheme ? '#ecf0f1' : '#666'};">${adv.name}</span>
                             <span style="color:#888; font-size:0.75em;">知${adv.int}</span>
                             ${isPlayerSide && canScheme && !this.autoPlay ?
