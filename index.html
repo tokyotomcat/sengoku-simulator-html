@@ -3997,7 +3997,6 @@
                     morale: 50 + Math.floor(Math.random() * 30),
 
                     tactic: tactic,
-                    loyalty: 50 + Math.floor(Math.random() * 40),
 
                     type: "混成", // Legacy field just in case, or for main type display
                     policy: 'neutral',
@@ -4034,8 +4033,6 @@
 
             function setBushoFaction(busho, newFactionId) {
                 busho.factionId = newFactionId;
-                // Reset loyalty if factionId changes? (Optional game logic)
-                // busho.loyalty = 50;
             }
 
             function setBushoStatus(busho, status) {
@@ -4851,7 +4848,6 @@
                         proficiency: { inf: 20 + Math.floor(Math.random() * 30), cav: 20 + Math.floor(Math.random() * 30), gun: 20 + Math.floor(Math.random() * 30), bow: 20 + Math.floor(Math.random() * 30) },
                         morale: 50 + Math.floor(Math.random() * 30),
                         tactic: tactics[Math.floor(Math.random() * tactics.length)],
-                        loyalty: (hb.location === PLAYER_ID) ? 90 : 50 + Math.floor(Math.random() * 40),
                         type: "混成",
                         policy: 'neutral',
                         acted: false,
@@ -7217,7 +7213,6 @@
                         factionBushos.sort((a, b) => (b.cha + b.amb) - (a.cha + a.amb));
                         let newDaimyo = factionBushos[0];
                         newDaimyo.isDaimyo = true;
-                        newDaimyo.loyalty = 100;
 
                         // Update faction registry
                         faction.daimyoUid = newDaimyo.uid;
@@ -8605,7 +8600,6 @@
                                     troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
                                     soldiers: soldiersPerUnit,
                                     maxSoldiers: soldiersPerUnit,
-                                    loyalty: 0,
                                     factionId: -2, // Special ID for Ikki
                                     isDaimyo: false
                                 });
