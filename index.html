@@ -6485,6 +6485,8 @@
                 busho.acted = true;
                 log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠(友好) + ${gain}`, 'success');
             }
+
+            updateUI();
         }
 
         function getBestAgent(targetId) {
