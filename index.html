@@ -962,6 +962,11 @@
                 <div class="season-display" id="season-display"
                     style="padding:4px 8px; font-size:0.9em; margin:0; text-align:center;">1年目 春</div>
 
+                <!-- Selected Province Info -->
+                <div id="sidebar-province-info"
+                    style="background:#1a1a2e; border:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
+                </div>
+
                 <div style="display:flex; flex-direction:column; gap:4px; padding:4px;">
                     <button id="end-turn-btn" onclick="endTurn()" style="width:100%;">ターン終了</button>
                     <div style="display:flex; gap:4px;">
@@ -5232,7 +5237,7 @@
                         div.classList.add('selected');
                     }
                 } else {
-                    div.onclick = () => onProvinceClick(p);
+                    div.onclick = () => { updateSidebarProvince(p); onProvinceClick(p); };
                 }
 
                 let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
@@ -5359,11 +5364,39 @@
         let currentTab = 'generals';
 
         // モーダル
+        function updateSidebarProvince(p) {
+            const el = document.getElementById('sidebar-province-info');
+            if (!el) return;
+            const isOwn = p.factionId === PLAYER_ID;
+            const cmdrs = getCommanders(p.id);
+            const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
+            const fName = state.factions[p.factionId] ? state.factions[p.factionId].name : '?';
+            el.style.display = 'block';
+            el.innerHTML = `
+                <div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span></div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 8px; color:#ccc;">
+                    <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
+                    <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
+                    <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
+                    <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
+                    <span>🏪商業 <b style="color:#f39c12">${p.commerce}</b></span>
+                    <span>👥人口 <b style="color:#3498db">${p.population}</b></span>
+                    <span>🛡防御 <b>${p.defense || 0}</b></span>
+                    <span>😊民忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
+                    <span>🔫鉄砲 <b>${p.guns || 0}</b></span>
+                    <span>🐴騎馬 <b>${p.horses || 0}</b></span>
+                    <span>🏹弓矢 <b>${p.bows || 0}</b></span>
+                    <span>👤武将 <b>${cmdrs.length}</b></span>
+                </div>
+            `;
+        }
+
         function onProvinceClick(p) {
             if (state.gameOver) return;
             currentProvince = p;
             state.activeBushoUid = null; // Reset selection
             currentTab = 'generals'; // Reset tab
+            updateSidebarProvince(p);
 
             document.getElementById('modal-overlay').style.display = 'flex';
 
