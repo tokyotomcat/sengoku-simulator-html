@@ -5423,7 +5423,7 @@
 
                     let nameDisplay = `<span>${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
 
-                    // Check if marching
+                    // Check if marching (in pendingBattles)
                     let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
 
                     if (c.factionId == null) {
@@ -7259,8 +7259,8 @@
                     let pCommanders = getCommanders(p.id);
                     // Clone list to handle removals safe
                     [...pCommanders].forEach((c, idx) => {
-                        if (c.factionId !== p.factionId) return; // Should be factionId's commander? Yes.
-                        if (p.factionId === PLAYER_ID && getLoyalty(c) > 90) return; // Player loyalists safe
+                        if (c.factionId !== p.factionId) return;
+                        if (getLoyalty(c) > 90) return; // High loyalty busho safe
 
                         // 1. 独立 or 国ごと寝返り (Governor & !Daimyo & Low Loyalty)
                         // Governor is usually first in list (idx === 0) by convention? 
@@ -7287,8 +7287,7 @@
                                         // Gov becomes new factionId/leader
                                         modRelation(sub.uid, gov.uid, 50);
                                         // Faction update handled by province flip
-                                        setBushoFaction(sub, gov.factionId); // Wait, gov faction membership flip happens before this?
-                                        // Yes, below.
+                                        setBushoFaction(sub, gov.factionId);
                                     }
                                 });
 
@@ -8327,7 +8326,29 @@
             }
 
             function showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
-                alert("贈物対象の武将選択機能は現在準備中です。");
+                // Find the daimyo of the target province to receive the gift
+                let targetDaimyo = getDaimyo(targetProv.factionId);
+                if (!targetDaimyo) {
+                    alert("対象勢力の大名が見つかりません。");
+                    state.selectingTarget = false;
+                    state.commandType = null;
+                    updateUI();
+                    return;
+                }
+
+                // Send gift to the daimyo
+                let source = mapData[state.sourceProvinceId];
+                if (type === 'gold') {
+                    source.gold -= amount;
+                } else if (type === 'rice') {
+                    source.rice -= amount;
+                }
+
+                // Boost relation between sender and target daimyo
+                modRelation(senderBusho.uid, targetDaimyo.uid, boost);
+                senderBusho.acted = true;
+
+                log(`${senderBusho.name} が ${targetDaimyo.name} へ${type === 'gold' ? '金' + amount + '貫' : '米' + amount + '石'}を贈りました。(友好+${boost})`, 'success');
                 state.selectingTarget = false;
                 state.commandType = null;
                 updateUI();
@@ -8353,8 +8374,6 @@
                 let cur = getRelation(uid1, uid2);
                 state.relations[k] = Math.max(0, Math.min(100, cur + val));
             }
-
-            // --- Loyalty / Relation Helpers ---
 
             // --- Loyalty / Relation Helpers ---
 
@@ -9828,10 +9847,8 @@
                                 checkDaimyoFallConsequences(defeatedFactionId, this.sourceProvince.factionId);
                             }
 
-                            // Move Survivors (Attackers) into Target
-                            let survivingAttackers = attackers.filter(a => a.soldiers > 0);
-                            survivingAttackers.forEach(a => {
-                                moveBusho(a, this.targetProvince.id);
+                            // Surviving attackers stay at target (already moved during attack declaration)
+                            attackers.filter(a => a.soldiers > 0).forEach(a => {
                                 reportLog.push(`${a.name} は${this.targetProvince.name} へ入城しました`);
                             });
 
