@@ -5075,9 +5075,9 @@
         }
 
         let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {}, activeWars: [] };
-        let nextFactionId = 1;
         function createFaction(daimyoUid, name) {
-            let id = nextFactionId++;
+            let keys = Object.keys(state.factions).map(Number);
+            let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
             state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name };
             return id;
         }
