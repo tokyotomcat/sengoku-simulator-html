@@ -973,6 +973,12 @@
                     style="position: absolute; top: -8px; right: -8px; background: #e74c3c; color: white; border-radius: 50%; width: 24px; height: 24px; font-size: 0.9em; font-weight: bold; display: flex; justify-content: center; align-items: center; display: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); border: 2px solid #2c3e50;">
                     0</div>
             </div>
+            <button onclick="saveGame()"
+                style="background:#27ae60; color:white; border:none; padding:10px 15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9em; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">💾
+                保存</button>
+            <button onclick="loadGame()"
+                style="background:#2980b9; color:white; border:none; padding:10px 15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9em; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">📂
+                復元</button>
         </div>
         <div style="margin-top:5px; font-size:0.8em; color:#95a5a6;">行動可能武将: <span id="val-actions-left">0</span>人
         </div>
@@ -5079,6 +5085,65 @@
         let pendingCommand = null;
         let marketMode = 'sell'; // 'sell' or 'buy'
         let reportLog = [];
+
+        // --- Save / Load ---
+        function saveGame() {
+            try {
+                const saveData = JSON.stringify({
+                    state: state,
+                    mapData: mapData,
+                    allBushos: allBushos,
+                    PLAYER_ID: PLAYER_ID,
+                    version: 1
+                });
+                localStorage.setItem('gunyu_save', saveData);
+                const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
+                log(`💾 セーブしました (${state.year}年${state.month}月, ${sizeMB}MB)`, 'success');
+            } catch (e) {
+                alert('セーブに失敗しました: ' + e.message);
+            }
+        }
+
+        function loadGame() {
+            try {
+                const saveData = localStorage.getItem('gunyu_save');
+                if (!saveData) {
+                    alert('セーブデータがありません。');
+                    return;
+                }
+                if (!confirm('現在のゲームデータは失われます。ロードしますか？')) return;
+
+                const data = JSON.parse(saveData);
+
+                // Restore state
+                Object.keys(state).forEach(k => delete state[k]);
+                Object.assign(state, data.state);
+
+                // Restore mapData
+                mapData.length = 0;
+                data.mapData.forEach(p => mapData.push(p));
+
+                // Restore allBushos
+                allBushos.length = 0;
+                data.allBushos.forEach(b => allBushos.push(b));
+
+                // Restore PLAYER_ID
+                PLAYER_ID = data.PLAYER_ID;
+
+                // Reset UI state
+                state.selectingTarget = false;
+                state.activeBushoUid = null;
+                state.followers = [];
+
+                // Hide start screen, show game
+                document.getElementById('start-screen').style.display = 'none';
+
+                updateUI();
+                log(`📂 ロードしました (${state.year}年${state.month}月)`, 'success');
+            } catch (e) {
+                alert('ロードに失敗しました: ' + e.message);
+            }
+        }
 
         // UI更新
         function updateUI() {
