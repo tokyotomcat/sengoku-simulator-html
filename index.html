@@ -6492,7 +6492,7 @@
                         if (!targetProv || !sourceProv) continue;
 
                         // Check if any attackers are still alive
-                        let hasLiveAttackers = war.units.some(u => u.side === 'atk' && u.hp > 0);
+                        let hasLiveAttackers = war.units.some(u => u.factionId !== war.targetFactionId && u.hp > 0);
                         if (!hasLiveAttackers) {
                             log(`【戦争終結】${targetProv.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
                             continue;
@@ -8872,19 +8872,22 @@
                     }
 
                     // Determine Auto-Play
-                    // If Player is neither Faction of Source nor Target, Auto-Play
-                    // NOTE: 'processBattle' passes 'sourceProvince'.
-                    // If source.factionId === PLAYER_ID -> Player Attacking
-                    // If target.factionId === PLAYER_ID -> Player Defending
-                    // Else -> AI vs AI
-                    let isPlayerAtk = (sourceProvince.factionId === PLAYER_ID);
-                    let isPlayerDef = (targetProvince.factionId === PLAYER_ID);
+                    // If Player's faction has units in this battle, show battle
+                    let playerInBattle = false;
+                    this.playerFactionId = null;
 
-                    this.playerSide = null;
-                    if (isPlayerAtk) this.playerSide = 'atk';
-                    else if (isPlayerDef) this.playerSide = 'def';
+                    // Check attackers
+                    if (sourceProvince.factionId === PLAYER_ID) {
+                        playerInBattle = true;
+                        this.playerFactionId = PLAYER_ID;
+                    }
+                    // Check defenders
+                    if (targetProvince.factionId === PLAYER_ID) {
+                        playerInBattle = true;
+                        this.playerFactionId = PLAYER_ID;
+                    }
 
-                    this.autoPlay = (this.playerSide === null);
+                    this.autoPlay = !playerInBattle;
                     this.fastForward = this.autoPlay && PLAYER_ID !== -1;
 
                     if (!this.fastForward) {
@@ -8955,7 +8958,7 @@
                             c = Math.floor(this.grid.cols / 2);
                         }
 
-                        let u = this.createUnit(busho, 'atk', r, c);
+                        let u = this.createUnit(busho, busho.factionId, r, c);
                         u.gold = atkGoldPer;
                         u.rice = atkRicePer;
                         this.units.push(u);
@@ -8984,7 +8987,7 @@
                                     let tr = castleR + dr;
                                     let cell = this.grid.getCell(tr, tc);
                                     if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain' && cell.terrain !== 'deep-river' && !cell.unit) { // Avoid stacking on exact same hex if already deployed
-                                        let u = this.createUnit(busho, 'def', tr, tc);
+                                        let u = this.createUnit(busho, busho.factionId, tr, tc);
                                         cell.unit = u; // temporary mark
                                         u.gold = defGoldPer;
                                         u.rice = defRicePer;
@@ -9024,12 +9027,11 @@
                     this.timePhase = warData.timePhase || 'Morning';
 
                     // Determine Auto-Play
-                    let isPlayerAtk = (sourceProvince.factionId === PLAYER_ID);
-                    let isPlayerDef = (targetProvince.factionId === PLAYER_ID);
-                    this.playerSide = null;
-                    if (isPlayerAtk) this.playerSide = 'atk';
-                    else if (isPlayerDef) this.playerSide = 'def';
-                    this.autoPlay = (this.playerSide === null);
+                    this.playerFactionId = null;
+                    if (sourceProvince.factionId === PLAYER_ID || targetProvince.factionId === PLAYER_ID) {
+                        this.playerFactionId = PLAYER_ID;
+                    }
+                    this.autoPlay = (this.playerFactionId === null);
                     this.fastForward = this.autoPlay && PLAYER_ID !== -1;
 
                     if (!this.fastForward) {
@@ -9049,7 +9051,7 @@
 
                         let u = {
                             busho: busho,
-                            side: savedUnit.side,
+                            factionId: savedUnit.factionId || savedUnit.side, // backward compat
                             r: savedUnit.r,
                             c: savedUnit.c,
                             type: savedUnit.type,
@@ -9086,13 +9088,15 @@
                     });
 
                     this.log(`--- 戦闘再開: ${this.turn}ターン目 / ${this.weather} ---`);
-                    this.log(`攻撃軍: ${this.units.filter(u => u.side === 'atk' && u.hp > 0).length}部隊 / 防衛軍: ${this.units.filter(u => u.side === 'def' && u.hp > 0).length}部隊`);
+                    let atkCount = this.units.filter(u => u.factionId !== this.targetProvince.factionId && u.hp > 0).length;
+                    let defCount = this.units.filter(u => u.factionId === this.targetProvince.factionId && u.hp > 0).length;
+                    this.log(`攻撃軍: ${atkCount}部隊 / 防衛軍: ${defCount}部隊`);
 
                     if (!this.fastForward) this.renderUnits();
                     this.startTurn();
                 }
 
-                createUnit(busho, side, r, c) {
+                createUnit(busho, factionId, r, c) {
                     // Determine Type & Range
                     let maxType = 'inf';
                     let max = busho.troops.inf;
@@ -9108,7 +9112,7 @@
 
                     return {
                         busho: busho,
-                        side: side, // 'atk' or 'def'
+                        factionId: factionId, // faction-based instead of side ('atk'/'def')
                         r: r, c: c,
                         type: maxType,
                         maxHp: busho.soldiers,
@@ -9120,6 +9124,24 @@
                         rice: 0,
                         id: Math.random().toString(36).substr(2, 9)
                     };
+                }
+
+                // Alliance helpers
+                isEnemy(fid1, fid2) {
+                    if (fid1 === fid2) return false;
+                    if (fid1 == null || fid2 == null) return true; // null faction is enemy to all
+                    let p1 = mapData.find(p => p.factionId === fid1);
+                    return !p1 || !p1.allies.includes(fid2);
+                }
+
+                isEnemyUnit(u, target) {
+                    return this.isEnemy(u.factionId, target.factionId);
+                }
+
+                isPlayerFaction(fid) {
+                    if (fid === PLAYER_ID) return true;
+                    let pp = mapData.find(p => p.factionId === PLAYER_ID);
+                    return pp && pp.allies.includes(fid);
                 }
 
                 renderUnits() {
@@ -9145,11 +9167,11 @@
                             // Only apply Fog of War to human players (AI "sees" all for now, or is restricted differently)
                             // If autoPlay (AI vs AI), show everything to spectator.
                             let isVisible = true;
-                            if (!this.autoPlay && u.side !== this.playerSide) {
+                            if (!this.autoPlay && !this.isPlayerFaction(u.factionId)) {
                                 // Find nearest friendly unit to this enemy
                                 let nearestDist = 999;
                                 this.units.forEach(friend => {
-                                    if (friend.hp > 0 && friend.side === this.playerSide) {
+                                    if (friend.hp > 0 && this.isPlayerFaction(friend.factionId)) {
                                         let dist = this.getHexDistance(u.r, u.c, friend.r, friend.c);
                                         if (dist < nearestDist) nearestDist = dist;
                                     }
@@ -9164,7 +9186,7 @@
                             if (isVisible) {
                                 let div = document.createElement('div');
                                 div.className = `battle-unit ${u.acted ? 'acted' : ''}`;
-                                div.style.backgroundColor = (u.side === 'atk') ? '#e74c3c' : '#3498db';
+                                div.style.backgroundColor = this.isPlayerFaction(u.factionId) ? '#3498db' : (this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId)) ? '#2ecc71' : '#e74c3c';
                                 // Icon
                                 let icon = (u.type === 'gun') ? '🔫' : (u.type === 'bow') ? '🏹' : (u.move > 3) ? '🐎' : '⚔️';
                                 div.innerHTML = `<span>${icon}</span><span>${u.busho.name[0]}</span>`;
@@ -9259,7 +9281,7 @@
                                     }
 
                                     // Apply Starvation Penalty
-                                    if (u.side === 'atk') {
+                                    if (u.factionId !== this.targetProvince.factionId) {
                                         this.log(`${u.busho.name}: 兵糧が尽き撤退します！`);
                                         u.hp = 0; // Treated as retreat
                                     } else {
@@ -9308,7 +9330,7 @@
                     }
 
                     // Logic for AI vs Player
-                    let isPlayerUnit = (u.side === this.playerSide);
+                    let isPlayerUnit = (this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId));
 
                     // If AutoPlay, EVERYONE is AI
                     // If Not AutoPlay, only Enemy is AI
@@ -9350,7 +9372,7 @@
                     this.grid.clearHighlights();
 
                     // Show Move Range if active and player
-                    if (!u.acted && u.side === this.playerSide && this.phase === 'select') {
+                    if (!u.acted && this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId) && this.phase === 'select') {
                         this.highlightRange(u.r, u.c, u.move, 'movable');
                     }
                 }
@@ -9367,7 +9389,7 @@
 
                     if (enabled && u) {
                         // Check Retreat Conditions
-                        if (u.side === 'atk') {
+                        if (u.factionId !== this.targetProvince.factionId) {
                             // Attacker always retreatable
                             btnRetreat.disabled = false;
                         } else {
@@ -9376,7 +9398,7 @@
                             let neighbors = adjacents[this.targetProvince.id] || [];
                             let hasFriendly = neighbors.some(nid => {
                                 let p = mapData.find(m => m.id === nid);
-                                return p && p.factionId === this.targetProvince.factionId;
+                                return p && !this.isEnemy(u.factionId, p.factionId);
                             });
                             btnRetreat.disabled = !hasFriendly;
                         }
@@ -9436,7 +9458,7 @@
                             this.grid.clearHighlights();
                         }
                     } else if (this.phase === 'attack_target') {
-                        let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && unit.side !== u.side);
+                        let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
                         if (target) {
                             this.executeAttack(u, target);
                         } else {
@@ -9445,7 +9467,7 @@
                             this.grid.clearHighlights();
                         }
                     } else if (this.phase === 'bribe_target') {
-                        let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && unit.side !== u.side);
+                        let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
                         if (target) {
                             // Bribe Logic
                             if (target.busho.isDaimyo) {
@@ -9478,8 +9500,8 @@
                                 this.log(`${u.busho.name}: ${target.busho.name} の引き抜きに成功！`);
 
                                 // Flip Side
-                                target.side = u.side;
-                                target.busho.factionId = (u.side === 'atk') ? this.sourceProvince.factionId : this.targetProvince.factionId;
+                                target.factionId = u.factionId;
+                                target.busho.factionId = u.busho.factionId;
 
                                 // Set Relation
                                 let newBoss = getDaimyo(target.busho.factionId);
@@ -9557,7 +9579,7 @@
                         this.delayCall(() => this.nextUnit(), 500);
                     } else if (action === 'retreat') {
                         // Retreat Logic
-                        if (u.side === 'atk') {
+                        if (u.factionId !== this.targetProvince.factionId) {
                             this.log(`${u.busho.name}: 全軍退却！`);
                             this.endBattle('retreat_atk');
                         } else {
@@ -9565,7 +9587,7 @@
                             // Find target
                             let neighbors = adjacents[this.targetProvince.id] || [];
                             let friendly = neighbors.map(nid => mapData.find(m => m.id === nid))
-                                .filter(p => p && p.factionId === this.targetProvince.factionId);
+                                .filter(p => p && !this.isEnemy(u.factionId, p.factionId));
 
                             if (friendly.length > 0) {
                                 let dest = friendly[0]; // Just pick first
@@ -9774,13 +9796,33 @@
                 }
 
                 checkVictory(autoAdvance = true) {
-                    let liveAtk = this.units.filter(u => u.side === 'atk' && u.hp > 0).length;
-                    let liveDef = this.units.filter(u => u.side === 'def' && u.hp > 0).length;
+                    // Collect live factions
+                    let liveFactions = [...new Set(this.units.filter(u => u.hp > 0).map(u => u.factionId))];
 
-                    if (liveDef === 0 && liveAtk > 0) {
-                        this.endBattle('atk');
-                    } else if (liveAtk === 0) {
-                        this.endBattle('def'); // Includes mutual destruction
+                    if (liveFactions.length === 0) {
+                        // Mutual destruction
+                        this.endBattle(null);
+                        return;
+                    }
+
+                    // Group by alliance: check if all remaining factions are allied with each other
+                    let allAllied = true;
+                    for (let i = 0; i < liveFactions.length && allAllied; i++) {
+                        for (let j = i + 1; j < liveFactions.length && allAllied; j++) {
+                            if (this.isEnemy(liveFactions[i], liveFactions[j])) {
+                                allAllied = false;
+                            }
+                        }
+                    }
+
+                    if (allAllied) {
+                        // One allied group remains — winner is the faction with most surviving units
+                        let factionCounts = {};
+                        this.units.filter(u => u.hp > 0).forEach(u => {
+                            factionCounts[u.factionId] = (factionCounts[u.factionId] || 0) + 1;
+                        });
+                        let winnerFid = Object.keys(factionCounts).reduce((a, b) => factionCounts[a] > factionCounts[b] ? a : b);
+                        this.endBattle(parseInt(winnerFid));
                     } else {
                         if (autoAdvance) this.nextUnit();
                     }
@@ -9805,8 +9847,10 @@
                         this.log(`防衛軍は${retreatDest.name} へ撤退しました。戦闘終了。`);
                     } else if (winner === 'stalemate') {
                         this.log('休戦。次月に持ち越し。');
+                    } else if (winner === null) {
+                        this.log('両軍全滅...戦闘終了。');
                     } else {
-                        this.log(`戦闘終了！ ${winner === 'atk' ? '攻撃軍' : '防衛軍'} の勝利！`);
+                        this.log(`戦闘終了！ ${getFactionName(winner)} の勝利！`);
                     }
 
                     this.reconcileUnits(); // Apply damage to actual data
@@ -9827,7 +9871,7 @@
                             .filter(u => u.hp > 0)
                             .map(u => ({
                                 bushoUid: u.busho.uid,
-                                side: u.side,
+                                factionId: u.factionId,
                                 r: u.r,
                                 c: u.c,
                                 hp: u.hp,
@@ -9839,12 +9883,13 @@
                                 move: u.move
                             }));
 
-                        if (serializedUnits.some(u => u.side === 'atk')) {
+                        if (serializedUnits.some(u => u.factionId !== this.targetProvince.factionId)) {
                             if (!state.activeWars) state.activeWars = [];
                             state.activeWars.push({
                                 targetProvinceId: this.targetProvince.id,
                                 sourceProvinceId: this.sourceProvince.id,
                                 units: serializedUnits,
+                                targetFactionId: this.targetProvince.factionId,
                                 turn: 1, // Reset to 1 for next month (fresh 180 turns)
                                 timePhase: this.timePhase,
                                 weather: this.weather,
@@ -9853,7 +9898,9 @@
                                 isCivilWar: this.isCivilWar || false,
                                 isIkki: this.isIkki || false
                             });
-                            log(`【休戦】${this.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${serializedUnits.filter(u => u.side === 'atk').length}部隊、防衛軍${serializedUnits.filter(u => u.side === 'def').length}部隊残存)`, 'warning');
+                            let atkRemain = serializedUnits.filter(u => u.factionId !== this.targetProvince.factionId).length;
+                            let defRemain = serializedUnits.filter(u => u.factionId === this.targetProvince.factionId).length;
+                            log(`【休戦】${this.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${atkRemain}部隊、防衛軍${defRemain}部隊残存)`, 'warning');
                         } else {
                             log(`【休戦】${this.targetProvince.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
                         }
@@ -9873,8 +9920,8 @@
                     // We just need to update locations based on outcome.
 
                     let allParticipants = this.units.map(u => u.busho);
-                    let attackers = this.units.filter(u => u.side === 'atk').map(u => u.busho);
-                    let battleDefenders = this.units.filter(u => u.side === 'def').map(u => u.busho);
+                    let attackers = this.units.filter(u => u.factionId !== this.targetProvince.factionId).map(u => u.busho);
+                    let battleDefenders = this.units.filter(u => u.factionId === this.targetProvince.factionId).map(u => u.busho);
 
                     // Non-combatants are those in targetProvince who didn't fight (exclude attackers)
                     // In civil wars, use explicitDefenders to avoid mixing factions
@@ -9884,8 +9931,13 @@
                     let nonCombatants = allDefendersInProv.filter(c => !battleDefenders.includes(c));
                     let defenders = [...battleDefenders, ...nonCombatants]; // Effectively all in target
 
-                    // Attacker Wins if 'atk' OR 'retreat_def' (Defender ran away)
-                    if (winner === 'atk' || winner === 'retreat_def') {
+                    // Determine if attacker or defender won
+                    // winner is a factionId (number), 'retreat_atk'/'retreat_def' (string), 'stalemate', or null
+                    let isAttackerVictory = (typeof winner === 'number' && winner !== this.targetProvince.factionId) || winner === 'retreat_def';
+                    let isDefenderVictory = (typeof winner === 'number' && winner === this.targetProvince.factionId) || winner === 'retreat_atk' || winner === null;
+                    let winnerFactionId = (typeof winner === 'number') ? winner : (winner === 'retreat_atk' ? this.targetProvince.factionId : this.sourceProvince.factionId);
+
+                    if (isAttackerVictory) {
 
                         let defeatedFactionId = this.targetProvince.factionId;
 
@@ -9921,7 +9973,7 @@
                         } else {
                             // --- Standard Conquest Victory ---
                             let daimyoFell = false;
-                            this.targetProvince.factionId = this.sourceProvince.factionId; // Capture
+                            this.targetProvince.factionId = winnerFactionId; // Capture
 
                             // Handle Defenders
                             let survivors = [];
@@ -10013,14 +10065,14 @@
                             log(`勝利！ ${this.targetProvince.name} を制圧！`, 'success');
 
                         }
-                    } else {
+                    } else if (isDefenderVictory) {
                         // --- Attacker Defeat (Defender Win) ---
                         if (this.isIkki) {
                             log(`一揆を鎮圧しました！`, 'success');
                             this.targetProvince.gold += Math.floor(this.carriedGold * 0.5);
                             this.targetProvince.rice += Math.floor(this.carriedRice * 0.5);
                             this.targetProvince.civil_loyalty = Math.min(100, this.targetProvince.civil_loyalty + 20);
-                            let casualties = Math.floor(this.units.filter(u => u.side === 'atk').reduce((s, u) => s + (u.maxHp - u.hp), 0));
+                            let casualties = Math.floor(this.units.filter(u => u.factionId !== this.targetProvince.factionId).reduce((s, u) => s + (u.maxHp - u.hp), 0));
                             this.targetProvince.population = Math.max(0, this.targetProvince.population - casualties);
 
                             // Clean up dead
@@ -10186,11 +10238,10 @@
                 aiAction(unit) {
                     // Improved AI Logic
                     // Siege Mode Check
-                    let mySide = unit.side;
-                    let enemySide = (mySide === 'atk') ? 'def' : 'atk';
+                    let myFactionId = unit.factionId;
 
-                    let myUnits = this.units.filter(u => u.side === mySide && u.hp > 0);
-                    let enemyUnits = this.units.filter(u => u.side === enemySide && u.hp > 0);
+                    let myUnits = this.units.filter(u => !this.isEnemy(u.factionId, myFactionId) && u.hp > 0);
+                    let enemyUnits = this.units.filter(u => this.isEnemy(u.factionId, myFactionId) && u.hp > 0);
 
                     let mySoldiers = myUnits.reduce((s, u) => s + u.hp, 0);
                     let enemySoldiers = enemyUnits.reduce((s, u) => s + u.hp, 0);
@@ -10279,15 +10330,15 @@
                     // BFS usually includes start, but let's ensure unique.
 
                     let bestAction = { type: 'wait', r: unit.r, c: unit.c, target: null, score: -9999 };
-                    let friends = this.units.filter(u => u.side === unit.side && u.hp > 0 && u !== unit);
+                    let friends = this.units.filter(u => !this.isEnemy(u.factionId, unit.factionId) && u.hp > 0 && u !== unit);
 
                     // Fog of War evaluation for AI
                     let visionRadius = (this.timePhase === 'Night') ? 2 : 5;
                     let enemies = this.units.filter(u => {
-                        if (u.side === unit.side || u.hp <= 0) return false;
+                        if (!this.isEnemy(u.factionId, unit.factionId) || u.hp <= 0) return false;
                         // AI can only see enemies if they exist within `visionRadius` of ANY friendly unit
                         let canBeSeen = false;
-                        let allFriends = this.units.filter(f => f.side === unit.side && f.hp > 0);
+                        let allFriends = this.units.filter(f => !this.isEnemy(f.factionId, unit.factionId) && f.hp > 0);
                         for (let f of allFriends) {
                             if (this.getHexDistance(u.r, u.c, f.r, f.c) <= visionRadius) {
                                 canBeSeen = true;
@@ -10423,7 +10474,7 @@
                         }
 
                         // 2. Loot (If Attacker & Good Target)
-                        if (unit.side === 'atk' && this.targetProvince.gold > 50) {
+                        if (unit.factionId !== this.targetProvince.factionId && this.targetProvince.gold > 50) {
                             // Loot score is generally low unless greedy
                             let lootScore = 20;
                             if (unit.busho.amb > 60) lootScore += 30; // Greedy
@@ -10455,8 +10506,8 @@
 
                         if ((Math.random() * 100) < chance) {
                             this.log(`[AI] ${unit.busho.name}: ${target.busho.name} の引き抜きに成功！`, 'danger');
-                            target.side = unit.side;
-                            target.busho.factionId = (unit.side === 'atk') ? this.sourceProvince.factionId : this.targetProvince.factionId;
+                            target.factionId = unit.factionId;
+                            target.busho.factionId = unit.busho.factionId;
                             let newBoss = getDaimyo(target.busho.factionId);
                             if (newBoss) modRelation(target.busho.uid, newBoss.uid, 50);
                             target.acted = true;
