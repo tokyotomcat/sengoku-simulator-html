@@ -442,6 +442,13 @@
             transform: translateY(0);
         }
 
+        .cmd-btn.disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+            pointer-events: none;
+            transform: none;
+        }
+
         .cmd-icon {
             font-size: 1.5em;
             margin-bottom: 5px;
@@ -6150,12 +6157,16 @@
                     }
                 }
                 else if (pendingCommand === 'recruit') {
-                    const cost = val * 3;
+                    // Wartime cost penalty: 2x gold, 1/3 cap
+                    let isWartime = busho.inBattle;
+                    let goldMultiplier = isWartime ? 6 : 3;
+                    const cost = val * goldMultiplier;
                     const popCost = val * 100;
 
                     let currentSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
-                    if (currentSoldiers + val > p.power * 2) { alert("兵数上限を超えます"); return; }
-                    if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
+                    let cap = isWartime ? Math.floor(p.power * 2 / 3) : p.power * 2;
+                    if (currentSoldiers + val > cap) { alert(`兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}`); return; }
+                    if (p.gold < cost) { alert(`金不足(必要${cost}${isWartime ? ' ※戦時2倍' : ''})`); return; }
                     if (p.population < popCost) { alert(`人口不足(必要${popCost})`); return; }
 
                     p.gold -= cost;
@@ -9218,6 +9229,13 @@
                     this.log(`攻撃軍: ${atkCount}部隊 / 防衛軍: ${defCount}部隊`);
 
                     if (!this.fastForward) this.renderUnits();
+
+                    // Restore castle advisors from serialized data
+                    this.castleAdvisors = (warData.castleAdvisorUids || []).map(uid => allBushos.find(b => b.uid === uid)).filter(b => b && b.status === 'alive');
+                    this.castleAdvisors.forEach(b => { b.inBattle = true; });
+                    this.advisorLastSchemeDay = warData.advisorLastSchemeDay || {};
+                    if (!this.fastForward) this.renderAdvisors();
+
                     this.startTurn();
                 }
 
@@ -9485,14 +9503,23 @@
                             if (Math.random() > 0.3) return; // 30% chance each eligible turn
 
                             let cost = 20;
-                            // Check gold: attacker advisors use carried gold concept, defender uses province
-                            if (this.targetProvince.gold < cost) return;
+                            // Determine gold source: defenders use province gold, attackers use unit carried gold
+                            let isDefSide = adv.factionId === this.targetProvince.factionId;
+                            let goldSource = null;
+                            if (isDefSide) {
+                                if (this.targetProvince.gold < cost) return;
+                                goldSource = this.targetProvince;
+                            } else {
+                                let allyUnit = this.units.find(u => u.factionId === adv.factionId && u.gold >= cost);
+                                if (!allyUnit) return;
+                                goldSource = allyUnit;
+                            }
 
                             let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(adv.factionId, u.factionId));
                             if (enemyUnits.length === 0) return;
 
                             let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
-                            this.targetProvince.gold -= cost;
+                            goldSource.gold -= cost;
                             this.advisorLastSchemeDay[adv.uid] = this.dayCount;
 
                             let chance = (adv.int * 0.5) / (target.busho.cha + 50) * 100;
@@ -10114,13 +10141,15 @@
                                 sourceProvinceId: this.sourceProvince.id,
                                 units: serializedUnits,
                                 targetFactionId: this.targetProvince.factionId,
-                                turn: 1, // Reset to 1 for next month (fresh 180 turns)
+                                turn: 1,
                                 timePhase: this.timePhase,
                                 weather: this.weather,
                                 carriedGold: this.carriedGold,
                                 carriedRice: this.carriedRice,
                                 isCivilWar: this.isCivilWar || false,
-                                isIkki: this.isIkki || false
+                                isIkki: this.isIkki || false,
+                                castleAdvisorUids: (this.castleAdvisors || []).map(a => a.uid),
+                                advisorLastSchemeDay: this.advisorLastSchemeDay || {}
                             });
                             let atkRemain = serializedUnits.filter(u => u.factionId !== this.targetProvince.factionId).length;
                             let defRemain = serializedUnits.filter(u => u.factionId === this.targetProvince.factionId).length;
@@ -10550,9 +10579,19 @@
                         return;
                     }
 
-                    // Need gold (from targetProvince or carried)
+                    // Need gold: defenders use province gold, attackers use carried gold from their units
                     let cost = 20;
-                    if (this.targetProvince.gold < cost) {
+                    let isDefenderSide = advisor.factionId === this.targetProvince.factionId;
+                    let goldSource = isDefenderSide ? this.targetProvince : null;
+                    if (!isDefenderSide) {
+                        // Find an allied unit with gold
+                        let allyUnit = this.units.find(u => u.factionId === advisor.factionId && u.gold >= cost);
+                        if (!allyUnit) {
+                            this.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
+                            return;
+                        }
+                        goldSource = allyUnit;
+                    } else if (this.targetProvince.gold < cost) {
                         this.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
                         return;
                     }
@@ -10567,7 +10606,7 @@
                     // Pick random enemy target
                     let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
 
-                    this.targetProvince.gold -= cost;
+                    goldSource.gold -= cost;
                     this.advisorLastSchemeDay[advisor.uid] = this.dayCount;
 
                     // Success chance based on advisor's int vs target's busho loyalty/cha
