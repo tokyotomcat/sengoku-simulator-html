@@ -5027,18 +5027,6 @@
                 if (playerProvinceId === -1) {
                     PLAYER_ID = -1;
                     log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
-                } else {
-                    mapData[playerProvinceId].factionId = PLAYER_ID;
-                    // Set initial relations for player
-                    let p = mapData[playerProvinceId];
-                    let pCommanders = getCommanders(p.id);
-                    let daimyo = pCommanders.find(c => c.isDaimyo) || pCommanders[0];
-                    if (daimyo) {
-                        pCommanders.forEach(c => {
-                            // Max relation for player busho initially
-                            modRelation(c.uid, daimyo.uid, 50); // 50+50 = 100
-                        });
-                    }
                 }
 
                 initializeRelations();
@@ -5259,10 +5247,10 @@
                 if (p) p.policy = val;
             }
 
-            function changeBushoPolicy(provId, bushoId, val) {
+            function changeBushoPolicy(provId, bushoUid, val) {
                 const p = mapData.find(pr => pr.id === provId);
                 if (!p) return;
-                const busho = allBushos.find(c => c.id === bushoId);
+                const busho = allBushos.find(c => c.uid === bushoUid);
                 if (busho) {
                     busho.policy = val;
                 }
@@ -5527,7 +5515,7 @@
                         ${(isOwn && !isRonin) ? `
                         <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
                              <label style="font-size:0.9em; color:#ccc;">AI方針 (Policy):</label>
-                             <select onchange="changeBushoPolicy(${p.id}, ${busho.id}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
+                             <select onchange="changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
                                 <option value="neutral" ${busho.policy === 'neutral' ? 'selected' : ''}>委任なし (Default)</option>
                                 <option value="agri" ${busho.policy === 'agri' ? 'selected' : ''}>農業内政 (Farm)</option>
                                 <option value="comm" ${busho.policy === 'comm' ? 'selected' : ''}>商業内政 (Trade)</option>
@@ -6452,12 +6440,12 @@
 
             // 戦闘処理 & レポート (Async)
             // 戦闘処理 & レポート (Async)
-            function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false) {
+            function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null) {
                 return new Promise((resolve) => {
                     // All battles are now visual (or Auto-Play visual)
                     battleSystem.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
                         resolve();
-                    });
+                    }, false, explicitDefenders);
                 });
             }
 
@@ -7052,6 +7040,9 @@
                                     c.factionId = parent.factionId; // Inherit faction ID from parent
                                     assignedFactionId = c.factionId;
                                     c.isDiscovered = true;
+                                    // New busho starts with no soldiers
+                                    c.soldiers = 0;
+                                    c.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
                                     logPrefix = `【元服】${parent.name}の子、${c.name} が元服し、`;
                                 } else {
                                     // If adult parent is dead or unknown, they become an undiscovered free officer
@@ -7411,7 +7402,6 @@
             }
 
             // Rebellion Battle Trigger
-            // Rebellion Battle Trigger
             async function triggerRebellionBattle(p, governor) {
                 log(`【謀反】${p.name}で${governor.name} が独立を画策！`, 'danger');
 
@@ -7472,66 +7462,56 @@
 
                 if (daimyoInCastle) {
                     // A. Loyalists Defend (Daimyo holds Castle)
-                    // Rebels Attack
-                    let attackers = rebels;
-                    let defenders = loyalists; // inferred by staying in p.id
+                    // Rebels Attack from within the same province
+                    let attackerList = rebels;
+                    let defenderList = loyalists;
 
-                    // Move Attackers (Rebels) out of p.id so they are not counted as Defenders
-                    attackers.forEach(a => {
-                        setBushoFaction(a, newRebelFactionId); // They are now rebels
-                        moveBusho(a, -1); // Move to Void/Field
+                    // Set rebel faction (no location change - they stay at p.id)
+                    attackerList.forEach(a => {
+                        setBushoFaction(a, newRebelFactionId);
                     });
 
-                    // Rebels are a "Phantom Force"
-                    let rebelSource = { id: -1, factionId: newRebelFactionId, name: '反乱軍本陣' }; // Dummy Source
-
-                    // Defenders stay in p.id (Loyal)
+                    // Use actual province as rebel source (same province, different factionId)
+                    let rebelSource = { id: p.id, factionId: newRebelFactionId, name: p.name + '(反乱軍)' };
 
                     // Resources Split (Rebels steal some)
                     let rebelGold = Math.floor(p.gold * 0.3);
                     let rebelRice = Math.floor(p.rice * 0.3);
                     p.gold -= rebelGold; p.rice -= rebelRice;
 
-                    log(`【内乱勃発】鎮圧軍${defenders.length} 名(城 / 大名) vs 反乱軍${attackers.length} 名(野戦)`, 'battle');
+                    log(`【内乱勃発】鎮圧軍${defenderList.length} 名(城 / 大名) vs 反乱軍${attackerList.length} 名(野戦)`, 'battle');
 
-                    // Rebels Attack
-                    await processBattle(attackers, p, rebelGold, rebelRice, rebelSource, true);
+                    // Rebels Attack, pass explicit defenders to avoid getCommanders including rebels
+                    await processBattle(attackerList, p, rebelGold, rebelRice, rebelSource, true, defenderList);
 
                 } else {
                     // B. Rebels Defend (Governor seized Castle)
-                    // Loyalists Attack
-                    let attackers = loyalists;
-                    let defenders = rebels; // stay in p.id
+                    // Loyalists Attack from within the same province
+                    let attackerList = loyalists;
+                    let defenderList = rebels;
 
-                    // Flip Faction faction membership IMMEDIATELY to Rebels (since they hold castle)
+                    // Flip Faction membership IMMEDIATELY to Rebels (since they hold castle)
                     p.factionId = newRebelFactionId;
                     governor.isDaimyo = true;
 
-                    // Move Defenders (Rebels) -> Update Faction
-                    defenders.forEach(r => {
+                    // Update rebel faction membership (no location change)
+                    defenderList.forEach(r => {
                         setBushoFaction(r, newRebelFactionId);
                         if (r !== governor) modRelation(r.uid, governor.uid, 90);
                     });
 
-                    // Move Attackers (Loyalists) out of p.id so they are not Defenders
-                    attackers.forEach(a => {
-                        // They keep oldFactionId
-                        moveBusho(a, -2); // -2: Loyalist Camp
-                    });
-
-
-                    // Phantom Source for Loyalists (Always fighting from within)
-                    let loyalistSource = { id: -2, factionId: oldFactionId, name: '鎮圧軍本陣' };
+                    // Loyalists keep oldFactionId and stay at p.id
+                    let loyalistSource = { id: p.id, factionId: oldFactionId, name: p.name + '(鎮圧軍)' };
 
                     // Resources Split
                     let loyalGold = Math.floor(p.gold * 0.3);
                     let loyalRice = Math.floor(p.rice * 0.3);
                     p.gold -= loyalGold; p.rice -= loyalRice;
 
-                    log(`【内乱勃発】反乱軍${defenders.length} 名(城) vs 鎮圧軍${attackers.length} 名(野戦)`, 'battle');
+                    log(`【内乱勃発】反乱軍${defenderList.length} 名(城) vs 鎮圧軍${attackerList.length} 名(野戦)`, 'battle');
 
-                    // Loyalists Attack
-                    await processBattle(attackers, p, loyalGold, loyalRice, loyalistSource, true);
+                    // Loyalists Attack, pass explicit defenders to avoid getCommanders mixing factions
+                    await processBattle(attackerList, p, loyalGold, loyalRice, loyalistSource, true, defenderList);
                 }
             }
 
@@ -8782,7 +8762,8 @@
                     }
                 }
 
-                startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, onComplete = null, isIkki = false) {
+                startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, onComplete = null, isIkki = false, explicitDefenders = null) {
+                    this.explicitDefenders = explicitDefenders;
                     this.setupTooltip();
                     this.active = true;
                     this.sourceProvince = sourceProvince;
@@ -8864,7 +8845,7 @@
 
                     // Calculate Supply Per Unit
                     let atkCount = attackers.length;
-                    let defCount = getCommanders(targetProvince.id).length;
+                    let defCount = explicitDefenders ? explicitDefenders.length : getCommanders(targetProvince.id).length;
 
                     let atkGoldPer = Math.floor(carriedGold / Math.max(1, atkCount));
                     let atkRicePer = Math.floor(carriedRice / Math.max(1, atkCount));
@@ -8936,7 +8917,7 @@
                     let defEdge = (atkEdge === 'West') ? 'East' : (atkEdge === 'East') ? 'West' : (atkEdge === 'North') ? 'South' : 'North';
 
                     // Deploy Defenders around Castle
-                    let defCommanders = getCommanders(targetProvince.id);
+                    let defCommanders = this.explicitDefenders || getCommanders(targetProvince.id);
                     defCommanders.forEach((busho, i) => {
                         let placed = false;
                         for (let radius = 0; radius < 15 && !placed; radius++) {
@@ -9706,7 +9687,8 @@
                     let battleDefenders = this.units.filter(u => u.side === 'def').map(u => u.busho);
 
                     // Non-combatants are those in targetProvince who didn't fight
-                    let allDefendersInProv = getCommanders(this.targetProvince.id);
+                    // In civil wars, use explicitDefenders to avoid mixing factions
+                    let allDefendersInProv = this.explicitDefenders || getCommanders(this.targetProvince.id);
                     // Note: battleDefenders are already in `allDefendersInProv` usually, unless they came from elsewhere?
                     // Defenders always come from targetProvince.
                     let nonCombatants = allDefendersInProv.filter(c => !battleDefenders.includes(c));
