@@ -7323,7 +7323,7 @@
                                 let loyalistHaven = mapData.find(m => m.factionId === oldFactionId && m.id !== p.id);
                                 let fleers = [];
 
-                                getCommanders(p.id).filter(sub => sub !== gov).forEach(sub => {
+                                getFactionCommanders(p.id, oldFactionId).filter(sub => sub !== gov).forEach(sub => {
                                     // Decision: Stay (Join Gov) vs Flee (Return to Old Lord)
                                     let oldLord = getDaimyo(oldFactionId);
                                     let oldLordCha = oldLord ? oldLord.cha : 0;
@@ -7391,7 +7391,7 @@
                                     processSubordinatesDecision(c, oldFactionId);
 
                                     // Update stayers to new factionId?
-                                    getCommanders(p.id).forEach(sub => {
+                                    getFactionCommanders(p.id, oldFactionId).forEach(sub => {
                                         if (sub.factionId === oldFactionId) setBushoFaction(sub, bestTarget.factionId);
                                     });
                                     return;
@@ -7461,7 +7461,7 @@
                 let daimyoScore = oldDaimyo ? (oldDaimyo.cha * 1.5) : 50;
 
                 // Sort subordinates
-                getCommanders(p.id).forEach(sub => {
+                getFactionCommanders(p.id, p.factionId).forEach(sub => {
                     if (sub === governor) return;
 
                     // Decision: Ambition vs Loyalty
@@ -7972,7 +7972,7 @@
                     if (bestAction.type === 'attack') {
                         let target = bestAction.data;
                         let moving = [actor];
-                        getCommanders(p.id).forEach(friend => {
+                        getFactionCommanders(p.id, p.factionId).forEach(friend => {
                             if (!friend.acted && friend !== actor && friend.soldiers > 10) {
                                 friend.acted = true;
                                 moving.push(friend);
@@ -8014,7 +8014,7 @@
                             actor.troops.inf += amount;
 
                             // Loyalty calc
-                            let totalSoldiers = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                            let totalSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
                             let milPop = totalSoldiers * 100;
                             let ratio = milPop / (p.population || 1);
                             let drop = Math.ceil(ratio * 15);
@@ -8337,7 +8337,7 @@
 
                 for (let p of provinces) {
                     // Execute AI actions for all commanders in province (Faction AI controls everyone)
-                    await executeActionAI(p, getCommanders(p.id), 'neutral');
+                    await executeActionAI(p, getFactionCommanders(p.id, factionId), 'neutral');
 
                 }
             }
@@ -8579,7 +8579,7 @@
                         }
                         target.population = Math.max(0, target.population - lossPop);
 
-                        getCommanders(target.id).forEach(c => {
+                        getFactionCommanders(target.id, target.factionId).forEach(c => {
                             let loss = Math.floor(c.soldiers * 0.1);
                             if (loss > 0) {
                                 c.soldiers -= loss;
@@ -8608,7 +8608,7 @@
                 if (isSpring) {
                     if (Math.random() < 0.03) {
                         log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
-                        mapData.forEach(p => getCommanders(p.id).forEach(c => {
+                        mapData.forEach(p => getFactionCommanders(p.id, p.factionId).forEach(c => {
                             let d = getDaimyo(p.factionId);
                             if (d) modRelation(c.uid, d.uid, 5);
                             c.morale = Math.min(100, c.morale + 5);
@@ -8903,7 +8903,7 @@
 
                     // Calculate Supply Per Unit
                     let atkCount = attackers.length;
-                    let defCount = explicitDefenders ? explicitDefenders.length : getCommanders(targetProvince.id).filter(c => !attackers.includes(c)).length;
+                    let defCount = explicitDefenders ? explicitDefenders.length : getFactionCommanders(targetProvince.id, targetProvince.factionId).filter(c => !attackers.includes(c)).length;
 
                     let atkGoldPer = Math.floor(carriedGold / Math.max(1, atkCount));
                     let atkRicePer = Math.floor(carriedRice / Math.max(1, atkCount));
@@ -8975,7 +8975,7 @@
                     let defEdge = (atkEdge === 'West') ? 'East' : (atkEdge === 'East') ? 'West' : (atkEdge === 'North') ? 'South' : 'North';
 
                     // Deploy Defenders around Castle (exclude attackers who may be at the same location)
-                    let defCommanders = this.explicitDefenders || getCommanders(targetProvince.id).filter(c => !attackers.includes(c));
+                    let defCommanders = this.explicitDefenders || getFactionCommanders(targetProvince.id, targetProvince.factionId).filter(c => !attackers.includes(c));
                     defCommanders.forEach((busho, i) => {
                         let placed = false;
                         for (let radius = 0; radius < 15 && !placed; radius++) {
@@ -9832,7 +9832,7 @@
                                 r: u.r,
                                 c: u.c,
                                 hp: u.hp,
-                                maxHp: u.maxHp,
+                                maxHp: u.hp, // Use current HP as maxHp to prevent double-deduction on resume
                                 rice: u.rice,
                                 gold: u.gold,
                                 type: u.type,
@@ -9877,7 +9877,7 @@
 
                     // Non-combatants are those in targetProvince who didn't fight (exclude attackers)
                     // In civil wars, use explicitDefenders to avoid mixing factions
-                    let allDefendersInProv = this.explicitDefenders || getCommanders(this.targetProvince.id).filter(c => !attackers.includes(c));
+                    let allDefendersInProv = this.explicitDefenders || getFactionCommanders(this.targetProvince.id, this.targetProvince.factionId).filter(c => !attackers.includes(c));
                     // Note: battleDefenders are already in `allDefendersInProv` usually, unless they came from elsewhere?
                     // Defenders always come from targetProvince.
                     let nonCombatants = allDefendersInProv.filter(c => !battleDefenders.includes(c));
