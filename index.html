@@ -520,15 +520,15 @@
 
         /* Log */
         #log-area {
-            margin-top: 15px;
-            height: 120px;
+            flex: 1;
+            min-height: 0;
             background: #111;
             border: 1px solid #333;
-            padding: 10px;
+            padding: 6px;
             overflow-y: auto;
             text-align: left;
             font-family: monospace;
-            font-size: 0.85em;
+            font-size: 0.75em;
             color: #ccc;
         }
 
@@ -944,7 +944,6 @@
     </div>
 
     <div id="game-container" style="display:none;">
-        <div class="season-display" id="season-display" style="padding:4px 10px; font-size:1em; margin:0;">1年目 春</div>
         <!-- Resource totals (hidden, kept for JS references) -->
         <div style="display:none;">
             <span id="total-gold">0</span>
@@ -952,32 +951,44 @@
             <span id="total-soldiers">0</span>
         </div>
 
-        <div id="map-container">
-            <div id="map-grid"></div>
-        </div>
-
-        <div style="display: flex; gap: 10px; justify-content: center; align-items: center;">
-            <button id="end-turn-btn" onclick="endTurn()">ターン終了</button>
-            <div style="position: relative;">
-                <button id="sys-mailbox-btn" onclick="openMailboxList()"
-                    style="background:#8e44ad; color:white; border:none; padding:10px 15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9em; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: background 0.2s;">書状</button>
-                <div id="sys-mailbox-badge"
-                    style="position: absolute; top: -8px; right: -8px; background: #e74c3c; color: white; border-radius: 50%; width: 24px; height: 24px; font-size: 0.9em; font-weight: bold; display: flex; justify-content: center; align-items: center; display: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); border: 2px solid #2c3e50;">
-                    0</div>
+        <div style="display:flex; flex:1; min-height:0; gap:4px;">
+            <!-- Map (takes all remaining space) -->
+            <div id="map-container" style="flex:1; min-width:0;">
+                <div id="map-grid"></div>
             </div>
-            <button onclick="saveGame()"
-                style="background:#27ae60; color:white; border:none; padding:10px 15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9em; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">💾
-                保存</button>
-            <button onclick="loadGame()"
-                style="background:#2980b9; color:white; border:none; padding:10px 15px; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9em; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">📂
-                復元</button>
-        </div>
-        <div style="margin-top:5px; font-size:0.8em; color:#95a5a6;">行動可能武将: <span id="val-actions-left">0</span>人
-        </div>
 
-        <div id="log-area">
-            <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
-            <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
+            <!-- Right Sidebar -->
+            <div id="sidebar" style="width:200px; display:flex; flex-direction:column; gap:4px; flex-shrink:0;">
+                <div class="season-display" id="season-display"
+                    style="padding:4px 8px; font-size:0.9em; margin:0; text-align:center;">1年目 春</div>
+
+                <div style="display:flex; flex-direction:column; gap:4px; padding:4px;">
+                    <button id="end-turn-btn" onclick="endTurn()" style="width:100%;">ターン終了</button>
+                    <div style="display:flex; gap:4px;">
+                        <div style="position:relative; flex:1;">
+                            <button id="sys-mailbox-btn" onclick="openMailboxList()"
+                                style="background:#8e44ad; color:white; border:none; padding:6px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.8em; width:100%;">書状</button>
+                            <div id="sys-mailbox-badge"
+                                style="position:absolute; top:-6px; right:-6px; background:#e74c3c; color:white; border-radius:50%; width:18px; height:18px; font-size:0.7em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
+                                0</div>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:4px;">
+                        <button onclick="saveGame()"
+                            style="flex:1; background:#27ae60; color:white; border:none; padding:6px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.8em;">💾保存</button>
+                        <button onclick="loadGame()"
+                            style="flex:1; background:#2980b9; color:white; border:none; padding:6px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.8em;">📂復元</button>
+                    </div>
+                </div>
+
+                <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span
+                        id="val-actions-left">0</span>人</div>
+
+                <div id="log-area" style="flex:1; margin:0; height:auto;">
+                    <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
+                    <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
+                </div>
+            </div>
         </div>
     </div>
 
