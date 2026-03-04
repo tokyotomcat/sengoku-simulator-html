@@ -5032,7 +5032,7 @@
                 // Standard start allows viewing map first.
             }
 
-            let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoIndex: -1, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {} };
+            let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoIndex: -1, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {}, activeWars: [] };
             let nextFactionId = 1;
             function createFaction(daimyoUid, name) {
                 let id = nextFactionId++;
@@ -5629,7 +5629,7 @@
                 let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
 
                 // Check if province is under attack
-                let isUnderAttack = state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id);
+                let isUnderAttack = (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) || (state.activeWars && state.activeWars.some(w => w.targetProvinceId === p.id));
 
                 // Check if busho is in a province that belongs to their faction
                 let isInOwnTerritory = p.factionId === busho.factionId;
@@ -6448,12 +6448,19 @@
             }
 
             // 戦闘処理 & レポート (Async)
-            function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null) {
+            function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
                 return new Promise((resolve) => {
-                    // All battles are now visual (or Auto-Play visual)
-                    battleSystem.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
-                        resolve();
-                    }, false, explicitDefenders);
+                    if (resumeData) {
+                        // Resume an ongoing war from saved state
+                        battleSystem.resumeBattle(resumeData, targetProvince, sourceProvince, isCivilWar, () => {
+                            resolve();
+                        }, explicitDefenders);
+                    } else {
+                        // All battles are now visual (or Auto-Play visual)
+                        battleSystem.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
+                            resolve();
+                        }, false, explicitDefenders);
+                    }
                 });
             }
 
@@ -6470,6 +6477,28 @@
 
 
             async function resolvePendingBattles() {
+                // First, resolve any continuing wars (activeWars)
+                if (state.activeWars && state.activeWars.length > 0) {
+                    let wars = [...state.activeWars];
+                    state.activeWars = []; // Clear before processing (stalemate will re-add)
+
+                    for (let war of wars) {
+                        let targetProv = mapData.find(p => p.id === war.targetProvinceId);
+                        let sourceProv = mapData.find(p => p.id === war.sourceProvinceId);
+                        if (!targetProv || !sourceProv) continue;
+
+                        // Check if any attackers are still alive
+                        let hasLiveAttackers = war.units.some(u => u.side === 'atk' && u.hp > 0);
+                        if (!hasLiveAttackers) {
+                            log(`【戦争終結】${targetProv.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
+                            continue;
+                        }
+
+                        log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
+                        await processBattle([], targetProv, 0, 0, sourceProv, false, null, war);
+                    }
+                }
+
                 if (!state.pendingBattles || state.pendingBattles.length === 0) return;
 
                 // Group by target province IDs to allow joint attacks
@@ -6489,9 +6518,6 @@
                     let jointAttackers = [];
                     let jointGold = 0;
                     let jointRice = 0;
-
-                    // We use the first attacker's source as the "primary" source for now. 
-                    // To be perfectly accurate, we could track origins, but merging them into one army simplifies the Battle System UI.
                     let primarySource = group[0].sourceProvince;
 
                     for (let b of group) {
@@ -7087,7 +7113,7 @@
 
                 // Reset Action Flags for new turn (skip bushos in provinces under attack or marching)
                 mapData.forEach(p => {
-                    let isUnderAttack = state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id);
+                    let isUnderAttack = (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) || (state.activeWars && state.activeWars.some(w => w.targetProvinceId === p.id));
                     getCommanders(p.id).forEach(c => {
                         let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
                         if (!isUnderAttack && !isMarching) {
@@ -7659,7 +7685,7 @@
                             cScore += getPolicyBonus('commerce');
 
                             // Skip commercial actions if province is under attack
-                            let isUnderAttack = state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id);
+                            let isUnderAttack = (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) || (state.activeWars && state.activeWars.some(w => w.targetProvinceId === p.id));
                             if (!isUnderAttack) {
                                 submitAction('commerce', cScore, c);
                             }
@@ -8975,6 +9001,93 @@
                     this.startTurn();
                 }
 
+                // Resume a battle from saved state (activeWars)
+                resumeBattle(warData, targetProvince, sourceProvince, isCivilWar, onComplete, explicitDefenders = null) {
+                    this.explicitDefenders = explicitDefenders;
+                    this.setupTooltip();
+                    this.active = true;
+                    this.sourceProvince = sourceProvince;
+                    this.targetProvince = targetProvince;
+                    this.carriedGold = warData.carriedGold || 0;
+                    this.carriedRice = warData.carriedRice || 0;
+                    this.isCivilWar = warData.isCivilWar || false;
+                    this.isIkki = warData.isIkki || false;
+                    this.onComplete = onComplete;
+                    this.turn = warData.turn; // Resume from saved turn
+                    this.units = [];
+                    this.pendingCaptives = [];
+                    this.weather = warData.weather || '晴';
+                    this.timePhase = warData.timePhase || 'Morning';
+
+                    // Determine Auto-Play
+                    let isPlayerAtk = (sourceProvince.factionId === PLAYER_ID);
+                    let isPlayerDef = (targetProvince.factionId === PLAYER_ID);
+                    this.playerSide = null;
+                    if (isPlayerAtk) this.playerSide = 'atk';
+                    else if (isPlayerDef) this.playerSide = 'def';
+                    this.autoPlay = (this.playerSide === null);
+                    this.fastForward = this.autoPlay && PLAYER_ID !== -1;
+
+                    if (!this.fastForward) {
+                        document.getElementById('battle-overlay').style.display = 'flex';
+                        this.logEl.innerHTML = '<div>戦闘再開...</div>';
+                    }
+
+                    this.logStartIndex = reportLog ? reportLog.length : 0;
+
+                    // Re-initialize the hex grid for the same province
+                    this.grid.init(targetProvince.terrain, targetProvince.id);
+
+                    // Restore units from serialized data
+                    warData.units.forEach(savedUnit => {
+                        let busho = allBushos.find(b => b.uid === savedUnit.bushoUid);
+                        if (!busho || busho.status !== 'alive') return; // Skip dead bushos
+
+                        let u = {
+                            busho: busho,
+                            side: savedUnit.side,
+                            r: savedUnit.r,
+                            c: savedUnit.c,
+                            type: savedUnit.type,
+                            maxHp: savedUnit.maxHp,
+                            hp: savedUnit.hp,   // Restored HP (includes damage from previous month)
+                            range: savedUnit.range,
+                            move: savedUnit.move,
+                            acted: false,
+                            gold: savedUnit.gold,
+                            rice: savedUnit.rice,
+                            id: Math.random().toString(36).substr(2, 9)
+                        };
+
+                        // Validate position is on valid terrain
+                        let cell = this.grid.getCell(u.r, u.c);
+                        if (!cell || cell.terrain === 'void' || cell.terrain === 'sea') {
+                            // Fallback: find nearest valid cell
+                            let found = false;
+                            for (let radius = 1; radius < 10 && !found; radius++) {
+                                for (let dr = -radius; dr <= radius && !found; dr++) {
+                                    for (let dc = -radius; dc <= radius && !found; dc++) {
+                                        let tc = this.grid.getCell(u.r + dr, u.c + dc);
+                                        if (tc && tc.terrain !== 'void' && tc.terrain !== 'sea' && tc.terrain !== 'lake') {
+                                            u.r = u.r + dr;
+                                            u.c = u.c + dc;
+                                            found = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        this.units.push(u);
+                    });
+
+                    this.log(`--- 戦闘再開: ${this.turn}ターン目 / ${this.weather} ---`);
+                    this.log(`攻撃軍: ${this.units.filter(u => u.side === 'atk' && u.hp > 0).length}部隊 / 防衛軍: ${this.units.filter(u => u.side === 'def' && u.hp > 0).length}部隊`);
+
+                    if (!this.fastForward) this.renderUnits();
+                    this.startTurn();
+                }
+
                 createUnit(busho, side, r, c) {
                     // Determine Type & Range
                     let maxType = 'inf';
@@ -9099,7 +9212,7 @@
                     this.updateTimePhase();
 
                     // Turn Limit Check (Stalemate — carry over to next month)
-                    if (this.turn > 30) {
+                    if (this.turn > 180) {
                         this.log("⚠️ 戦闘が長期化。両軍は休戦し、次月に持ち越しとなります。");
                         this.endBattle('stalemate');
                         return;
@@ -9703,26 +9816,48 @@
 
 
                 resolveBattle(winner, retreatDest = null) {
-                    // Stalemate: re-queue battle for next month
+                    // Stalemate: serialize battle state to state.activeWars
                     if (winner === 'stalemate') {
-                        let survivingAttackers = this.units.filter(u => u.side === 'atk' && u.busho.soldiers > 0).map(u => u.busho);
-                        if (survivingAttackers.length > 0) {
-                            // Re-queue the battle with surviving units
-                            if (!state.pendingBattles) state.pendingBattles = [];
-                            state.pendingBattles.push({
-                                attackers: survivingAttackers,
-                                targetProvince: this.targetProvince,
-                                sourceProvince: this.sourceProvince,
-                                carriedGold: Math.floor(this.carriedGold * 0.5), // Diminished supplies
-                                carriedRice: Math.floor(this.carriedRice * 0.5)
+                        // Serialize surviving units
+                        let serializedUnits = this.units
+                            .filter(u => u.hp > 0)
+                            .map(u => ({
+                                bushoUid: u.busho.uid,
+                                side: u.side,
+                                r: u.r,
+                                c: u.c,
+                                hp: u.hp,
+                                maxHp: u.maxHp,
+                                rice: u.rice,
+                                gold: u.gold,
+                                type: u.type,
+                                range: u.range,
+                                move: u.move
+                            }));
+
+                        if (serializedUnits.some(u => u.side === 'atk')) {
+                            if (!state.activeWars) state.activeWars = [];
+                            state.activeWars.push({
+                                targetProvinceId: this.targetProvince.id,
+                                sourceProvinceId: this.sourceProvince.id,
+                                units: serializedUnits,
+                                turn: this.turn,
+                                timePhase: this.timePhase,
+                                weather: this.weather,
+                                carriedGold: this.carriedGold,
+                                carriedRice: this.carriedRice,
+                                isCivilWar: this.isCivilWar || false,
+                                isIkki: this.isIkki || false
                             });
-                            log(`【休戦】${this.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${survivingAttackers.length}部隊残存)`, 'warning');
+                            log(`【休戦】${this.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${serializedUnits.filter(u => u.side === 'atk').length}部隊、防衛軍${serializedUnits.filter(u => u.side === 'def').length}部隊残存)`, 'warning');
                         } else {
-                            log(`【休戦】${this.targetProvince.name}の攻撃軍は全滅。戦闘終了。`, 'info');
+                            log(`【休戦】${this.targetProvince.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
                         }
-                        // Dead units
+                        // Handle dead units (hp 0 after reconcileUnits)
                         this.units.forEach(u => {
-                            if (u.busho.soldiers <= 0) setBushoStatus(u.busho, 'dead');
+                            if (u.busho.soldiers <= 0 && u.busho.status === 'alive') {
+                                setBushoStatus(u.busho, 'dead');
+                            }
                         });
                         return;
                     }
