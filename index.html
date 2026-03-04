@@ -5105,9 +5105,6 @@
                         if (state.commandType === 'gift') {
                             // Legacy gift (Target-centric), kept for safety or if mixed
                             if (p.id !== state.sourceProvinceId) isTargetable = true;
-                        } else if (state.commandType === 'diplomacy_target') {
-                            // Agent-Centric Diplomacy: Target any non-own province
-                            if (p.factionId !== PLAYER_ID) isTargetable = true;
                         } else {
                             // Move/Attack: Adjacent only
                             if (isAdjacent(state.sourceProvinceId, p.id)) isTargetable = true;
@@ -5116,11 +5113,7 @@
                         if (isTargetable) {
                             div.classList.add('targetable');
                             div.onclick = () => {
-                                if (state.commandType === 'diplomacy_target') {
-                                    showBushoSelectorForDiplomacy(p.id);
-                                } else {
-                                    onTargetClick(p);
-                                }
+                                onTargetClick(p);
                             };
                         } else if (p.id === state.sourceProvinceId) {
                             div.classList.add('selected');
@@ -5632,13 +5625,36 @@
                 const busho = pCommanders[state.activeBushoIndex];
                 const panel = document.getElementById('action-execution-panel');
 
-                // Check if marching
+                // Check if marching (in pendingBattles)
                 let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
+
+                // Check if province is under attack
+                let isUnderAttack = state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id);
+
+                // Check if busho is in a province that belongs to their faction
+                let isInOwnTerritory = p.factionId === busho.factionId;
+
                 if (isMarching) {
                     panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【出陣中】</div>
                     <div style="font-size:0.9em; text-align:center; padding:10px;">
-                        この武将は既に出陣命令を受けており、月末の合戦に備えています。<br>
+                        この武将は既に出陣命令を受けており、合戦に備えています。<br>
                         部隊が帰還するまでは新たな命令を出せません。
+                    </div>`;
+                    return;
+                }
+
+                if (isUnderAttack) {
+                    panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【戦時体制】</div>
+                    <div style="font-size:0.9em; text-align:center; padding:10px;">
+                        この国は敵軍の来襲を受けており、戦時体制のため行動できません。
+                    </div>`;
+                    return;
+                }
+
+                if (!isInOwnTerritory) {
+                    panel.innerHTML = `<div class="action-desc" style="color:#ff9800;">【領外】</div>
+                    <div style="font-size:0.9em; text-align:center; padding:10px;">
+                        この武将は自勢力の領土外にいるため、行動できません。
                     </div>`;
                     return;
                 }
@@ -6505,14 +6521,9 @@
                     await runDelegatedActions();
                 }
 
-
-                await resolvePendingBattles();
-
                 // Prepare Turn Order
-
                 let allFactions = [...new Set(mapData.map(p => p.factionId))];
                 state.turnOrder = allFactions.sort(() => Math.random() - 0.5);
-
                 await aiTurn();
             }
 
@@ -7068,11 +7079,22 @@
                     });
                 }
 
+                // Resolve any pending battles at the start of the new month
+                await resolvePendingBattles();
+
                 // Process mailbox with the newly incremented month
                 await processMailboxAsync();
 
-                // Reset Action Flags for new turn
-                mapData.forEach(p => getCommanders(p.id).forEach(c => c.acted = false));
+                // Reset Action Flags for new turn (skip bushos in provinces under attack or marching)
+                mapData.forEach(p => {
+                    let isUnderAttack = state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id);
+                    getCommanders(p.id).forEach(c => {
+                        let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                        if (!isUnderAttack && !isMarching) {
+                            c.acted = false;
+                        }
+                    });
+                });
 
                 // --- RONIN WANDERING AI ---
                 // Make unowned bushos (Ronin) move randomly between adjacent provinces
@@ -7635,7 +7657,12 @@
                             if (p.gold < 100) cScore += 50;
                             cScore -= spendingPenalty;
                             cScore += getPolicyBonus('commerce');
-                            submitAction('commerce', cScore, c);
+
+                            // Skip commercial actions if province is under attack
+                            let isUnderAttack = state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id);
+                            if (!isUnderAttack) {
+                                submitAction('commerce', cScore, c);
+                            }
 
                             // Kufu
                             if (p.gold >= 60) {
@@ -8282,44 +8309,6 @@
                     await executeActionAI(p, getCommanders(p.id), 'neutral');
 
                 }
-            }
-
-            function showBushoSelectorForDiplomacy(targetProvId) {
-                // Diplomacy target selection - find daimyo of target province
-                let targetProv = mapData.find(p => p.id === targetProvId);
-                if (!targetProv) { state.selectingTarget = false; state.commandType = null; updateUI(); return; }
-
-                let targetDaimyo = getDaimyo(targetProv.factionId);
-                if (!targetDaimyo) {
-                    alert("対象勢力の大名が見つかりません。");
-                    state.selectingTarget = false; state.commandType = null; updateUI(); return;
-                }
-
-                // Use the daimyo as the default diplomacy target
-                let source = mapData[state.sourceProvinceId];
-                let agent = getCommanders(source.id)[state.activeBushoIndex];
-
-                if (state.diploType === 'alliance') {
-                    // Alliance request → send immediately to the daimyo
-                    let delay = Math.max(0, getProvinceDistance(source.id, targetProvId) - 1);
-                    queueMail({
-                        type: 'alliance_req',
-                        fromFactionId: source.factionId,
-                        fromProvId: source.id,
-                        toFactionId: targetProv.factionId,
-                        toProvId: targetProvId,
-                        actorUid: agent.uid,
-                        targetUid: targetDaimyo.uid,
-                        data: {}
-                    }, delay);
-                    source.gold -= 100;
-                    agent.acted = true;
-                    log(`${agent.name} が ${getFactionName(targetProv.factionId)} へ同盟の使者を派遣しました。`, 'info');
-                }
-
-                state.selectingTarget = false;
-                state.commandType = null;
-                updateUI();
             }
 
             function showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
@@ -9109,14 +9098,10 @@
                 startTurn() {
                     this.updateTimePhase();
 
-                    // Turn Limit Check (Stalemate Prevention)
+                    // Turn Limit Check (Stalemate — carry over to next month)
                     if (this.turn > 30) {
-                        this.log("⚠️ 戦闘が長期化したため、攻撃側は撤退を選択しました。(期限切れ)");
-                        this.units.forEach(u => {
-                            if (u.side === 'atk') u.hp = 0; // Force Retreat
-                        });
-                        if (!this.fastForward) this.renderUnits();
-                        this.checkVictory(false);
+                        this.log("⚠️ 戦闘が長期化。両軍は休戦し、次月に持ち越しとなります。");
+                        this.endBattle('stalemate');
                         return;
                     }
 
@@ -9701,6 +9686,8 @@
                         this.log('攻撃軍は撤退しました。戦闘終了。');
                     } else if (winner === 'retreat_def') {
                         this.log(`防衛軍は${retreatDest.name} へ撤退しました。戦闘終了。`);
+                    } else if (winner === 'stalemate') {
+                        this.log('休戦。次月に持ち越し。');
                     } else {
                         this.log(`戦闘終了！ ${winner === 'atk' ? '攻撃軍' : '防衛軍'} の勝利！`);
                     }
@@ -9716,6 +9703,30 @@
 
 
                 resolveBattle(winner, retreatDest = null) {
+                    // Stalemate: re-queue battle for next month
+                    if (winner === 'stalemate') {
+                        let survivingAttackers = this.units.filter(u => u.side === 'atk' && u.busho.soldiers > 0).map(u => u.busho);
+                        if (survivingAttackers.length > 0) {
+                            // Re-queue the battle with surviving units
+                            if (!state.pendingBattles) state.pendingBattles = [];
+                            state.pendingBattles.push({
+                                attackers: survivingAttackers,
+                                targetProvince: this.targetProvince,
+                                sourceProvince: this.sourceProvince,
+                                carriedGold: Math.floor(this.carriedGold * 0.5), // Diminished supplies
+                                carriedRice: Math.floor(this.carriedRice * 0.5)
+                            });
+                            log(`【休戦】${this.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${survivingAttackers.length}部隊残存)`, 'warning');
+                        } else {
+                            log(`【休戦】${this.targetProvince.name}の攻撃軍は全滅。戦闘終了。`, 'info');
+                        }
+                        // Dead units
+                        this.units.forEach(u => {
+                            if (u.busho.soldiers <= 0) setBushoStatus(u.busho, 'dead');
+                        });
+                        return;
+                    }
+
                     // Fix: Remove ALL battle participants from Source Province to prevent duplication
                     // THIS IS NOW HANDLED BY `moveBusho` and `location` property.
                     // We just need to update locations based on outcome.
