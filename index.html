@@ -4957,22 +4957,7 @@
                     }
                 }
 
-                // Now make sure player selection overrides
-                if (PLAYER_ID !== null) {
-                    // Need to change the mapData factionId of the selected province to the player's faction ID
-                    let playerProv = mapData.find(p => p.id === PLAYER_ID);
-                    let playerDaimyo = allBushos.find(b => b.location === PLAYER_ID && b.isDaimyo);
-                    if (playerDaimyo && uidToFactionId[playerDaimyo.uid]) {
-                        PLAYER_ID = uidToFactionId[playerDaimyo.uid]; // Convert PLAYER_ID from province int to faction ID
-                        playerProv.factionId = PLAYER_ID;
-                        // Force all bushos in player province to serve player
-                        allBushos.forEach(b => {
-                            if (b.location === playerProv.id && !b.isDaimyo) {
-                                b.factionId = PLAYER_ID;
-                            }
-                        });
-                    }
-                }
+                // Note: PLAYER_ID is set later in startGame() when user selects a province
 
                 renderDiffCheck();
             }
@@ -5023,6 +5008,18 @@
                 if (playerProvinceId === -1) {
                     PLAYER_ID = -1;
                     log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
+                } else {
+                    // Set PLAYER_ID to the faction ID of the selected province
+                    let playerProv = mapData.find(p => p.id === playerProvinceId);
+                    if (playerProv && playerProv.factionId != null) {
+                        PLAYER_ID = playerProv.factionId;
+                    } else {
+                        // Fallback: find daimyo at province and use their faction
+                        let playerDaimyo = allBushos.find(b => b.location === playerProvinceId && b.isDaimyo);
+                        if (playerDaimyo) {
+                            PLAYER_ID = playerDaimyo.factionId;
+                        }
+                    }
                 }
 
                 initializeRelations();
