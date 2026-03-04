@@ -9041,8 +9041,8 @@
                         atkEdge = (dy > 0) ? 'North' : 'South';
                     }
 
-                    // Deploy Attackers
-                    attackers.forEach((busho, i) => {
+                    // Deploy Attackers (skip 0-soldier busho — they become castle advisors instead)
+                    attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
                         let r = 0, c = 0;
 
                         // Helper to find a valid spawn point scanning from a given edge
