@@ -5565,7 +5565,7 @@
                     return;
                 }
 
-                if (!busho || (busho.acted && !busho.inBattle)) {
+                if (!busho || (busho.acted && !busho.inBattle) || (busho.inBattle && busho.inBattleActed)) {
                     container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">行動可能な武将を選択してください</div>';
                     return;
                 }
@@ -5609,7 +5609,9 @@
                 cmds.forEach(c => {
                     let blocked = busho.inBattle && WARTIME_BLOCKED.includes(c.id);
                     let acted = busho.acted && !busho.inBattle;
-                    html += `<div class="cmd-btn${blocked || acted ? ' disabled' : ''}" ${blocked || acted ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦争参加中は実行不可"' : ''}>
+                    let battleActed = busho.inBattle && busho.inBattleActed;
+                    let isDisabled = blocked || acted || battleActed;
+                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦争参加中は実行不可"' : ''}>
                                 <div class="cmd-icon">${c.icon}</div>
                                 <div class="cmd-label">${c.label}${blocked ? ' 🔒' : ''}</div>
                                 <div class="cmd-cost">${c.cost}</div>
@@ -6090,6 +6092,9 @@
                 const busho = allBushos.find(b => b.uid === state.activeBushoUid);
                 if (!busho) return;
                 const val = parseInt(document.getElementById('amount-slider') ? document.getElementById('amount-slider').value : 0);
+
+                // Mark inBattle busho as having used their wartime action
+                if (busho.inBattle) busho.inBattleActed = true;
 
                 if (pendingCommand === 'succession') {
                     const oldDaimyo = getDaimyo(PLAYER_ID);
@@ -7195,6 +7200,7 @@
                         if (!isUnderAttack && !isMarching) {
                             c.acted = false;
                             c.inBattle = false; // Safety reset
+                            c.inBattleActed = false;
                         }
                     });
                 });
@@ -9084,8 +9090,12 @@
                     }
 
                     // Collect non-combatant busho (soldiers = 0) as castle advisors
-                    let allProvBusho = getFactionCommanders(targetProvince.id, targetProvince.factionId);
-                    this.castleAdvisors = allProvBusho.filter(b => b.soldiers <= 0 && !defCommanders.includes(b) && !attackers.includes(b));
+                    // Defender side: non-combatants in the province
+                    let defAdvisors = getFactionCommanders(targetProvince.id, targetProvince.factionId)
+                        .filter(b => b.soldiers <= 0 && !defCommanders.includes(b) && !attackers.includes(b));
+                    // Attacker side: 0-soldier busho who came with the attack force
+                    let atkAdvisors = attackers.filter(b => b.soldiers <= 0);
+                    this.castleAdvisors = [...defAdvisors, ...atkAdvisors];
                     this.castleAdvisors.forEach(b => { b.inBattle = true; });
                     this.advisorLastSchemeDay = {};
 
@@ -9465,6 +9475,39 @@
                     this.units.sort((a, b) => (b.busho.war + b.busho.int) - (a.busho.war + a.busho.int));
 
                     this.units.forEach(u => u.acted = false);
+
+                    // AI advisors auto-scheme (non-player castle advisors)
+                    if (this.castleAdvisors && this.castleAdvisors.length > 0) {
+                        this.castleAdvisors.forEach(adv => {
+                            if (this.isPlayerFaction(adv.factionId) && !this.autoPlay) return; // Player controls manually
+                            let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
+                            if ((this.dayCount - lastDay) < 1) return; // Cooldown
+                            if (Math.random() > 0.3) return; // 30% chance each eligible turn
+
+                            let cost = 20;
+                            // Check gold: attacker advisors use carried gold concept, defender uses province
+                            if (this.targetProvince.gold < cost) return;
+
+                            let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(adv.factionId, u.factionId));
+                            if (enemyUnits.length === 0) return;
+
+                            let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
+                            this.targetProvince.gold -= cost;
+                            this.advisorLastSchemeDay[adv.uid] = this.dayCount;
+
+                            let chance = (adv.int * 0.5) / (target.busho.cha + 50) * 100;
+                            chance = Math.min(50, Math.max(2, chance));
+
+                            if (Math.random() * 100 < chance) {
+                                this.log(`🎉 ${adv.name}(${getFactionName(adv.factionId)})の調略成功！ ${target.busho.name} が寝返り！`);
+                                target.factionId = adv.factionId;
+                            } else {
+                                this.log(`${adv.name}(${getFactionName(adv.factionId)})の調略失敗...`);
+                            }
+                        });
+                        if (!this.fastForward) this.renderAdvisors();
+                    }
+
                     this.currentUnitIdx = -1;
                     this.nextUnit();
                 }
@@ -10101,8 +10144,11 @@
                     // We just need to update locations based on outcome.
 
                     let allParticipants = this.units.map(u => u.busho);
-                    // Reset inBattle for all participants
-                    allParticipants.forEach(b => { b.inBattle = false; });
+                    // Reset inBattle for all participants (including castle advisors)
+                    allParticipants.forEach(b => { b.inBattle = false; b.inBattleActed = false; });
+                    if (this.castleAdvisors) {
+                        this.castleAdvisors.forEach(b => { b.inBattle = false; b.inBattleActed = false; });
+                    }
                     let attackers = this.units.filter(u => u.factionId !== this.targetProvince.factionId).map(u => u.busho);
                     let battleDefenders = this.units.filter(u => u.factionId === this.targetProvince.factionId).map(u => u.busho);
 
