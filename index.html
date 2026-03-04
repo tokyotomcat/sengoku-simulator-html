@@ -9845,7 +9845,7 @@
                                 targetProvinceId: this.targetProvince.id,
                                 sourceProvinceId: this.sourceProvince.id,
                                 units: serializedUnits,
-                                turn: this.turn,
+                                turn: 1, // Reset to 1 for next month (fresh 180 turns)
                                 timePhase: this.timePhase,
                                 weather: this.weather,
                                 carriedGold: this.carriedGold,
@@ -9863,6 +9863,8 @@
                                 setBushoStatus(u.busho, 'dead');
                             }
                         });
+                        // Call onComplete to resolve Promise and continue game flow
+                        if (this.onComplete) this.onComplete();
                         return;
                     }
 
