@@ -11076,6 +11076,7 @@
                 let tB = diploTarget.busho;
 
                 sA.acted = true;
+                if (sA.inBattle) sA.inBattleActed = true;
 
                 if (type === 'alliance') {
                     if (sP.gold < 150) { alert("資金不足(金150必要)"); sA.acted = false; return; }
