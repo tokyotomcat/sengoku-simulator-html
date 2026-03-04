@@ -6555,8 +6555,8 @@
                 for (let pb of state.pendingBattles) {
                     let existingWar = state.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
                     if (existingWar) {
-                        // Merge attackers as new units into the existing war
-                        pb.attackers.forEach(busho => {
+                        // Merge attackers as new units into the existing war (skip 0-soldier advisors)
+                        pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
                             existingWar.units.push({
                                 bushoUid: busho.uid,
                                 factionId: busho.factionId,
@@ -9016,7 +9016,7 @@
                 this.updateTimePhase();
 
                 // Calculate Supply Per Unit
-                let atkCount = attackers.length;
+                let atkCount = attackers.filter(b => b.soldiers > 0).length || 1;
                 let defCount = explicitDefenders ? explicitDefenders.length : getFactionCommanders(targetProvince.id, targetProvince.factionId).filter(c => !attackers.includes(c)).length;
 
                 let atkGoldPer = Math.floor(carriedGold / Math.max(1, atkCount));
