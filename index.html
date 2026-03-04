@@ -1178,6 +1178,11 @@
                     <button id="btn-wait" class="b-btn" style="flex:1; background:#2ecc71;"
                         onclick="battleSystem.battleAction('wait')" disabled>待機</button>
                 </div>
+                <div id="castle-advisors"
+                    style="display:none; padding:4px; background:#2c2c2c; border:1px solid #555; border-radius:4px; max-width:180px; font-size:0.8em;">
+                    <div style="color:#f39c12; font-weight:bold; margin-bottom:3px;">🏯 城内参謀</div>
+                    <div id="advisor-list"></div>
+                </div>
                 <div id="b-msg-log"
                     style="flex:1; overflow-y:auto; font-size:0.85em; padding-left:10px; border-left:1px solid #444;">
                     <div>戦闘開始...</div>
@@ -5560,7 +5565,7 @@
                     return;
                 }
 
-                if (!busho || busho.acted) {
+                if (!busho || (busho.acted && !busho.inBattle)) {
                     container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">行動可能な武将を選択してください</div>';
                     return;
                 }
@@ -5575,7 +5580,9 @@
                     return;
                 }
 
-                // Render Grid - Domestic, Military, Strategy 
+                // Render Grid - Domestic, Military, Strategy
+                // Wartime-blocked commands (cannot be executed while inBattle)
+                const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession'];
                 let cmds = [];
                 if (tabId === 'domestic') {
                     cmds = [
@@ -5600,9 +5607,11 @@
 
                 let html = '<div class="cmd-grid">';
                 cmds.forEach(c => {
-                    html += `<div class="cmd-btn" onclick="prepCommand('${c.id}')">
+                    let blocked = busho.inBattle && WARTIME_BLOCKED.includes(c.id);
+                    let acted = busho.acted && !busho.inBattle;
+                    html += `<div class="cmd-btn${blocked || acted ? ' disabled' : ''}" ${blocked || acted ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦争参加中は実行不可"' : ''}>
                                 <div class="cmd-icon">${c.icon}</div>
-                                <div class="cmd-label">${c.label}</div>
+                                <div class="cmd-label">${c.label}${blocked ? ' 🔒' : ''}</div>
                                 <div class="cmd-cost">${c.cost}</div>
                              </div>`;
                 });
@@ -6440,6 +6449,7 @@
                     let b = allBushos.find(bb => bb.uid === uid);
                     if (b) {
                         b.acted = true;
+                        b.inBattle = true;
                         movingBushos.push(b);
                     }
                 });
@@ -7184,6 +7194,7 @@
                         let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
                         if (!isUnderAttack && !isMarching) {
                             c.acted = false;
+                            c.inBattle = false; // Safety reset
                         }
                     });
                 });
@@ -8815,6 +8826,8 @@
                     this.carriedGold = 0;
                     this.carriedRice = 0;
                     this.autoPlay = false;
+                    this.castleAdvisors = []; // Non-combatant busho acting from castle
+                    this.advisorLastSchemeDay = {}; // {bushoUid: lastDay} for 1-per-day limit
                 }
 
                 log(msg) {
@@ -9041,6 +9054,8 @@
 
                     // Deploy Defenders around Castle (exclude attackers who may be at the same location)
                     let defCommanders = this.explicitDefenders || getFactionCommanders(targetProvince.id, targetProvince.factionId).filter(c => !attackers.includes(c));
+                    // Mark defenders as inBattle
+                    defCommanders.forEach(b => { b.inBattle = true; });
                     defCommanders.forEach((busho, i) => {
                         let placed = false;
                         for (let radius = 0; radius < 15 && !placed; radius++) {
@@ -9068,7 +9083,14 @@
                         cell.unit = null;
                     }
 
+                    // Collect non-combatant busho (soldiers = 0) as castle advisors
+                    let allProvBusho = getFactionCommanders(targetProvince.id, targetProvince.factionId);
+                    this.castleAdvisors = allProvBusho.filter(b => b.soldiers <= 0 && !defCommanders.includes(b) && !attackers.includes(b));
+                    this.castleAdvisors.forEach(b => { b.inBattle = true; });
+                    this.advisorLastSchemeDay = {};
+
                     if (!this.fastForward) this.renderUnits();
+                    if (!this.fastForward) this.renderAdvisors();
                     this.startTurn();
                 }
 
@@ -9372,6 +9394,9 @@
                     } else {
                         battleStage.style.filter = "none";
                     }
+
+                    // Update advisor panel (cooldown refreshes each day)
+                    this.renderAdvisors();
                 }
 
                 startTurn() {
@@ -10076,6 +10101,8 @@
                     // We just need to update locations based on outcome.
 
                     let allParticipants = this.units.map(u => u.busho);
+                    // Reset inBattle for all participants
+                    allParticipants.forEach(b => { b.inBattle = false; });
                     let attackers = this.units.filter(u => u.factionId !== this.targetProvince.factionId).map(u => u.busho);
                     let battleDefenders = this.units.filter(u => u.factionId === this.targetProvince.factionId).map(u => u.busho);
 
@@ -10429,9 +10456,88 @@
 
                 closeBattle() {
                     document.getElementById('battle-overlay').style.display = 'none';
-                    document.getElementById('battle-overlay').onclick = null; // Remove listener
-                    updateUI(); // Refresh Main Map
+                    document.getElementById('battle-overlay').onclick = null;
+                    document.getElementById('castle-advisors').style.display = 'none';
+                    // Reset inBattle for castle advisors
+                    if (this.castleAdvisors) {
+                        this.castleAdvisors.forEach(b => { b.inBattle = false; });
+                        this.castleAdvisors = [];
+                    }
+                    updateUI();
                     if (this.onComplete) this.onComplete();
+                }
+
+                // Render castle advisor panel (non-combatant busho)
+                renderAdvisors() {
+                    let panel = document.getElementById('castle-advisors');
+                    let list = document.getElementById('advisor-list');
+                    if (!this.castleAdvisors || this.castleAdvisors.length === 0) {
+                        panel.style.display = 'none';
+                        return;
+                    }
+                    panel.style.display = 'block';
+                    let html = '';
+                    this.castleAdvisors.forEach(adv => {
+                        let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
+                        let canScheme = (this.dayCount - lastDay) >= 1;
+                        let isPlayerSide = this.isPlayerFaction(adv.factionId);
+                        html += `<div style="display:flex; align-items:center; gap:4px; margin:2px 0; padding:2px; background:#333; border-radius:3px;">
+                            <span style="flex:1; color:${canScheme ? '#ecf0f1' : '#666'};">${adv.name}</span>
+                            <span style="color:#888; font-size:0.75em;">知${adv.int}</span>
+                            ${isPlayerSide && canScheme && !this.autoPlay ?
+                                `<button onclick="battleSystem.advisorScheme('${adv.uid}')" style="font-size:0.7em; padding:1px 4px; background:#8e44ad; color:#fff; border:none; border-radius:2px; cursor:pointer;">調略</button>` :
+                                `<span style="font-size:0.65em; color:#555;">${canScheme ? '' : '⏳'}</span>`
+                            }
+                        </div>`;
+                    });
+                    list.innerHTML = html;
+                }
+
+                // Castle advisor performs scheme (bribery)
+                advisorScheme(advisorUid) {
+                    let advisor = this.castleAdvisors.find(a => a.uid === advisorUid);
+                    if (!advisor) return;
+
+                    let lastDay = this.advisorLastSchemeDay[advisor.uid] || 0;
+                    if ((this.dayCount - lastDay) < 1) {
+                        this.log(`${advisor.name}: 本日は既に計略を実行済みです`);
+                        return;
+                    }
+
+                    // Need gold (from targetProvince or carried)
+                    let cost = 20;
+                    if (this.targetProvince.gold < cost) {
+                        this.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
+                        return;
+                    }
+
+                    // Find enemy units to bribe
+                    let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(advisor.factionId, u.factionId));
+                    if (enemyUnits.length === 0) {
+                        this.log(`${advisor.name}: 敵兵がいません`);
+                        return;
+                    }
+
+                    // Pick random enemy target
+                    let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
+
+                    this.targetProvince.gold -= cost;
+                    this.advisorLastSchemeDay[advisor.uid] = this.dayCount;
+
+                    // Success chance based on advisor's int vs target's busho loyalty/cha
+                    let chance = (advisor.int * 0.5) / (target.busho.cha + 50) * 100;
+                    chance = Math.min(50, Math.max(2, chance)); // 2%~50%
+
+                    if (Math.random() * 100 < chance) {
+                        // Success! Target defects to advisor's faction
+                        this.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
+                        target.factionId = advisor.factionId;
+                        if (!this.fastForward) this.renderUnits();
+                    } else {
+                        this.log(`❌ ${advisor.name}の ${target.busho.name} への調略は失敗...`);
+                    }
+
+                    this.renderAdvisors();
                 }
 
 
