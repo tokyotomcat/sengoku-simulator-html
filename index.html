@@ -984,9 +984,11 @@
                 <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
                     <div style="display:flex; background:#222;">
                         <button class="tab-btn active" onclick="sidebarSwitchTab('domestic')" id="stab-btn-domestic"
-                            style="flex:1; padding:4px; font-size:0.75em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政/人材</button>
+                            style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
                         <button class="tab-btn" onclick="sidebarSwitchTab('military')" id="stab-btn-military"
-                            style="flex:1; padding:4px; font-size:0.75em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事/移動</button>
+                            style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
+                        <button class="tab-btn" onclick="sidebarSwitchTab('diplomacy')" id="stab-btn-diplomacy"
+                            style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">外交</button>
                     </div>
                     <div id="sidebar-cmd-area" style="padding:4px;"></div>
                 </div>
@@ -5476,8 +5478,13 @@
             // Update tab buttons
             const domBtn = document.getElementById('stab-btn-domestic');
             const milBtn = document.getElementById('stab-btn-military');
-            if (domBtn) { domBtn.style.color = tabId === 'domestic' ? '#d4af37' : '#888'; domBtn.style.borderBottomColor = tabId === 'domestic' ? '#d4af37' : 'transparent'; }
-            if (milBtn) { milBtn.style.color = tabId === 'military' ? '#d4af37' : '#888'; milBtn.style.borderBottomColor = tabId === 'military' ? '#d4af37' : 'transparent'; }
+            const dipBtn = document.getElementById('stab-btn-diplomacy');
+            [domBtn, milBtn, dipBtn].forEach(btn => {
+                if (!btn) return;
+                const isActive = btn.id === `stab-btn-${tabId}`;
+                btn.style.color = isActive ? '#d4af37' : '#888';
+                btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
+            });
 
             const container = document.getElementById('sidebar-cmd-area');
             if (!container || !busho || !p) return;
@@ -5516,6 +5523,21 @@
                     { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
                     { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
                 ];
+            } else if (tabId === 'diplomacy') {
+                // Diplomacy uses prepAgentDiplomacy, not prepCommand
+                let html = '<div class="cmd-grid">';
+                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('gift')">
+                    <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('bribe')">
+                    <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('alliance')">
+                    <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
+                </div>`;
+                html += '</div>';
+                container.innerHTML = html;
+                return;
             }
 
             let html = '<div class="cmd-grid">';
