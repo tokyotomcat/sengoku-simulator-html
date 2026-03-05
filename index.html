@@ -5226,6 +5226,13 @@
                     }
                 });
 
+                // Migration: add parentFactionId if missing on factions
+                for (let fid in state.factions) {
+                    if (state.factions[fid].parentFactionId === undefined) {
+                        state.factions[fid].parentFactionId = null;
+                    }
+                }
+
                 // Hide start screen, show game
                 document.getElementById('start-screen').style.display = 'none';
 
@@ -5285,6 +5292,14 @@
                     tGold += p.gold; tRice += p.rice; tSoldiers += pSoldiers;
                     acts += activeCount;
                     if (activeCount === 0) div.classList.add('all-acted');
+                } else if (isVassalOf(p.factionId, PLAYER_ID)) {
+                    // Vassal of player: show with cyan dashed border
+                    div.style.border = "3px dashed #9b59b6";
+                    div.style.opacity = "0.95";
+                } else if (isVassalOf(PLAYER_ID, p.factionId)) {
+                    // Player is vassal of this faction: show overlord with gold border
+                    div.style.border = "3px dashed #f1c40f";
+                    div.style.opacity = "0.95";
                 } else {
                     div.style.opacity = "0.95";
                     if (p.allies.includes(PLAYER_ID)) {
@@ -5774,6 +5789,31 @@
             function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
             roots.forEach(collectRendered);
             cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
+
+            // Show vassal factions summary if viewing own province
+            if (p.factionId === PLAYER_ID) {
+                let vassals = getVassalFactions(PLAYER_ID);
+                if (vassals.length > 0) {
+                    let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
+                    vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
+                    vassals.forEach(vfid => {
+                        let vName = getFactionName(vfid);
+                        let vDaimyo = getDaimyo(vfid);
+                        let vProvCount = mapData.filter(pp => pp.factionId === vfid).length;
+                        let vSoldiers = 0;
+                        mapData.filter(pp => pp.factionId === vfid).forEach(pp => {
+                            vSoldiers += getCommanders(pp.id).reduce((s, c) => s + c.soldiers, 0);
+                        });
+                        vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
+                        vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${vName}</span>`;
+                        vassalHtml += `<span style="color:#888; margin-left:4px;">${vDaimyo ? vDaimyo.name : '?'}</span>`;
+                        vassalHtml += `<span style="color:#666; float:right;">領${vProvCount} 兵${vSoldiers}</span>`;
+                        vassalHtml += `</div>`;
+                    });
+                    vassalHtml += `</div>`;
+                    list.innerHTML += vassalHtml;
+                }
+            }
         }
 
         function sidebarSelectBusho(uid, p) {
@@ -5923,8 +5963,17 @@
             const hasSpy = state.spies && state.spies[p.id];
             el.style.display = 'block';
 
-            // Province name header
-            let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>`;
+            // Province name header with vassal info
+            let vassalTag = '';
+            if (!isOwn && isVassalOf(p.factionId, PLAYER_ID)) {
+                vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
+            } else if (!isOwn && isVassalOf(PLAYER_ID, p.factionId)) {
+                vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
+            } else if (!isOwn && getOverlord(p.factionId)) {
+                let overlordName = getFactionName(getOverlord(p.factionId));
+                vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordName}臣下)</span>`;
+            }
+            let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
             if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
             html += `</div>`;
 
@@ -9666,6 +9715,38 @@
             if (faction) return faction.name;
             let d = getDaimyo(factionId);
             return d ? d.name + "家" : "独立勢力";
+        }
+
+        // Vassal hierarchy helpers
+        function getVassalFactions(overlordFactionId) {
+            // Returns array of factionIds that are direct vassals of given faction
+            let vassals = [];
+            for (let fid in state.factions) {
+                if (state.factions[fid].parentFactionId == overlordFactionId) {
+                    vassals.push(parseInt(fid));
+                }
+            }
+            return vassals;
+        }
+
+        function isVassalOf(factionId, overlordId) {
+            // Check if factionId is a vassal (direct or indirect) of overlordId
+            let f = state.factions[factionId];
+            if (!f) return false;
+            let visited = new Set();
+            while (f && f.parentFactionId != null) {
+                if (f.parentFactionId == overlordId) return true;
+                if (visited.has(f.parentFactionId)) return false; // prevent infinite loop
+                visited.add(f.parentFactionId);
+                f = state.factions[f.parentFactionId];
+            }
+            return false;
+        }
+
+        function getOverlord(factionId) {
+            // Get the direct overlord faction ID, or null
+            let f = state.factions[factionId];
+            return (f && f.parentFactionId != null) ? f.parentFactionId : null;
         }
 
         // Helper: Calculate Population Growth based on Economy & Tax
