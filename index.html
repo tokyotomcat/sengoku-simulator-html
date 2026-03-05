@@ -5148,7 +5148,7 @@
         function createFaction(daimyoUid, name) {
             let keys = Object.keys(state.factions).map(Number);
             let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-            state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name };
+            state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
             return id;
         }
         let currentProvince = null;
@@ -5691,6 +5691,34 @@
             updateUI();
         }
 
+        function executeAssign(newMasterUid) {
+            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            if (!busho || busho.isDaimyo) return;
+            let newMaster = allBushos.find(b => b.uid === newMasterUid);
+            if (!newMaster) return;
+
+            // Prevent circular: check if newMaster is a subordinate of busho
+            function isDescendant(masterUid, targetUid) {
+                let subs = getSubordinates(masterUid);
+                for (let s of subs) {
+                    if (s.uid === targetUid) return true;
+                    if (isDescendant(s.uid, targetUid)) return true;
+                }
+                return false;
+            }
+            if (isDescendant(busho.uid, newMasterUid)) {
+                log(`${busho.name}の配下を上司にすることはできません`, 'warning');
+                return;
+            }
+
+            let oldMaster = busho.masterUid ? allBushos.find(b => b.uid === busho.masterUid) : null;
+            busho.masterUid = newMasterUid;
+
+            log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
+            renderSidebarBushoList(currentProvince);
+            prepCommand('assign'); // Refresh the assign panel
+        }
+
         function renderSidebarBushoList(p) {
             const section = document.getElementById('sidebar-busho-section');
             const list = document.getElementById('sidebar-busho-list');
@@ -5838,6 +5866,7 @@
                     { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
                     { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
                     { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
+                    { id: 'assign', label: '配属', icon: '📋', cost: '-' },
                 ];
             } else if (tabId === 'military') {
                 cmds = [
@@ -5851,7 +5880,6 @@
                     { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
                 ];
             } else if (tabId === 'diplomacy') {
-                // Diplomacy uses prepAgentDiplomacy, not prepCommand
                 let html = '<div class="cmd-grid">';
                 html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('gift')">
                     <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
@@ -5861,6 +5889,9 @@
                 </div>`;
                 html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('alliance')">
                     <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('vassalize')">
+                    <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">-</span>
                 </div>`;
                 html += '</div>';
                 container.innerHTML = html;
@@ -6654,6 +6685,33 @@
                         <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">領内の敵密偵を探索します。（成功率は知略依存）</div>
                         <div style="text-align:right"><button class="confirm-btn" onclick="executeCounterEspionage(${p.id})">実行</button></div>
                     `;
+                }
+            }
+            else if (cmd === 'assign') {
+                // 配属: change masterUid of selected busho
+                let daimyo = getDaimyo(p.factionId);
+                let sameFactionCmds = getFactionCommanders(p.id, p.factionId).filter(c => c.uid !== busho.uid && c.status === 'alive');
+                let currentMaster = busho.masterUid ? allBushos.find(b => b.uid === busho.masterUid) : null;
+                let currentMasterName = currentMaster ? currentMaster.name : '(なし)';
+
+                if (busho.isDaimyo) {
+                    html = `<div class="action-desc" style="color:#e74c3c">大名の配属先は変更できません</div>`;
+                } else {
+                    html = `<div class="action-desc">📋 配属変更: ${busho.name}</div>`;
+                    html += `<div style="font-size:0.85em; color:#aaa; margin-bottom:8px;">現在の上司: <span style="color:#f39c12">${currentMasterName}</span></div>`;
+                    html += `<div style="max-height:140px; overflow-y:auto;">`;
+
+                    // Option: make direct subordinate of daimyo
+                    if (daimyo && busho.masterUid !== daimyo.uid) {
+                        html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${daimyo.uid}')">👑 ${daimyo.name}の直臣にする</button></div>`;
+                    }
+
+                    // List other busho as possible masters
+                    sameFactionCmds.filter(c => c.uid !== daimyo?.uid && c.uid !== busho.masterUid).forEach(c => {
+                        let subCount = getSubordinates(c.uid).length;
+                        html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${c.uid}')">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
+                    });
+                    html += `</div>`;
                 }
             }
             else {
@@ -7697,6 +7755,53 @@
                     log(`[同盟拒否] ${getFactionName(toFaction)} は ${getFactionName(fromFaction)} の同盟打診を拒否しました。`, 'warning');
                 }
             }
+            else if (mail.type === 'vassalize_req') {
+                let senderDaimyo = getDaimyo(fromFaction);
+                let targetDaimyo = getDaimyo(toFaction);
+                if (!senderDaimyo || !targetDaimyo) return;
+
+                // Calculate military power ratio
+                let senderPower = 0, targetPower = 0;
+                mapData.forEach(p => {
+                    if (p.factionId === fromFaction) senderPower += getFactionCommanders(p.id, fromFaction).reduce((s, c) => s + c.soldiers, 0);
+                    if (p.factionId === toFaction) targetPower += getFactionCommanders(p.id, toFaction).reduce((s, c) => s + c.soldiers, 0);
+                });
+                let ratio = senderPower / (targetPower || 1);
+                // Base chance: relation + power bonus
+                let relation = getRelation(senderDaimyo.uid, targetDaimyo.uid);
+                let chance = (relation - 30) + (ratio >= 3 ? 40 : ratio >= 2 ? 20 : ratio >= 1.5 ? 10 : 0);
+                let accepted = (Math.random() * 100 < chance);
+
+                queueMail({
+                    type: 'vassalize_reply',
+                    fromFactionId: toFaction,
+                    fromProvId: mail.toProvId,
+                    toFactionId: fromFaction,
+                    toProvId: mail.fromProvId,
+                    actorUid: mail.targetUid,
+                    targetUid: mail.actorUid,
+                    data: { accepted: accepted }
+                }, Math.max(0, getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
+            }
+            else if (mail.type === 'vassalize_reply') {
+                if (mail.data.accepted) {
+                    // Set parentFactionId
+                    let vassal = state.factions[fromFaction];
+                    if (vassal) {
+                        vassal.parentFactionId = toFaction;
+                        log(`[臣従] ${getFactionName(fromFaction)} が ${getFactionName(toFaction)} に臣従しました！`, 'success');
+                        // Also add alliance entries so they can move through territory
+                        if (!state.alliances) state.alliances = [];
+                        state.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
+                        mapData.forEach(p => {
+                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
+                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
+                        });
+                    }
+                } else {
+                    log(`[臣従拒否] ${getFactionName(fromFaction)} は ${getFactionName(toFaction)} の臣従要求を拒否しました。`, 'warning');
+                }
+            }
             else if (mail.type === 'gift') {
                 let boost = 0;
                 if (mail.data.giftType === 'gold' || mail.data.giftType === 'rice') boost = Math.ceil(mail.data.amount / 50);
@@ -7813,6 +7918,8 @@
 
                 if (mail.type === 'alliance_req') title = "同盟の使者";
                 else if (mail.type === 'alliance_reply') title = "同盟の返書";
+                else if (mail.type === 'vassalize_req') title = "臣従の使者";
+                else if (mail.type === 'vassalize_reply') title = "臣従の返書";
                 else if (mail.type === 'gift') title = "贈物の到着";
                 else if (mail.type === 'bribe_reply') title = "調略の報告";
 
@@ -7899,6 +8006,23 @@
                 actionsElem.innerHTML = `
                         <button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>
                     `;
+            } else if (mail.type === 'vassalize_req') {
+                titleElem.innerText = '臣従の使者の到来';
+                bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家におかれましては、当家の舎下に加わるよう、伏してお願い申し上げます。」<br><br>臣従を受け入れますか？`;
+                actionsElem.innerHTML = `
+                        <button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button>
+                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#8e44ad;">承諾する</button>
+                    `;
+            } else if (mail.type === 'vassalize_reply') {
+                titleElem.innerText = '臣従の返書';
+                if (mail.data.accepted) {
+                    bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家のご要望、謹んでお受け致します。」<br><br><span style="color:#f1c40f; font-weight:bold;">${factionName}が臣従しました！</span>`;
+                } else {
+                    bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家の臣従要求、誠に遺憾ながらお断り申し上げる。」`;
+                }
+                actionsElem.innerHTML = `
+                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>
+                    `;
             }
         }
 
@@ -7948,6 +8072,43 @@
                     if (myDaimyo && theirDaimyo) modRelation(myDaimyo.uid, theirDaimyo.uid, 50);
                 } else {
                     log(`[同盟拒否] ${getFactionName(fromFaction)} に同盟を拒否されました。`, 'warning');
+                }
+            } else if (mail.type === 'vassalize_req') {
+                let delay = Math.max(0, getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
+                queueMail({
+                    type: 'vassalize_reply',
+                    fromFactionId: toFaction,
+                    fromProvId: mail.toProvId,
+                    toFactionId: fromFaction,
+                    toProvId: mail.fromProvId,
+                    actorUid: mail.targetUid,
+                    targetUid: mail.actorUid,
+                    data: { accepted: accept }
+                }, delay);
+
+                if (accept) {
+                    log(`[臣従承諾] 当家は ${getFactionName(fromFaction)} への臣従を承諾する返書を送りました。`, 'success');
+                } else {
+                    log(`[臣従拒否] 当家は ${getFactionName(fromFaction)} の臣従要求を拒否する返書を送りました。`, 'info');
+                }
+            } else if (mail.type === 'vassalize_reply') {
+                if (mail.data.accepted) {
+                    let vassal = state.factions[fromFaction];
+                    if (vassal) {
+                        vassal.parentFactionId = toFaction;
+                        log(`[臣従] ${getFactionName(fromFaction)} が当家に臣従しました！`, 'success');
+                        if (!state.alliances) state.alliances = [];
+                        state.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
+                        mapData.forEach(p => {
+                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
+                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
+                        });
+                        let myDaimyo = getDaimyo(toFaction);
+                        let theirDaimyo = getDaimyo(fromFaction);
+                        if (myDaimyo && theirDaimyo) modRelation(myDaimyo.uid, theirDaimyo.uid, 30);
+                    }
+                } else {
+                    log(`[臣従拒否] ${getFactionName(fromFaction)} に臣従を拒否されました。`, 'warning');
                 }
             } else if (mail.type === 'gift') {
                 // Receive gift
@@ -12119,6 +12280,25 @@
                 let delayStr = (delay === 0) ? '即座(月末)' : (delay === 1) ? '翌月初' : `${Math.floor(delay / 2)}ヶ月後`;
                 log(`[使節出発] ${sA.name} が ${tB.name} (勢力: ${getFactionName(diploTarget.province.factionId)}) へ贈物を届けるため出発しました。(到着予定: ${delayStr})`, 'info');
 
+            } else if (type === 'vassalize') {
+                if (sP.gold < 200) { alert("資金不足(金200必要)"); sA.acted = false; return; }
+                sP.gold -= 200;
+
+                let delay = Math.max(0, getProvinceDistance(sP.id, diploTarget.province.id) - 1);
+
+                queueMail({
+                    type: 'vassalize_req',
+                    fromFactionId: PLAYER_ID,
+                    fromProvId: sP.id,
+                    toFactionId: diploTarget.province.factionId,
+                    toProvId: diploTarget.province.id,
+                    actorUid: sA.uid,
+                    targetUid: tB.uid,
+                    data: {}
+                }, delay);
+
+                let delayStr = (delay === 0) ? '即座(月末)' : (delay === 1) ? '翌月初' : `${Math.floor(delay / 2)}ヶ月後`;
+                log(`[使節出発] ${sA.name} が ${tB.name} (勢力: ${getFactionName(diploTarget.province.factionId)}) へ臣従を要求するため出発しました。(到着予定: ${delayStr})`, 'info');
             } else {
                 if (sP.gold < val) { alert("資金不足"); sA.acted = false; return; }
                 sP.gold -= val;
@@ -12199,7 +12379,7 @@
         function selectDiplomacyFaction(fid) {
             let diploFactionId = fid;
 
-            if (diploType === 'alliance') {
+            if (diploType === 'alliance' || diploType === 'vassalize') {
                 // Set target to the Daimyo of fid
                 let targetDaimyo = getDaimyo(fid);
                 if (!targetDaimyo) { alert("大名が見つかりません"); return; }
@@ -12310,6 +12490,25 @@
                     <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (同盟)</div>
                     <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金150)</div>
                     <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('alliance')">使者を送る</button>
+                `;
+            } else if (diploType === 'vassalize') {
+                // Calculate player's total military power vs target
+                let playerPower = 0;
+                let targetPower = 0;
+                let targetFid = diploTarget.province.factionId;
+                mapData.forEach(p => {
+                    if (p.factionId === PLAYER_ID) playerPower += getFactionCommanders(p.id, PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
+                    if (p.factionId === targetFid) targetPower += getFactionCommanders(p.id, targetFid).reduce((s, c) => s + c.soldiers, 0);
+                });
+                let ratio = playerPower / (targetPower || 1);
+                let chance = ratio >= 3 ? '高' : ratio >= 2 ? '中' : '低';
+                let chanceColor = ratio >= 3 ? '#2ecc71' : ratio >= 2 ? '#f39c12' : '#e74c3c';
+
+                html = `
+                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (臣従)</div>
+                    <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">臣従要求: 相手勢力を従属させる (金200)</div>
+                    <div style="font-size:0.75em; margin-bottom:4px;">兵力比: ${playerPower} vs ${targetPower} → 成功率: <span style="color:${chanceColor};font-weight:bold;">${chance}</span></div>
+                    <button class="cmd-btn" style="width:100%; padding:4px; background:#8e44ad; color:#fff;" onclick="executeDiplomacy('vassalize')">使者を送る</button>
                 `;
             } else {
                 html = `
