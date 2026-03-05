@@ -5729,7 +5729,7 @@
             el.innerHTML = `
                 <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
                     <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
-                    <span>🔥士気 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : '#f39c12'}">${busho.morale || 0}</b></span>
+                    <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
                     <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
@@ -5846,19 +5846,20 @@
 
             if (intel >= 3) {
                 // Full info (own province or spy stationed)
+                const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
                 html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
-            <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
             <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
-            <span>🏪商 <b style="color:#f39c12">${p.commerce}</b></span>
-            <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
+            <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
             <span>🛡防 <b>${p.defense || 0}</b></span>
-            <span>👤将 <b>${cmdrs.length}</b></span>
-            <span>🔫砲 <b>${p.guns || 0}</b></span>
-            <span>🐴馬 <b>${p.horses || 0}</b></span>
-            <span>🏹弓 <b>${p.bows || 0}</b></span>
             <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
             <span>👥民 <b style="color:#3498db">${p.population}</b></span>
             <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
+            <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
+            <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
+            <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
+            <span>🔫砲 <b>${p.guns || 0}</b></span>
+            <span>🐴馬 <b>${p.horses || 0}</b></span>
+            <span>🏹弓 <b>${p.bows || 0}</b></span>
         </div>`;
             } else if (intel >= 1) {
                 // Rumor level (adjacent) - rough estimates
@@ -6120,7 +6121,7 @@
                             <div>年齢 (Age): <span style="color:#e67e22">${busho.age}</span></div>
                             <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
                             ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${getLoyalty(busho)}</span></div>` : ''}
-                            <div>士気 (Mor): ${busho.morale}</div>
+                            <div>兵忠: ${busho.morale}</div>
                             ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${getRelationWithPlayer(busho)}</span></div>` : ''}
                         </div>
                         <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
@@ -6397,7 +6398,7 @@
                 }
             }
             else if (cmd === 'train') {
-                html = `<div class="action-desc">訓練 (金15) 士気・練度向上</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                html = `<div class="action-desc">訓練 (金15) 兵忠・練度向上</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
                 html += '<input type="hidden" id="amount-slider" value="1">';
             }
             else if (cmd === 'fortify') {
@@ -6804,8 +6805,14 @@
 
                 p.gold -= cost;
                 p.population -= popCost;
+                // Blend troop loyalty: new recruits get loyalty from civil_loyalty
+                let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
+                let oldSoldiers = busho.soldiers;
+                let oldMorale = busho.morale || 50;
                 busho.troops.inf += val;
                 busho.soldiers += val;
+                // Weighted average of existing troop loyalty and new recruit loyalty
+                busho.morale = Math.round((oldSoldiers * oldMorale + val * newRecMorale) / busho.soldiers);
 
                 // Loyalty Penalty
                 let totalSoldiersNew = currentSoldiers + val;
@@ -6815,7 +6822,7 @@
                 p.civil_loyalty = Math.max(0, p.civil_loyalty - loyaltyDrop);
 
                 busho.acted = true;
-                log(`${busho.name}: 徴兵${val} (金 - ${strKan(cost)}貫, 人 - ${popCost}, 民忠 - ${loyaltyDrop})`, 'success');
+                log(`${busho.name}: 徴兵${val} (金-${strKan(cost)}貫 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
             }
             else if (pendingCommand === 'disband') {
                 if (val > busho.soldiers) { alert("兵数が足りません"); return; }
@@ -6986,12 +6993,13 @@
                 if (p.gold < 15) { alert("金不足"); return; }
                 p.gold -= 15;
                 busho.war = Math.min(100, busho.war + 2);
-                busho.morale = Math.min(100, busho.morale + 5);
+                let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (busho.morale || 50) / 100)));
+                busho.morale = Math.min(100, busho.morale + loyaltyBonus);
                 busho.proficiency.inf = Math.min(100, busho.proficiency.inf + 2);
                 busho.proficiency.cav = Math.min(100, busho.proficiency.cav + 2);
                 busho.proficiency.gun = Math.min(100, busho.proficiency.gun + 2);
                 busho.acted = true;
-                log(`${busho.name}: 訓練実施(武力 / 士気 / 練度UP)`, 'success');
+                log(`${busho.name}: 訓練実施(武力 / 兵忠+${loyaltyBonus} / 練度UP)`, 'success');
             }
             else if (pendingCommand === 'charity') {
                 if (p.rice < val) { alert("米不足"); return; }
@@ -7021,8 +7029,10 @@
                     // But in this game Player = Faction Leader usually.
                 }
 
+                // Troop loyalty also increases from reward
+                busho.morale = Math.min(100, (busho.morale || 50) + 3);
                 busho.acted = true;
-                log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠(友好) + ${gain}`, 'success');
+                log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠+${gain} 兵忠+3`, 'success');
             }
 
             updateUI();
@@ -7360,6 +7370,27 @@
                     }
                 }
             }
+
+            // Troop Loyalty Auto-Variation
+            mapData.forEach(p => {
+                const pCmdrs = getFactionCommanders(p.id, p.factionId);
+                let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
+                let turnsToHarvest = (state.month <= 9) ? (9 - state.month) : (12 - state.month + 9);
+                if (turnsToHarvest === 0) turnsToHarvest = 12;
+                let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
+
+                pCmdrs.forEach(c => {
+                    if (c.soldiers <= 0) return;
+                    // Long-term service: +1/turn (cap 80 from natural growth)
+                    if ((c.morale || 50) < 80) {
+                        c.morale = Math.min(80, (c.morale || 50) + 1);
+                    }
+                    // Food shortage: -3
+                    if (p.rice < safeRice) {
+                        c.morale = Math.max(0, (c.morale || 50) - 3);
+                    }
+                });
+            });
 
             // Prepare Turn Order
             let allFactions = [...new Set(mapData.map(p => p.factionId))];
@@ -8902,7 +8933,7 @@
                     actor.proficiency.cav = Math.min(100, actor.proficiency.cav + 5);
                     actor.proficiency.gun = Math.min(100, actor.proficiency.gun + 5);
                     actor.acted = true;
-                    log(`[AI] ${actor.name} が訓練を実施(士気・練度上昇)`, 'info');
+                    log(`[AI] ${actor.name} が訓練を実施(兵忠・練度上昇)`, 'info');
                     updateUI();
                 }
                 else if (bestAction.type === 'fortify') {
@@ -9450,7 +9481,7 @@
                     mapData.forEach(p => getFactionCommanders(p.id, p.factionId).forEach(c => {
                         let d = getDaimyo(p.factionId);
                         if (d) modRelation(c.uid, d.uid, 5);
-                        c.morale = Math.min(100, c.morale + 5);
+                        c.morale = Math.min(100, (c.morale || 50) + 3);
                     }));
                 }
             }
@@ -10227,7 +10258,7 @@
                                     this.log(`${u.busho.name}: 兵糧が尽き撤退します！`);
                                     u.hp = 0; // Treated as retreat
                                 } else {
-                                    this.log(`${u.busho.name}: 物資枯渇により士気低下・脱走！`);
+                                    this.log(`${u.busho.name}: 物資枯湇により兵忠低下・脱走！`);
                                     u.hp = Math.floor(u.hp * 0.7);
                                     if (u.hp < 10) u.hp = 0; // Collapse
                                 }
@@ -10943,6 +10974,26 @@
                 let isAttackerVictory = (typeof winner === 'number' && winner !== this.targetProvince.factionId) || winner === 'retreat_def';
                 let isDefenderVictory = (typeof winner === 'number' && winner === this.targetProvince.factionId) || winner === 'retreat_atk' || winner === null;
                 let winnerFactionId = (typeof winner === 'number') ? winner : (winner === 'retreat_atk' ? this.targetProvince.factionId : this.sourceProvince.factionId);
+
+                // Troop Loyalty: Victory +5 / Defeat -5 (with desertion risk)
+                allParticipants.forEach(b => {
+                    if (b.soldiers <= 0) return;
+                    const isWinner = (isAttackerVictory && attackers.includes(b)) || (isDefenderVictory && defenders.includes(b));
+                    if (isWinner) {
+                        b.morale = Math.min(100, (b.morale || 50) + 5);
+                    } else {
+                        b.morale = Math.max(0, (b.morale || 50) - 5);
+                        // Low loyalty desertion: soldiers scatter after defeat
+                        if ((b.morale || 0) < 30 && b.soldiers > 0) {
+                            let desertRate = (30 - (b.morale || 0)) / 100;
+                            let deserted = Math.floor(b.soldiers * desertRate);
+                            if (deserted > 0) {
+                                reduceTroops(b, deserted);
+                                this.log(`${b.name}: 兵忠低下により${deserted}名が離散`);
+                            }
+                        }
+                    }
+                });
 
                 if (isAttackerVictory) {
 
