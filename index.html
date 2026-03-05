@@ -968,6 +968,10 @@
                     style="padding:3px 8px; font-size:0.85em; margin:0; text-align:center; border-bottom:1px solid #333;">
                     1年目 春</div>
 
+                <!-- Spy Overview (collapsible) -->
+                <div id="sidebar-spy-overview"
+                    style="display:none; border-bottom:1px solid #333; background:#1a1026; font-size:0.7em;"></div>
+
                 <!-- Selected Province Info -->
                 <div id="sidebar-province-info"
                     style="background:#1a1a2e; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
@@ -5307,7 +5311,7 @@
 
                 // Spy and intel indicators on map
                 let spyIcon = "";
-                let intelOpacity = "";
+                let mapStats = `石${p.power} 商${p.commerce}`;
                 if (p.factionId !== PLAYER_ID) {
                     const intel = getIntelLevel(p.id);
                     if (state.spies && state.spies[p.id]) {
@@ -5316,10 +5320,16 @@
                     }
                     if (intel === 0) {
                         div.style.opacity = '0.55';
+                        mapStats = `<span style="color:#555">???</span>`;
+                    } else if (intel === 1) {
+                        // Round to nearest 10k for rumor level
+                        let approxPower = Math.round(p.power / 10000) * 10000;
+                        let approxPowerStr = approxPower >= 100000 ? `~${Math.round(approxPower / 10000)}万` : `~${approxPower}`;
+                        mapStats = `石${approxPowerStr}`;
                     }
                 }
 
-                div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">石${p.power} 商${p.commerce}</div>`;
+                div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">${mapStats}</div>`;
                 mapGrid.appendChild(div);
             });
 
@@ -5333,6 +5343,9 @@
             if (mapData.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
                 document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
             }
+
+            // Update spy overview
+            renderSpyOverview();
         }
 
         // --- Drag to Scroll Map ---
@@ -5569,6 +5582,85 @@
             }
         }
 
+        // Render spy overview in sidebar header
+        function renderSpyOverview() {
+            const el = document.getElementById('sidebar-spy-overview');
+            if (!el) return;
+
+            const spyEntries = state.spies ? Object.entries(state.spies) : [];
+            if (spyEntries.length === 0) {
+                el.style.display = 'none';
+                return;
+            }
+
+            el.style.display = 'block';
+            let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
+
+            let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="toggleSpyList()">
+                <span>🕵️ 密偵活動中: <b>${spyEntries.length}</b></span>
+                <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
+            </div>`;
+
+            if (state.showSpyList) {
+                html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
+                spyEntries.forEach(([provId, spy]) => {
+                    const p = mapData.find(pp => pp.id == provId);
+                    const pName = p ? p.name : `国${provId}`;
+                    const fName = p ? getFactionName(p.factionId) : '不明';
+                    html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
+                        <span>${pName} <small style="color:#777">(${fName})</small></span>
+                        <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
+                    </div>`;
+                });
+                html += '</div>';
+            }
+
+            el.innerHTML = html;
+        }
+
+        function toggleSpyList() {
+            state.showSpyList = !state.showSpyList;
+            renderSpyOverview();
+        }
+
+        // Counter-espionage: detect and expel enemy spies from own province
+        function executeCounterEspionage(provinceId) {
+            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            if (!busho) return;
+            const p = mapData.find(pp => pp.id === provinceId);
+            if (!p || p.factionId !== PLAYER_ID) return;
+            if (p.gold < 10) { alert('資金が不足しています (必要: 金10)'); return; }
+
+            p.gold -= 10;
+            busho.acted = true;
+
+            // Check if any AI has spies here (simulated: AI spies are implicit)
+            // Detection chance based on busho's 知 stat
+            let detectChance = Math.min(80, 20 + busho.int * 0.5);
+            let detected = Math.random() * 100 < detectChance;
+
+            // Also check if we HAVE an AI spy counter (create random enemy spies rarely)
+            if (!state.enemySpies) state.enemySpies = {};
+
+            if (state.enemySpies[provinceId]) {
+                if (detected) {
+                    delete state.enemySpies[provinceId];
+                    log(`🔍 ${busho.name}が${p.name}で敵の密偵を発見し、追放しました！`, 'success');
+                } else {
+                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
+                }
+            } else {
+                if (detected && Math.random() < 0.3) {
+                    // False positive with low chance - adds flavor
+                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行い、不審な動きを監視しています`, 'info');
+                } else {
+                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行いました。異常なし`, 'info');
+                }
+            }
+
+            updateUI();
+        }
+
         function renderSidebarBushoList(p) {
             const section = document.getElementById('sidebar-busho-section');
             const list = document.getElementById('sidebar-busho-list');
@@ -5709,6 +5801,7 @@
                     { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
                     { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
                     { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
+                    { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
                 ];
             } else if (tabId === 'military') {
                 cmds = [
@@ -6475,6 +6568,17 @@
                     `;
                 }
             }
+            else if (cmd === 'counter_spy') {
+                if (p.gold < 10) {
+                    html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>防諜</button></div>`;
+                } else {
+                    html = `
+                        <div class="action-desc">🛡️ 防諜 (金10)</div>
+                        <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">領内の敵密偵を探索します。（成功率は知略依存）</div>
+                        <div style="text-align:right"><button class="confirm-btn" onclick="executeCounterEspionage(${p.id})">実行</button></div>
+                    `;
+                }
+            }
             else {
                 html = `<div class="action-desc"> コマンド: ${cmd}</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
             }
@@ -7237,6 +7341,31 @@
                     }
                 }
             }
+
+            // AI Enemy Spy Deployment
+            if (!state.enemySpies) state.enemySpies = {};
+            mapData.forEach(p => {
+                if (p.factionId === PLAYER_ID) {
+                    // Check existing enemy spies: reduce loyalty
+                    if (state.enemySpies[p.id]) {
+                        p.civil_loyalty = Math.max(0, (p.civil_loyalty || 50) - 2);
+                    }
+                    // 3% chance per adjacent enemy faction to deploy spy
+                    const adjIds = adjacents[p.id] || [];
+                    adjIds.forEach(adjId => {
+                        const adjP = mapData.find(pp => pp.id === adjId);
+                        if (adjP && adjP.factionId !== PLAYER_ID && !state.enemySpies[p.id]) {
+                            if (Math.random() < 0.03) {
+                                state.enemySpies[p.id] = { factionId: adjP.factionId, turnsActive: 0 };
+                            }
+                        }
+                    });
+                    // Increment enemy spy turns
+                    if (state.enemySpies[p.id]) {
+                        state.enemySpies[p.id].turnsActive++;
+                    }
+                }
+            });
 
             // Prepare Turn Order
             let allFactions = [...new Set(mapData.map(p => p.factionId))];
