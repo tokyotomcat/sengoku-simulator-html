@@ -4054,7 +4054,7 @@
                 cha: 30 + Math.floor(Math.random() * 60),
                 amb: 10 + Math.floor(Math.random() * 80),
 
-                troops: { inf: sInf, cav: sCav, gun: sGun },
+                troops: { peasant: 0, inf: sInf, cav: sCav, gun: sGun, bow: 0 },
                 soldiers: totalSoldiers,
                 proficiency: { inf: 20 + Math.floor(Math.random() * 30), cav: 20 + Math.floor(Math.random() * 30), gun: 20 + Math.floor(Math.random() * 30) },
                 morale: 50 + Math.floor(Math.random() * 30),
@@ -4935,7 +4935,7 @@
                     cha: hb.cha,
                     amb: hb.amb,
                     age: hb.age, // Historical Age
-                    troops: { inf: sInf, cav: sCav, gun: sGun, bow: 0 },
+                    troops: { peasant: 0, inf: sInf, cav: sCav, gun: sGun, bow: 0 },
                     soldiers: totalSoldiers,
                     proficiency: { inf: 20 + Math.floor(Math.random() * 30), cav: 20 + Math.floor(Math.random() * 30), gun: 20 + Math.floor(Math.random() * 30), bow: 20 + Math.floor(Math.random() * 30) },
                     morale: 50 + Math.floor(Math.random() * 30),
@@ -5732,6 +5732,7 @@
                     <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
+                    ${(busho.troops.peasant || 0) > 0 ? `<span>👨‍🌾農 ${busho.troops.peasant}</span>` : ''}
                     <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
                     <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
                     <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
@@ -6007,34 +6008,44 @@
             // Cap loss at current soldiers
             if (loss >= c.soldiers) {
                 c.soldiers = 0;
-                c.troops.inf = 0; c.troops.cav = 0; c.troops.gun = 0;
+                c.troops.peasant = 0; c.troops.inf = 0; c.troops.cav = 0; c.troops.gun = 0; c.troops.bow = 0;
                 return;
             }
 
             let total = c.soldiers;
-            // Calc loss per type
+            let peas = c.troops.peasant || 0;
+            // Calc loss per type (proportional)
+            let lPeas = Math.floor(loss * (peas / total));
             let lInf = Math.floor(loss * (c.troops.inf / total));
             let lCav = Math.floor(loss * (c.troops.cav / total));
             let lGun = Math.floor(loss * (c.troops.gun / total));
+            let lBow = Math.floor(loss * ((c.troops.bow || 0) / total));
 
             // Remainder handling
-            let sum = lInf + lCav + lGun;
+            let sum = lPeas + lInf + lCav + lGun + lBow;
             let diff = loss - sum;
 
             // Apply
+            c.troops.peasant = Math.max(0, peas - lPeas);
             c.troops.inf = Math.max(0, c.troops.inf - lInf);
             c.troops.cav = Math.max(0, c.troops.cav - lCav);
             c.troops.gun = Math.max(0, c.troops.gun - lGun);
+            c.troops.bow = Math.max(0, (c.troops.bow || 0) - lBow);
 
             // Force sync remainder to biggest group
             if (diff > 0) {
-                if (c.troops.inf >= c.troops.cav && c.troops.inf >= c.troops.gun) c.troops.inf = Math.max(0, c.troops.inf - diff);
-                else if (c.troops.cav >= c.troops.inf && c.troops.cav >= c.troops.gun) c.troops.cav = Math.max(0, c.troops.cav - diff);
-                else c.troops.gun = Math.max(0, c.troops.gun - diff);
+                let groups = [
+                    { key: 'peasant', val: c.troops.peasant },
+                    { key: 'inf', val: c.troops.inf },
+                    { key: 'cav', val: c.troops.cav },
+                    { key: 'gun', val: c.troops.gun },
+                    { key: 'bow', val: c.troops.bow || 0 }
+                ].sort((a, b) => b.val - a.val);
+                c.troops[groups[0].key] = Math.max(0, c.troops[groups[0].key] - diff);
             }
 
             // Recalc total
-            c.soldiers = c.troops.inf + c.troops.cav + c.troops.gun;
+            c.soldiers = (c.troops.peasant || 0) + c.troops.inf + c.troops.cav + c.troops.gun + (c.troops.bow || 0);
         }
 
         function renderBushoList() {
@@ -6371,7 +6382,19 @@
                     panel.innerHTML = `<div class="action-desc" style="color:#e74c3c">徴兵不可 (上限または人口不足)</div><div style="text-align:right"><button class="confirm-btn" disabled>実行</button></div>`;
                     return;
                 }
-                html = renderSlider(`徴兵 (金30・人100 / 10兵) 残枠:${room}`, 1, Math.min(50, room), Math.min(10, room), '人');
+                html = `
+                    <div class="action-desc">徴兵 残枠:${room}</div>
+                    <div style="display:flex; gap:4px; margin-bottom:4px;">
+                        <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="state.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金1/人</button>
+                        <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="state.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金3/人</button>
+                    </div>
+                    <div class="action-controls">
+                        <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
+                        <input type="range" id="amount-slider" min="1" max="${Math.min(50, room)}" step="1" value="${Math.min(10, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
+                        <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
+                        <button class="confirm-btn" onclick="executeAction()">実行</button>
+                    </div>`;
+                state.recruitType = 'ashigaru'; // Default
             }
             else if (cmd === 'farm') {
                 let max = p.gold;
@@ -6791,16 +6814,18 @@
                 }
             }
             else if (pendingCommand === 'recruit') {
-                // Wartime cost penalty: 2x gold, 1/3 cap
+                let isPeasant = state.recruitType === 'peasant';
+                // Wartime cost penalty: 2x gold
                 let isWartime = isBushoInBattle(busho);
-                let goldMultiplier = isWartime ? 6 : 3;
+                let baseGoldPerUnit = isPeasant ? 1 : 3;
+                let goldMultiplier = isWartime ? baseGoldPerUnit * 2 : baseGoldPerUnit;
                 const cost = val * goldMultiplier;
                 const popCost = val * 100;
 
                 let currentSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
                 let cap = isWartime ? Math.floor(p.power * 2 / 3) : p.power * 2;
                 if (currentSoldiers + val > cap) { alert(`兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}`); return; }
-                if (p.gold < cost) { alert(`金不足(必要${cost}${isWartime ? ' ※戦時2倍' : ''})`); return; }
+                if (p.gold < cost) { alert(`金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})`); return; }
                 if (p.population < popCost) { alert(`人口不足(必要${popCost})`); return; }
 
                 p.gold -= cost;
@@ -6809,7 +6834,12 @@
                 let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
                 let oldSoldiers = busho.soldiers;
                 let oldMorale = busho.morale || 50;
-                busho.troops.inf += val;
+
+                if (isPeasant) {
+                    busho.troops.peasant = (busho.troops.peasant || 0) + val;
+                } else {
+                    busho.troops.inf += val;
+                }
                 busho.soldiers += val;
                 // Weighted average of existing troop loyalty and new recruit loyalty
                 busho.morale = Math.round((oldSoldiers * oldMorale + val * newRecMorale) / busho.soldiers);
@@ -6817,20 +6847,26 @@
                 // Loyalty Penalty
                 let totalSoldiersNew = currentSoldiers + val;
                 let militaryPop = totalSoldiersNew * 100;
-                let ratio = militaryPop / (p.population || 1); // Avoid div by zero
+                let ratio = militaryPop / (p.population || 1);
                 let loyaltyDrop = Math.ceil(ratio * 15);
                 p.civil_loyalty = Math.max(0, p.civil_loyalty - loyaltyDrop);
 
+                let typeLabel = isPeasant ? '農兵' : '足軽';
                 busho.acted = true;
-                log(`${busho.name}: 徴兵${val} (金-${strKan(cost)}貫 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
+                log(`${busho.name}: ${typeLabel}徴兵${val} (金-${strKan(cost)} 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
             }
             else if (pendingCommand === 'disband') {
                 if (val > busho.soldiers) { alert("兵数が足りません"); return; }
 
-                // Reduce troops in order: Infantry -> Guns -> Cavalry
+                // Reduce troops in order: Peasant -> Infantry -> Guns -> Cavalry
                 let remainingDisband = val;
                 let refundGuns = 0;
                 let refundHorses = 0;
+
+                // 0. Reduce Peasants first
+                let peasReduce = Math.min(remainingDisband, busho.troops.peasant || 0);
+                busho.troops.peasant = (busho.troops.peasant || 0) - peasReduce;
+                remainingDisband -= peasReduce;
 
                 // 1. Reduce Infantry
                 let infReduce = Math.min(remainingDisband, busho.troops.inf);
@@ -7388,6 +7424,21 @@
                     // Food shortage: -3
                     if (p.rice < safeRice) {
                         c.morale = Math.max(0, (c.morale || 50) - 3);
+                    }
+
+                    // Seasonal Peasant Departure (9-10月: harvest season)
+                    if ((state.month === 9 || state.month === 10) && (c.troops.peasant || 0) > 0) {
+                        let loyalty = c.morale || 50;
+                        let retentionRate = Math.min(0.5, loyalty / 200); // 兵忠100→50% stay, 兵忠0→0% stay
+                        let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
+                        if (departing > 0) {
+                            c.troops.peasant -= departing;
+                            c.soldiers -= departing;
+                            p.population += departing * 100; // Return to population
+                            if (p.factionId === PLAYER_ID) {
+                                log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
+                            }
+                        }
                     }
                 });
             });
@@ -8860,14 +8911,28 @@
                 }
                 else if (bestAction.type === 'recruit') {
                     let amount = bestAction.data;
-                    let cost = amount * 3;
+                    // AI prefers ashigaru when affordable, peasant when gold is low
+                    let usePeasant = p.gold < amount * 3;
+                    let costPerUnit = usePeasant ? 1 : 3;
+                    let cost = amount * costPerUnit;
                     let popCost = amount * 100;
 
                     if (p.gold >= cost && p.population >= popCost) {
                         p.gold -= cost;
                         p.population -= popCost;
+
+                        // Blend troop loyalty
+                        let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
+                        let oldMorale = actor.morale || 50;
+                        let oldSoldiers = actor.soldiers;
+
+                        if (usePeasant) {
+                            actor.troops.peasant = (actor.troops.peasant || 0) + amount;
+                        } else {
+                            actor.troops.inf += amount;
+                        }
                         actor.soldiers += amount;
-                        actor.troops.inf += amount;
+                        actor.morale = Math.round((oldSoldiers * oldMorale + amount * newRecMorale) / actor.soldiers);
 
                         // Loyalty calc
                         let totalSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
@@ -8876,9 +8941,10 @@
                         let drop = Math.ceil(ratio * 15);
                         p.civil_loyalty = Math.max(0, p.civil_loyalty - drop);
 
+                        let typeLabel = usePeasant ? '農兵' : '足軽';
                         actor.acted = true;
-                        log(`[AI] ${actor.name} が徴兵を実行(兵 + ${amount}, 人 - ${popCost}, 民忠 - ${drop})`, 'info');
-                        updateUI(); // LIVE UPDATE
+                        log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${popCost} 民忠-${drop})`, 'info');
+                        updateUI();
                     }
                 }
                 else if (bestAction.type === 'charity') {
@@ -9145,6 +9211,9 @@
                     let amount = bestAction.data;
                     let remaining = amount;
                     let refundGuns = 0; let refundHorses = 0;
+
+                    let peasReduce = Math.min(remaining, actor.troops.peasant || 0);
+                    actor.troops.peasant = (actor.troops.peasant || 0) - peasReduce; remaining -= peasReduce;
 
                     let infReduce = Math.min(remaining, actor.troops.inf);
                     actor.troops.inf -= infReduce; remaining -= infReduce;
@@ -10033,20 +10102,27 @@
 
                 let range = (maxType === 'gun') ? 3 : (maxType === 'bow') ? 2 : 1;
 
+                // Peasant combat penalty: peasants fight at 0.5x effectiveness
+                let peasantCount = busho.troops.peasant || 0;
+                let totalTroops = busho.soldiers || 1;
+                let peasantRatio = peasantCount / totalTroops;
+                let combatMultiplier = 1.0 - (peasantRatio * 0.5); // 100% peasant = 0.5x, 0% = 1.0x
+                let effectiveHp = Math.max(1, Math.floor(busho.soldiers * combatMultiplier));
+
                 return {
                     busho: busho,
-                    factionId: factionId, // faction-based instead of side ('atk'/'def')
+                    factionId: factionId,
                     r: r, c: c,
                     type: maxType,
-                    maxHp: busho.soldiers,
-                    hp: busho.soldiers,
+                    maxHp: effectiveHp,
+                    hp: effectiveHp,
                     range: range,
                     move: move,
                     acted: false,
                     gold: 0,
                     rice: 0,
                     id: Math.random().toString(36).substr(2, 9),
-                    sourceProvinceId: null // set by caller
+                    sourceProvinceId: null
                 };
             }
 
