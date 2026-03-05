@@ -41,10 +41,11 @@
             width: 100vw;
             height: 100vh;
             background-color: var(--bg-panel);
-            padding: 8px;
+            padding: 0;
             box-sizing: border-box;
             display: flex;
             flex-direction: column;
+            overflow: hidden;
         }
 
         /* Top Bar */
@@ -520,16 +521,19 @@
 
         /* Log */
         #log-area {
-            flex: 1;
-            min-height: 0;
+            height: 60px;
+            min-height: 60px;
+            max-height: 60px;
             background: #111;
-            border: 1px solid #333;
-            padding: 6px;
+            border-top: 1px solid #444;
+            padding: 4px 8px;
             overflow-y: auto;
             text-align: left;
             font-family: monospace;
             font-size: 0.75em;
             color: #ccc;
+            flex-shrink: 0;
+            flex-grow: 0;
         }
 
         .log-entry {
@@ -951,49 +955,76 @@
             <span id="total-soldiers">0</span>
         </div>
 
-        <div style="display:flex; flex:1; min-height:0; gap:4px;">
+        <div style="display:flex; flex:1; min-height:0; gap:0;">
             <!-- Map (takes all remaining space) -->
             <div id="map-container" style="flex:1; min-width:0;">
                 <div id="map-grid"></div>
             </div>
 
             <!-- Right Sidebar -->
-            <div id="sidebar" style="width:200px; display:flex; flex-direction:column; gap:4px; flex-shrink:0;">
+            <div id="sidebar"
+                style="width:280px; display:flex; flex-direction:column; flex-shrink:0; background:#1e1e1e; border-left:1px solid #333;">
                 <div class="season-display" id="season-display"
-                    style="padding:4px 8px; font-size:0.9em; margin:0; text-align:center;">1年目 春</div>
+                    style="padding:3px 8px; font-size:0.85em; margin:0; text-align:center; border-bottom:1px solid #333;">
+                    1年目 春</div>
 
                 <!-- Selected Province Info -->
                 <div id="sidebar-province-info"
-                    style="background:#1a1a2e; border:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
+                    style="background:#1a1a2e; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
                 </div>
 
-                <div style="display:flex; flex-direction:column; gap:4px; padding:4px;">
+                <!-- Busho List (appears when player province selected) -->
+                <div id="sidebar-busho-section" style="display:none; border-bottom:1px solid #333;">
+                    <div style="padding:2px 6px; font-size:0.75em; font-weight:bold; color:#d4af37; background:#222;">
+                        所在武将 (<span id="sidebar-busho-count">0</span>)</div>
+                    <div id="sidebar-busho-list" style="max-height:180px; overflow-y:auto; padding:2px;"></div>
+                </div>
+
+                <!-- Command Area (appears when busho selected) -->
+                <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
+                    <div style="display:flex; background:#222;">
+                        <button class="tab-btn active" onclick="sidebarSwitchTab('domestic')" id="stab-btn-domestic"
+                            style="flex:1; padding:4px; font-size:0.75em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政/人材</button>
+                        <button class="tab-btn" onclick="sidebarSwitchTab('military')" id="stab-btn-military"
+                            style="flex:1; padding:4px; font-size:0.75em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事/移動</button>
+                    </div>
+                    <div id="sidebar-cmd-area" style="padding:4px;"></div>
+                </div>
+
+                <!-- Action Execution Panel -->
+                <div id="sidebar-action-area"
+                    style="display:none; background:#202020; padding:4px 6px; border-bottom:1px solid #333; font-size:0.75em;">
+                </div>
+
+                <!-- Spacer to push buttons to bottom -->
+                <div style="flex:1;"></div>
+
+                <!-- Bottom Controls -->
+                <div style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;">
+                    <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span
+                            id="val-actions-left">0</span>人</div>
                     <button id="end-turn-btn" onclick="endTurn()" style="width:100%;">ターン終了</button>
-                    <div style="display:flex; gap:4px;">
+                    <div style="display:flex; gap:3px;">
                         <div style="position:relative; flex:1;">
                             <button id="sys-mailbox-btn" onclick="openMailboxList()"
-                                style="background:#8e44ad; color:white; border:none; padding:6px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.8em; width:100%;">書状</button>
+                                style="background:#8e44ad; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em; width:100%;">書状</button>
                             <div id="sys-mailbox-badge"
-                                style="position:absolute; top:-6px; right:-6px; background:#e74c3c; color:white; border-radius:50%; width:18px; height:18px; font-size:0.7em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
+                                style="position:absolute; top:-5px; right:-5px; background:#e74c3c; color:white; border-radius:50%; width:16px; height:16px; font-size:0.65em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
                                 0</div>
                         </div>
-                    </div>
-                    <div style="display:flex; gap:4px;">
                         <button onclick="saveGame()"
-                            style="flex:1; background:#27ae60; color:white; border:none; padding:6px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.8em;">💾保存</button>
+                            style="flex:1; background:#27ae60; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">💾保存</button>
                         <button onclick="loadGame()"
-                            style="flex:1; background:#2980b9; color:white; border:none; padding:6px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:0.8em;">📂復元</button>
+                            style="flex:1; background:#2980b9; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">📂復元</button>
                     </div>
-                </div>
-
-                <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span
-                        id="val-actions-left">0</span>人</div>
-
-                <div id="log-area" style="flex:1; margin:0; height:auto;">
-                    <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
-                    <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
                 </div>
             </div>
+        </div>
+
+        <!-- Log Area (horizontal bar below map) -->
+        <div id="log-area" style="height:60px; margin:0; flex-shrink:0;">
+            <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
+            <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
         </div>
     </div>
 
@@ -5237,7 +5268,17 @@
                         div.classList.add('selected');
                     }
                 } else {
-                    div.onclick = () => { updateSidebarProvince(p); onProvinceClick(p); };
+                    div.onclick = () => {
+                        updateSidebarProvince(p);
+                        if (p.factionId === PLAYER_ID) {
+                            currentProvince = p;
+                            state.activeBushoUid = null;
+                            renderSidebarBushoList(p);
+                            hideSidebarCommands();
+                        } else {
+                            onProvinceClick(p);
+                        }
+                    };
                 }
 
                 let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
@@ -5364,6 +5405,133 @@
         let currentTab = 'generals';
 
         // モーダル
+        function hideSidebarCommands() {
+            const cmdSec = document.getElementById('sidebar-cmd-section');
+            const actArea = document.getElementById('sidebar-action-area');
+            if (cmdSec) cmdSec.style.display = 'none';
+            if (actArea) actArea.style.display = 'none';
+        }
+
+        function renderSidebarBushoList(p) {
+            const section = document.getElementById('sidebar-busho-section');
+            const list = document.getElementById('sidebar-busho-list');
+            const count = document.getElementById('sidebar-busho-count');
+            if (!section || !list) return;
+
+            const cmdrs = getCommanders(p.id);
+            count.innerText = cmdrs.length;
+            section.style.display = 'block';
+            list.innerHTML = '';
+
+            cmdrs.forEach(c => {
+                const div = document.createElement('div');
+                div.className = 'busho-card';
+                if (c.acted) div.classList.add('acted');
+                if (c.uid === state.activeBushoUid) div.classList.add('selected');
+
+                let badges = '';
+                let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                if (c.isDaimyo) badges += '👑';
+                if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
+                else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
+                else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
+
+                div.innerHTML = `
+                    <div class="busho-name"><span>${c.name} ${badges}</span></div>
+                    <div class="busho-stats">
+                        <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>兵${c.soldiers}</span>
+                    </div>
+                `;
+                div.onclick = () => sidebarSelectBusho(c.uid, p);
+                list.appendChild(div);
+            });
+        }
+
+        function sidebarSelectBusho(uid, p) {
+            state.activeBushoUid = uid;
+            renderSidebarBushoList(p);
+            const busho = allBushos.find(b => b.uid === uid);
+            if (!busho) return;
+
+            // Show command section
+            const cmdSec = document.getElementById('sidebar-cmd-section');
+            cmdSec.style.display = 'block';
+
+            // Clear action area
+            const actArea = document.getElementById('sidebar-action-area');
+            actArea.style.display = 'none';
+            actArea.innerHTML = '';
+
+            // Default to domestic tab
+            sidebarSwitchTab('domestic');
+        }
+
+        let sidebarCurrentTab = 'domestic';
+
+        function sidebarSwitchTab(tabId) {
+            sidebarCurrentTab = tabId;
+            const p = currentProvince;
+            const busho = state.activeBushoUid ? allBushos.find(b => b.uid === state.activeBushoUid) : null;
+
+            // Update tab buttons
+            const domBtn = document.getElementById('stab-btn-domestic');
+            const milBtn = document.getElementById('stab-btn-military');
+            if (domBtn) { domBtn.style.color = tabId === 'domestic' ? '#d4af37' : '#888'; domBtn.style.borderBottomColor = tabId === 'domestic' ? '#d4af37' : 'transparent'; }
+            if (milBtn) { milBtn.style.color = tabId === 'military' ? '#d4af37' : '#888'; milBtn.style.borderBottomColor = tabId === 'military' ? '#d4af37' : 'transparent'; }
+
+            const container = document.getElementById('sidebar-cmd-area');
+            if (!container || !busho || !p) return;
+
+            const isOwn = (p.factionId === PLAYER_ID);
+            if (!isOwn) { container.innerHTML = ''; return; }
+
+            let bushoInBattle = isBushoInBattle(busho);
+            if ((busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
+                container.innerHTML = '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
+                return;
+            }
+            if (busho.factionId == null) {
+                container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="prepCommand('hire')">🤝 召抱</button></div>`;
+                return;
+            }
+
+            const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
+            let cmds = [];
+            if (tabId === 'domestic') {
+                cmds = [
+                    { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
+                    { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
+                    { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
+                    { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
+                    { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
+                ];
+            } else if (tabId === 'military') {
+                cmds = [
+                    { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60' : '金30' },
+                    { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
+                    { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
+                    { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
+                    { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
+                    { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
+                    { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
+                    { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
+                ];
+            }
+
+            let html = '<div class="cmd-grid">';
+            cmds.forEach(c => {
+                let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
+                let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
+                html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
+                    <span class="cmd-icon">${c.icon}</span>
+                    <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
+                    <span class="cmd-cost">${c.cost}</span>
+                </div>`;
+            });
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
         function updateSidebarProvince(p) {
             const el = document.getElementById('sidebar-province-info');
             if (!el) return;
@@ -5776,7 +5944,10 @@
             const p = currentProvince;
             let pCommanders = getCommanders(p.id);
             const busho = allBushos.find(b => b.uid === state.activeBushoUid);
-            const panel = document.getElementById('action-execution-panel');
+            // Use sidebar action area if modal is not visible
+            const modalVisible = document.getElementById('modal-overlay').style.display === 'flex';
+            const panel = modalVisible ? document.getElementById('action-execution-panel') : document.getElementById('sidebar-action-area');
+            if (panel && !modalVisible) panel.style.display = 'block';
 
             // Check if marching (in pendingBattles)
             let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
@@ -6524,6 +6695,12 @@
 
             updateUI();
             if (currentProvince) {
+                // Refresh sidebar
+                updateSidebarProvince(currentProvince);
+                if (currentProvince.factionId === PLAYER_ID) {
+                    renderSidebarBushoList(currentProvince);
+                    hideSidebarCommands();
+                }
                 renderCommandPanel(currentProvince);
                 // Refresh province dashboard stats in the modal
                 const p = currentProvince;
