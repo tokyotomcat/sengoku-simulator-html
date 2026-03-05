@@ -5305,7 +5305,21 @@
                     battleIcon = "<span style='color:#e74c3c; animation:pulse 1s infinite;'>⚔️</span>";
                 }
 
-                div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}</div><div class="province-stats">石${p.power} 商${p.commerce}</div>`;
+                // Spy and intel indicators on map
+                let spyIcon = "";
+                let intelOpacity = "";
+                if (p.factionId !== PLAYER_ID) {
+                    const intel = getIntelLevel(p.id);
+                    if (state.spies && state.spies[p.id]) {
+                        spyIcon = "<span style='font-size:0.7em;'>🕵️</span>";
+                        div.style.boxShadow = '0 0 4px #9b59b6';
+                    }
+                    if (intel === 0) {
+                        div.style.opacity = '0.55';
+                    }
+                }
+
+                div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">石${p.power} 商${p.commerce}</div>`;
                 mapGrid.appendChild(div);
             });
 
@@ -11774,7 +11788,10 @@
             }
 
             updateUI();
-            closeModal();
+            // Clear sidebar diplomacy UI
+            const actArea = document.getElementById('sidebar-action-area');
+            if (actArea) { actArea.style.display = 'none'; actArea.innerHTML = ''; }
+            hideSidebarCommands();
         }
 
 
@@ -11839,16 +11856,15 @@
                 diploTarget = { province: targetP, busho: targetDaimyo };
                 renderAgentDiplomacyPanel();
             } else {
-                // Show instruction
-                const panel = document.getElementById('action-execution-panel');
-                panel.innerHTML = '<div class="action-desc">武将を選択してください (右のリストから)</div>';
-
+                // Show target busho list in sidebar
                 showTargetBushoList(fid);
             }
         }
 
         function showTargetBushoList(fid) {
-            const container = document.getElementById('busho-list-container');
+            const container = document.getElementById('sidebar-action-area');
+            if (!container) return;
+            container.style.display = 'block';
 
             // Gather all commanders of this faction that are ALIVE and not player
             let commanders = [];
@@ -11861,23 +11877,20 @@
                 }
             });
 
-            let html = `<div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">${getFactionName(fid)} 武将選択:</div>`;
-            html += '<div class="busho-list" style="overflow-y:auto; max-height:200px;">';
+            let html = `<div style="font-size:0.8em; color:#9b59b6; padding:2px 0; border-bottom:1px solid #333; margin-bottom:3px;">🎯 ${getFactionName(fid)} 武将選択:</div>`;
+            html += '<div style="overflow-y:auto; max-height:150px;">';
 
             commanders.forEach(c => {
                 let bg = (diploTarget && diploTarget.busho === c) ? '#444' : 'transparent';
                 html += `
-                    <div class="cmd-btn" onclick="selectDiplomacyTargetBusho('${c.uid}')" style="padding:5px 10px; margin-bottom:5px; flex-direction:column; align-items:flex-start; background:${bg};">
+                    <div class="cmd-btn" onclick="selectDiplomacyTargetBusho('${c.uid}')" style="padding:3px 6px; margin-bottom:2px; flex-direction:column; align-items:flex-start; background:${bg}; font-size:0.85em;">
                         <div style="font-weight:bold; color:var(--accent-gold)">${c.name}</div>
-                        <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers}</div>
-                        <div style="font-size:0.7em;">忠誠:${getLoyalty(c)}</div>
+                        <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers} / 忠${getLoyalty(c)}</div>
                     </div>
                `;
             });
 
             html += '</div>';
-            html += '<div style="margin-top:10px; text-align:center;"><button class="modal-menu-btn" onclick="showFactionSelector()" style="width:100%">勢力選択に戻る</button></div>';
-
             container.innerHTML = html;
         }
 
@@ -11902,7 +11915,9 @@
         }
 
         function renderAgentDiplomacyPanel() {
-            const panel = document.getElementById('action-execution-panel');
+            const panel = document.getElementById('sidebar-action-area');
+            if (!panel) return;
+            panel.style.display = 'block';
 
             let btnStyle = (t) => (state.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
             if (!state.giftType) state.giftType = 'gold';
@@ -11925,39 +11940,33 @@
 
             if (diploType === 'gift') {
                 html = `
-                    <div class="action-desc">${sourceName} ➡ ${targetName}</div>
-                    <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="state.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="state.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="state.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="state.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
+                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
+                    <div style="display:flex; gap:3px; margin-bottom:4px;">
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="state.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="state.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="state.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="state.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
                     </div>
-                    <div class="action-controls" style="flex-direction:column; gap:10px;">
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            <input type="range" id="diplo-slider" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
-                            <span style="font-weight:bold; width:50px;"><span id="diplo-val">10</span></span>
-                        </div>
-                        <button class="confirm-btn" onclick="executeDiplomacy('gift')">贈る</button>
+                    <div style="display:flex; align-items:center; gap:4px;">
+                        <input type="range" id="diplo-slider" style="flex:1;" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
+                        <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">10</span></span>
+                        <button class="cmd-btn" style="padding:2px 8px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('gift')">贈る</button>
                     </div>
                 `;
             } else if (diploType === 'alliance') {
                 html = `
-                    <div class="action-desc">${sourceName} ➡ ${targetName} (同盟使者)</div>
-                    <div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">同盟打診 (金150)</div>
-                    <div class="action-controls" style="flex-direction:column; gap:10px;">
-                        <button class="confirm-btn" onclick="executeDiplomacy('alliance')">使者を送る</button>
-                    </div>
+                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (同盟)</div>
+                    <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金150)</div>
+                    <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('alliance')">使者を送る</button>
                 `;
             } else {
                 html = `
-                    <div class="action-desc">${sourceName} ➡ ${targetName}</div>
-                    <div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">工作資金</div>
-                    <div class="action-controls" style="flex-direction:column; gap:10px;">
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            <input type="range" id="diplo-slider" min="100" max="${max}" step="100" value="500" oninput="document.getElementById('diplo-val').innerText = this.value">
-                            <span style="font-weight:bold; width:50px;"><span id="diplo-val">500</span></span>
-                        </div>
-                        <button class="confirm-btn" onclick="executeDiplomacy('bribe')">実行</button>
+                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
+                    <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">工作資金 (多いほど成功率UP)</div>
+                    <div style="display:flex; align-items:center; gap:4px;">
+                        <input type="range" id="diplo-slider" style="flex:1;" min="100" max="${max}" step="100" value="500" oninput="document.getElementById('diplo-val').innerText = this.value">
+                        <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">500</span></span>
+                        <button class="cmd-btn" style="padding:2px 8px; background:#e74c3c; color:#fff;" onclick="executeDiplomacy('bribe')">実行</button>
                     </div>
                 `;
             }
