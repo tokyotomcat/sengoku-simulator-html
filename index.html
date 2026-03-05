@@ -5683,10 +5683,15 @@
                 else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
                 else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
 
+                let loyColor = (getLoyalty(c) || 0) >= 80 ? '#2ecc71' : (getLoyalty(c) || 0) >= 50 ? '#f39c12' : '#e74c3c';
+
                 div.innerHTML = `
                     <div class="busho-name"><span>${c.name} ${badges}</span></div>
                     <div class="busho-stats">
                         <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>兵${c.soldiers}</span>
+                    </div>
+                    <div class="busho-stats" style="color:#888;">
+                        <span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${getLoyalty(c)}</span><span>気${c.morale || 0}</span>
                     </div>
                 `;
                 div.onclick = () => sidebarSelectBusho(c.uid, p);
@@ -5723,36 +5728,15 @@
 
             const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
             const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
-            const totalTroops = (troops.inf || 0) + (troops.cav || 0) + (troops.gun || 0) + (troops.bow || 0);
-
-            let badges = '';
-            if (busho.isDaimyo) badges += ' 👑大名';
-            if (busho.factionId == null) badges += ' <span style="color:#9e9e9e">[浪人]</span>';
-            if (busho.isDelegated) badges += ' <span style="color:#3498db">[委任]</span>';
 
             el.innerHTML = `
-                <div style="font-weight:bold; font-size:1.2em; color:#e8d48b; margin-bottom:3px;">${busho.name}${badges}</div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px;">
-                    <span>⚔武 <b>${busho.war}</b></span>
-                    <span>📖知 <b>${busho.int}</b></span>
-                    <span>✨魅 <b>${busho.cha}</b></span>
-                    <span>🎯野 <b>${busho.amb || '?'}</b></span>
-                    <span>🎂齢 <b>${busho.age || '?'}</b></span>
-                    <span>❤忠 <b style="color:${(busho.loyalty || 0) >= 80 ? '#2ecc71' : (busho.loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.loyalty || 0}</b></span>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
+                    <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
+                    <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
+                    <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
+                    <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
                 </div>
-                <div style="margin-top:3px; border-top:1px solid #333; padding-top:3px;">
-                    <div style="display:flex; justify-content:space-between;">
-                        <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
-                        <span>🔥士気 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : '#f39c12'}"> ${busho.morale || 0}</b></span>
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; margin-top:2px; color:#aaa;">
-                        <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
-                        <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
-                        <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
-                        <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
-                    </div>
-                </div>
-                ${busho.tactic ? `<div style="margin-top:3px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
+                ${busho.tactic ? `<div style="margin-top:2px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
             `;
         }
 
