@@ -4066,7 +4066,8 @@
                 acted: false,
                 isDaimyo: false,
                 isDelegated: false,
-                uid: 'b' + Math.random().toString(36).substr(2, 9), // Unique ID
+                masterUid: null, // Set after faction init
+                uid: 'b' + Math.random().toString(36).substr(2, 9),
 
                 // New Fields for Global List
                 factionId: factionId,
@@ -4125,13 +4126,27 @@
 
         function setBushoFaction(busho, newFactionId) {
             busho.factionId = newFactionId;
+            // Reset masterUid to new faction's daimyo
+            let newDaimyo = getDaimyo(newFactionId);
+            busho.masterUid = newDaimyo ? newDaimyo.uid : null;
         }
 
         function setBushoStatus(busho, status) {
             busho.status = status; // 'alive', 'dead', 'captured'
-            if (status === 'dead') {
-                busho.location = null; // Remove from map
+            if (status === 'dead' || status === 'captured') {
+                busho.location = null;
+                // Reassign subordinates to their faction's daimyo
+                let daimyo = getDaimyo(busho.factionId);
+                let daimyoUid = (daimyo && daimyo.uid !== busho.uid) ? daimyo.uid : null;
+                allBushos.filter(b => b.masterUid === busho.uid && b.status === 'alive').forEach(sub => {
+                    sub.masterUid = daimyoUid;
+                });
             }
+        }
+
+        // Get direct subordinates of a busho
+        function getSubordinates(bushoUid) {
+            return allBushos.filter(b => b.masterUid === bushoUid && b.status === 'alive');
         }
         // -----------------------------------------
 
@@ -4945,6 +4960,7 @@
                     acted: false,
                     isDaimyo: hb.isDaimyo,
                     isDelegated: false,
+                    masterUid: null, // Set after faction init
                     uid: 'b' + Math.random().toString(36).substr(2, 9),
                     originalLocation: hb.location, // Track where they originally spawned
                     location: hb.location,
@@ -5091,6 +5107,10 @@
                         // Initial Relation: 50 + rand(40)
                         let val = 50 + Math.floor(Math.random() * 40);
                         modRelation(c.uid, daimyo.uid, val - 50);
+                        // Initialize masterUid: all non-daimyo serve daimyo directly
+                        if (!c.masterUid) {
+                            c.masterUid = daimyo.uid;
+                        }
                     });
                 }
             });
@@ -5193,6 +5213,18 @@
                 state.selectingTarget = false;
                 state.activeBushoUid = null;
                 state.followers = [];
+
+                // Migration: add masterUid if missing
+                allBushos.forEach(b => {
+                    if (b.masterUid === undefined) {
+                        if (b.isDaimyo) {
+                            b.masterUid = null;
+                        } else {
+                            let daimyo = getDaimyo(b.factionId);
+                            b.masterUid = daimyo ? daimyo.uid : null;
+                        }
+                    }
+                });
 
                 // Hide start screen, show game
                 document.getElementById('start-screen').style.display = 'none';
@@ -5670,11 +5702,18 @@
             section.style.display = 'block';
             list.innerHTML = '';
 
-            cmdrs.forEach(c => {
+            // Build tree: find roots (daimyo or those whose master is not in this province)
+            let daimyo = cmdrs.find(c => c.isDaimyo);
+            let roots = daimyo ? [daimyo] : cmdrs.filter(c => !c.masterUid || !cmdrs.find(m => m.uid === c.masterUid));
+            // Ensure no duplicates
+            let rootSet = new Set(roots.map(r => r.uid));
+
+            function renderCard(c, depth) {
                 const div = document.createElement('div');
                 div.className = 'busho-card';
                 if (c.acted) div.classList.add('acted');
                 if (c.uid === state.activeBushoUid) div.classList.add('selected');
+                if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
 
                 let badges = '';
                 let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
@@ -5684,16 +5723,29 @@
                 else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
 
                 let loyColor = (getLoyalty(c) || 0) >= 80 ? '#2ecc71' : (getLoyalty(c) || 0) >= 50 ? '#f39c12' : '#e74c3c';
+                let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
 
                 div.innerHTML = `
-                    <div class="busho-name"><span>${c.name} ${badges}</span></div>
+                    <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
                     <div class="busho-stats">
                         <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${getLoyalty(c)}</span>
                     </div>
                 `;
                 div.onclick = () => sidebarSelectBusho(c.uid, p);
                 list.appendChild(div);
-            });
+
+                // Render children (subordinates in this province)
+                let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                children.forEach(child => renderCard(child, depth + 1));
+            }
+
+            roots.forEach(r => renderCard(r, 0));
+
+            // Render any orphans not connected to tree roots
+            let rendered = new Set();
+            function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+            roots.forEach(collectRendered);
+            cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
         }
 
         function sidebarSelectBusho(uid, p) {
@@ -6052,15 +6104,21 @@
             const container = document.getElementById('busho-list-container');
             container.innerHTML = '';
             let pCommanders = getCommanders(currentProvince.id);
-            pCommanders.forEach((c, idx) => {
+
+            // Build tree: find daimyo and roots first
+            let daimyo = pCommanders.find(c => c.isDaimyo);
+            let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(p => p.uid === c.masterUid));
+            let nonRoots = pCommanders.filter(c => !roots.includes(c));
+
+            function renderBushoCard(c, depth) {
                 const div = document.createElement('div');
                 div.className = 'busho-card';
                 if (c.acted) div.classList.add('acted');
                 if (c.uid === state.activeBushoUid) div.classList.add('selected');
+                if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
 
-                let nameDisplay = `<span>${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
+                let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
 
-                // Check if marching (in pendingBattles)
                 let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
 
                 if (c.factionId == null) {
@@ -6071,6 +6129,9 @@
                     nameDisplay += `<span style="color:#3498db; font-size:0.8em; margin-left:5px;">[委]</span>`;
                 }
 
+                let loyaltyVal = c.isDaimyo ? 100 : (c.morale || 50);
+                let loyaltyColor = loyaltyVal >= 80 ? '#2ecc71' : loyaltyVal >= 50 ? '#f39c12' : '#e74c3c';
+
                 div.innerHTML = `
                     <div class="busho-name">
                         ${nameDisplay}
@@ -6080,13 +6141,22 @@
                     </div>
                 `;
                 div.onclick = () => {
-                    if (currentProvince.factionId === PLAYER_ID && c.acted) {
-                        // Optional: block selection of acted
-                    }
                     selectBusho(c.uid);
                 };
                 container.appendChild(div);
-            });
+
+                // Render children
+                let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                children.forEach(child => renderBushoCard(child, depth + 1));
+            }
+
+            roots.forEach(r => renderBushoCard(r, 0));
+
+            // Render any orphans not connected to the tree
+            let rendered = new Set();
+            function collectRendered(c) { rendered.add(c.uid); pCommanders.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+            roots.forEach(collectRendered);
+            pCommanders.filter(c => !rendered.has(c.uid)).forEach(c => renderBushoCard(c, 0));
         }
 
         function selectBusho(uid) {
@@ -9342,6 +9412,10 @@
         }
 
         function getLoyalty(busho) {
+            if (busho.masterUid) {
+                return getRelation(busho.uid, busho.masterUid);
+            }
+            // Daimyo or no master: use faction daimyo
             let daimyo = getDaimyo(busho.factionId);
             return getRelation(busho.uid, daimyo ? daimyo.uid : busho.uid);
         }
