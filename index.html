@@ -5644,18 +5644,16 @@
 
             if (state.enemySpies[provinceId]) {
                 if (detected) {
+                    const spy = state.enemySpies[provinceId];
+                    const fName = getFactionName(spy.factionId);
+                    const bName = spy.bushoName || '不明';
                     delete state.enemySpies[provinceId];
-                    log(`🔍 ${busho.name}が${p.name}で敵の密偵を発見し、追放しました！`, 'success');
+                    log(`🔍 ${busho.name}が${p.name}で${fName}の忍び(${bName}配下)を発見し、追放しました！`, 'success');
                 } else {
                     log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
                 }
             } else {
-                if (detected && Math.random() < 0.3) {
-                    // False positive with low chance - adds flavor
-                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行い、不審な動きを監視しています`, 'info');
-                } else {
-                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行いました。異常なし`, 'info');
-                }
+                log(`🔍 ${busho.name}が${p.name}で防諜活動を行いました。異常なし`, 'info');
             }
 
             updateUI();
@@ -7342,30 +7340,41 @@
                 }
             }
 
-            // AI Enemy Spy Deployment
-            if (!state.enemySpies) state.enemySpies = {};
-            mapData.forEach(p => {
-                if (p.factionId === PLAYER_ID) {
-                    // Check existing enemy spies: reduce loyalty
-                    if (state.enemySpies[p.id]) {
-                        p.civil_loyalty = Math.max(0, (p.civil_loyalty || 50) - 2);
+            // AI Enemy Spy Maintenance (symmetric with player spy maintenance)
+            if (state.enemySpies) {
+                const enemySpyKeys = Object.keys(state.enemySpies);
+                for (let pid of enemySpyKeys) {
+                    const spy = state.enemySpies[pid];
+                    const targetP = mapData.find(pp => pp.id == pid);
+
+                    // Find an AI province of the spy's faction to deduct cost
+                    const aiProvs = mapData.filter(pp => pp.factionId === spy.factionId);
+                    let payingProv = aiProvs.find(pp => adjacents[pp.id] && adjacents[pp.id].includes(parseInt(pid)));
+                    if (!payingProv) payingProv = aiProvs[0];
+
+                    if (!payingProv || payingProv.gold < (spy.cost || 5)) {
+                        // AI can't afford — auto-recall
+                        delete state.enemySpies[pid];
+                        continue;
                     }
-                    // 3% chance per adjacent enemy faction to deploy spy
-                    const adjIds = adjacents[p.id] || [];
-                    adjIds.forEach(adjId => {
-                        const adjP = mapData.find(pp => pp.id === adjId);
-                        if (adjP && adjP.factionId !== PLAYER_ID && !state.enemySpies[p.id]) {
-                            if (Math.random() < 0.03) {
-                                state.enemySpies[p.id] = { factionId: adjP.factionId, turnsActive: 0 };
-                            }
+
+                    payingProv.gold -= (spy.cost || 5);
+                    spy.turnsActive++;
+
+                    // Effect: reduce civil_loyalty in target province
+                    if (targetP && targetP.factionId !== spy.factionId) {
+                        targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
+                    }
+
+                    // 5% detection chance (same as player spies)
+                    if (Math.random() < 0.05) {
+                        delete state.enemySpies[pid];
+                        if (targetP && targetP.factionId === PLAYER_ID) {
+                            log(`⚠️ ${targetP.name}で${getFactionName(spy.factionId)}の密偵が発覚！追放しました`, 'warning');
                         }
-                    });
-                    // Increment enemy spy turns
-                    if (state.enemySpies[p.id]) {
-                        state.enemySpies[p.id].turnsActive++;
                     }
                 }
-            });
+            }
 
             // Prepare Turn Order
             let allFactions = [...new Set(mapData.map(p => p.factionId))];
@@ -8703,6 +8712,20 @@
                                 });
                             });
                         }
+
+                        // Spy Deployment (AI uses busho command like player)
+                        if (p.gold >= 20 && c.int >= 50) {
+                            let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                            neighbors.forEach(n => {
+                                // Don't deploy if already have a spy there
+                                if (state.enemySpies && state.enemySpies[n.id]) return;
+                                // Higher score for high-INT busho, adjacent player provinces prioritized
+                                let spyScore = 20 + (c.int - 50) * 0.3;
+                                if (n.factionId === PLAYER_ID) spyScore += 15; // Prefer spying on player
+                                spyScore -= spendingPenalty;
+                                submitAction('deploy_spy', spyScore, c, { targetProvince: n });
+                            });
+                        }
                     }
 
                     // 5.5 Disband
@@ -9085,6 +9108,20 @@
                     }, delay);
                     log(`[AI] ${actor.name} が ${target.name} (勢力: ${getFactionName(province.factionId)}) への引抜工作を開始しました。`, 'info');
 
+                    actor.acted = true;
+                    updateUI();
+                }
+                else if (bestAction.type === 'deploy_spy') {
+                    let { targetProvince } = bestAction.data;
+                    p.gold -= 20;
+                    if (!state.enemySpies) state.enemySpies = {};
+                    state.enemySpies[targetProvince.id] = {
+                        factionId: p.factionId,
+                        bushoName: actor.name,
+                        cost: 5,
+                        turnsActive: 0
+                    };
+                    log(`[AI] ${actor.name}(${getFactionName(p.factionId)})が${targetProvince.name}に密偵を派遣しました`, 'info');
                     actor.acted = true;
                     updateUI();
                 }
