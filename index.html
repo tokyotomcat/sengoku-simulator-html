@@ -5115,7 +5115,7 @@
             // Standard start allows viewing map first.
         }
 
-        let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {}, activeWars: [] };
+        let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {}, activeWars: [], spies: {} };
         function createFaction(daimyoUid, name) {
             let keys = Object.keys(state.factions).map(Number);
             let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
@@ -5278,7 +5278,17 @@
                             renderSidebarBushoList(p);
                             hideSidebarCommands();
                         } else {
-                            onProvinceClick(p);
+                            // Enemy province: show info in sidebar, show diplomacy if busho selected
+                            currentProvince = p;
+                            updateSidebarProvince(p);
+                            hideSidebarCommands();
+                            // Hide busho list for enemy provinces
+                            const bushoSec = document.getElementById('sidebar-busho-section');
+                            if (bushoSec) bushoSec.style.display = 'none';
+                            // If a busho is selected, show diplomacy commands
+                            if (state.activeBushoUid) {
+                                showSidebarDiplomacy(p);
+                            }
                         }
                     };
                 }
@@ -5346,6 +5356,22 @@
 
         function isAdjacent(id1, id2) { return adjacents[id1].includes(id2); }
 
+        // Intelligence Level: 0=unknown, 1=adjacent(rumor), 3=own/spy(full)
+        function getIntelLevel(provinceId) {
+            const p = mapData[provinceId];
+            if (!p) return 0;
+            // Own province = full intel
+            if (p.factionId === PLAYER_ID) return 3;
+            // Spy stationed = full intel
+            if (state.spies && state.spies[provinceId]) return 3;
+            // Adjacent to any player province = rumor
+            const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
+            for (let pp of playerProvinces) {
+                if (adjacents[pp.id] && adjacents[pp.id].includes(provinceId)) return 1;
+            }
+            return 0;
+        }
+
         function getProvinceDistance(startId, endId) {
             if (startId === endId) return 0;
             let queue = [{ id: startId, dist: 0 }];
@@ -5412,6 +5438,114 @@
             const actArea = document.getElementById('sidebar-action-area');
             if (cmdSec) cmdSec.style.display = 'none';
             if (actArea) actArea.style.display = 'none';
+        }
+
+        function showSidebarDiplomacy(targetP) {
+            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            if (!busho || !targetP || targetP.factionId === PLAYER_ID) return;
+
+            // Check if any player province is adjacent to target
+            const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
+            const isAdjacentToPlayer = playerProvinces.some(pp => adjacents[pp.id] && adjacents[pp.id].includes(targetP.id));
+
+            const cmdSec = document.getElementById('sidebar-cmd-section');
+            const cmdArea = document.getElementById('sidebar-cmd-area');
+            if (!cmdSec || !cmdArea) return;
+            cmdSec.style.display = 'block';
+
+            // Hide tab bar, show diplomacy header instead
+            const fName = state.factions[targetP.factionId] ? state.factions[targetP.factionId].name : '?';
+            let html = `<div style="font-size:0.8em; color:#9b59b6; padding:4px; background:#222; border-bottom:1px solid #333;">
+                🕊️ 外交対象: <b>${targetP.name}</b> (${fName})
+            </div>`;
+            html += '<div style="padding:4px;">';
+
+            if (busho.acted) {
+                html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
+            } else if (!isAdjacentToPlayer) {
+                html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">隣接国ではないため外交不可</div>';
+            } else {
+                html += '<div class="cmd-grid">';
+                // Diplomacy commands
+                html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('gift', ${targetP.id})">
+                    <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('bribe', ${targetP.id})">
+                    <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('alliance', ${targetP.id})">
+                    <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
+                </div>`;
+                // Spy commands
+                const hasSpy = state.spies && state.spies[targetP.id];
+                if (hasSpy) {
+                    html += `<div class="cmd-btn" onclick="recallSpy(${targetP.id})">
+                        <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span>
+                    </div>`;
+                } else {
+                    html += `<div class="cmd-btn" onclick="deploySpy(${targetP.id})">
+                        <span class="cmd-icon">🕵️</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金20</span>
+                    </div>`;
+                }
+                html += '</div>';
+            }
+            html += '</div>';
+            cmdArea.innerHTML = html;
+        }
+
+        // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
+        function sidebarDiplomacyAction(type, targetProvinceId) {
+            const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+            if (!targetP) return;
+            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            if (!busho) return;
+
+            // Find the province where the active busho is located
+            const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
+
+            diploType = type;
+            diploSource = { province: sourceP, agent: busho };
+
+            if (type === 'alliance') {
+                let targetDaimyo = getDaimyo(targetP.factionId);
+                if (!targetDaimyo) { alert("大名が見つかりません"); return; }
+                diploTarget = { province: targetP, busho: targetDaimyo };
+                renderAgentDiplomacyPanel();
+            } else {
+                // For gift/bribe, need to select target busho in that faction
+                diploTarget = { province: targetP, busho: null };
+                selectDiplomacyFaction(targetP.factionId);
+            }
+        }
+
+        // Deploy spy to a province
+        function deploySpy(targetProvinceId) {
+            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            if (!busho) return;
+            const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
+            if (!sourceP) return;
+            if (sourceP.gold < 20) { alert('資金が不足しています (必要: 金20)'); return; }
+
+            sourceP.gold -= 20;
+            if (!state.spies) state.spies = {};
+            state.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
+            busho.acted = true;
+
+            const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+            log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
+            updateSidebarProvince(targetP || mapData[targetProvinceId]);
+            updateUI();
+        }
+
+        // Recall spy from a province
+        function recallSpy(targetProvinceId) {
+            if (state.spies && state.spies[targetProvinceId]) {
+                delete state.spies[targetProvinceId];
+                const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
+                updateSidebarProvince(targetP);
+                updateUI();
+            }
         }
 
         function renderSidebarBushoList(p) {
@@ -5558,13 +5692,21 @@
             const el = document.getElementById('sidebar-province-info');
             if (!el) return;
             const isOwn = p.factionId === PLAYER_ID;
+            const intel = getIntelLevel(p.id);
             const cmdrs = getCommanders(p.id);
             const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
             const fName = state.factions[p.factionId] ? state.factions[p.factionId].name : '?';
+            const hasSpy = state.spies && state.spies[p.id];
             el.style.display = 'block';
-            el.innerHTML = `
-                <div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span></div>
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 8px; color:#ccc;">
+
+            // Province name header
+            let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>`;
+            if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
+            html += `</div>`;
+
+            if (intel >= 3) {
+                // Full info (own province or spy stationed)
+                html += `<div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 8px; color:#ccc;">
                     <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
                     <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
                     <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
@@ -5577,8 +5719,25 @@
                     <span>🐴騎馬 <b>${p.horses || 0}</b></span>
                     <span>🏹弓矢 <b>${p.bows || 0}</b></span>
                     <span>👤武将 <b>${cmdrs.length}</b></span>
-                </div>
-            `;
+                </div>`;
+            } else if (intel >= 1) {
+                // Rumor level (adjacent) - rough estimates
+                const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
+                const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
+                const bushoRank = cmdrs.length > 10 ? '多' : cmdrs.length > 5 ? '中' : '少';
+                html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
+                    <div>📊国力: <b style="color:#d4af37">${powerRank}</b>　⚔兵力: <b style="color:#e74c3c">${soldierRank}</b></div>
+                    <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
+                    <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
+                </div>`;
+            } else {
+                // Unknown - no info
+                html += `<div style="color:#555; font-size:0.85em; padding:4px 0; text-align:center;">
+                    🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
+                </div>`;
+            }
+
+            el.innerHTML = html;
         }
 
         function onProvinceClick(p) {
@@ -6982,6 +7141,37 @@
             // Wait for Player's Delegated Actions
             if (PLAYER_ID !== -1) {
                 await runDelegatedActions();
+            }
+
+            // Spy Maintenance
+            if (state.spies) {
+                const spyKeys = Object.keys(state.spies);
+                for (let pid of spyKeys) {
+                    const spy = state.spies[pid];
+                    if (spy.factionId !== PLAYER_ID) continue;
+                    const targetP = mapData[pid] || mapData.find(pp => pp.id == pid);
+
+                    // Find a player province to deduct cost from (closest to target)
+                    const playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                    let payingProv = playerProvs.find(pp => adjacents[pp.id] && adjacents[pp.id].includes(parseInt(pid)));
+                    if (!payingProv) payingProv = playerProvs[0]; // fallback
+
+                    if (!payingProv || payingProv.gold < spy.cost) {
+                        // Not enough gold — recall spy
+                        delete state.spies[pid];
+                        log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
+                        continue;
+                    }
+
+                    payingProv.gold -= spy.cost;
+                    spy.turnsActive++;
+
+                    // 5% detection chance
+                    if (Math.random() < 0.05) {
+                        delete state.spies[pid];
+                        log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
+                    }
+                }
             }
 
             // Prepare Turn Order
