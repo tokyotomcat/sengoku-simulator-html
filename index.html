@@ -7384,6 +7384,11 @@
 
         // 戦闘処理 & レポート (Async)
         function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
+            // Apply hierarchy morale bonus before combat
+            if (!resumeData) {
+                applyHierarchyBonuses(targetProvince.id);
+                if (sourceProvince) applyHierarchyBonuses(sourceProvince.id);
+            }
             return new Promise((resolve) => {
                 if (resumeData) {
                     // Resume an ongoing war from saved state
@@ -9211,7 +9216,16 @@
                     let neededStoredWar = Math.ceil(neededCarried / 0.3);
 
                     if (c.soldiers > 15 && p.rice > (safeRice + neededStoredWar) && p.gold > (neededStoredWar + 50)) {
-                        let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
+                        let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => {
+                            if (n.factionId === p.factionId) return false;
+                            if (p.allies.includes(n.factionId)) return false;
+                            // Vassal constraint: don't attack fellow vassals of same overlord
+                            let myOverlord = getOverlord(p.factionId);
+                            if (myOverlord && getOverlord(n.factionId) === myOverlord) return false;
+                            // Don't attack own overlord (redundant with allies, but safety)
+                            if (myOverlord && n.factionId == myOverlord) return false;
+                            return true;
+                        });
                         neighbors.forEach(target => {
                             let totalAtkSoldiers = pCommanders.filter(friend => !friend.acted && friend.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
                             let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
@@ -9231,6 +9245,15 @@
                             if (ratio > 1.0) {
                                 let score = 100 + (ratio > 1.3 ? 50 : 0);
                                 if (target.defense < 50) score += 30;
+
+                                // Vassal bonus: prioritize attacking overlord's enemies
+                                let myOverlord = getOverlord(p.factionId);
+                                if (myOverlord) {
+                                    // Check if target is adjacent to overlord's territory
+                                    let overlordProvs = mapData.filter(pp => pp.factionId == myOverlord);
+                                    let adjToOverlord = overlordProvs.some(op => adjacents[op.id] && adjacents[op.id].includes(target.id));
+                                    if (adjToOverlord) score += 40; // Strong bonus for protecting/assisting overlord
+                                }
 
                                 let myAllies = p.allies || [];
                                 if (myAllies.length > 0) {
@@ -9848,6 +9871,20 @@
             // Get the direct overlord faction ID, or null
             let f = state.factions[factionId];
             return (f && f.parentFactionId != null) ? f.parentFactionId : null;
+        }
+
+        // Combat Hierarchy Bonus: subordinates fighting with their master get morale boost
+        function applyHierarchyBonuses(provinceId) {
+            let cmdrs = getCommanders(provinceId);
+            cmdrs.forEach(c => {
+                if (!c.masterUid || c.isDaimyo) return;
+                let master = cmdrs.find(m => m.uid === c.masterUid);
+                if (master && master.uid !== c.uid) {
+                    // Subordinate fighting with master: +5 morale (cap 100)
+                    let bonus = Math.min(5, Math.floor(master.cha / 20));
+                    c.morale = Math.min(100, (c.morale || 50) + bonus);
+                }
+            });
         }
 
         // Helper: Calculate Population Growth based on Economy & Tax
