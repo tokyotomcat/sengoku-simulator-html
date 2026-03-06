@@ -4135,7 +4135,7 @@
 
 
 
-        const HISTORICAL_BUSHOS_700 = [
+        const BUSHOS = [
             { name: '足利義輝', isDaimyo: true, location: 0, war: 85, int: 60, cha: 75, age: 19, amb: 85, lordName: null, parentName: '足利義晴' },
             { name: '足利義晴', isDaimyo: false, location: 0, war: 50, int: 60, cha: 70, age: 44, amb: 59, lordName: '足利義輝', parentName: null },
             { name: '足利義昭', isDaimyo: false, location: 0, war: 20, int: 75, cha: 60, age: 18, amb: 70, lordName: '足利義輝', parentName: '足利義晴' },
@@ -4847,7 +4847,7 @@
             const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
 
             // Pass 1: Create all bushos and assign UIDs
-            HISTORICAL_BUSHOS_700.forEach(hb => {
+            BUSHOS.forEach(hb => {
                 // Troops will be dynamically assigned based on province population in Pass 3.
                 let totalSoldiers = 0;
                 let sInf = 0, sCav = 0, sGun = 0;
