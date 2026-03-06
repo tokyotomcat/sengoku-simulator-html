@@ -3978,47 +3978,75 @@
             'cliff': { name: '崖', moveCost: 999, defBonus: 0 }
         };
 
-        const PROVINCES_68 = [
-            "山城", "大和", "河内", "和泉", "摂津", "伊賀", "伊勢", "志摩", "尾張", "三河",
-            "遠江", "駿河", "伊豆", "甲斐", "相模", "武蔵", "安房", "上総", "下総", "常陸",
-            "近江", "美濃", "飛騨", "信濃", "上野", "下野", "陸奥", "出羽", "若狭", "越前",
-            "加賀", "能登", "越中", "越後", "佐渡", "丹波", "丹後", "但馬", "因幡", "伯耆",
-            "出雲", "石見", "隠岐", "播磨", "美作", "備前", "備中", "備後", "安芸", "周防",
-            "長門", "紀伊", "淡路", "阿波", "讃岐", "伊予", "土佐", "豊前", "豊後", "筑前",
-            "筑後", "肥前", "肥後", "日向", "大隅", "薩摩", "壱岐", "対馬"
-        ];
-
-        const PROVINCE_COORDS = {
-            0: { x: 52, y: 60 }, 1: { x: 53, y: 65 }, 2: { x: 50, y: 63 }, 3: { x: 48, y: 66 }, 4: { x: 48, y: 58 },
-            5: { x: 55, y: 60 }, 6: { x: 57, y: 65 }, 7: { x: 60, y: 68 }, 8: { x: 58, y: 58 }, 9: { x: 62, y: 58 },
-            10: { x: 66, y: 58 }, 11: { x: 70, y: 55 }, 12: { x: 71, y: 61 }, 13: { x: 71, y: 48 }, 14: { x: 76, y: 55 },
-            15: { x: 78, y: 48 }, 16: { x: 82, y: 60 }, 17: { x: 83, y: 53 }, 18: { x: 82, y: 45 }, 19: { x: 87, y: 42 },
-            20: { x: 54, y: 53 }, 21: { x: 58, y: 51 }, 22: { x: 61, y: 43 }, 23: { x: 66, y: 43 }, 24: { x: 74, y: 39 },
-            25: { x: 79, y: 34 }, 26: { x: 86, y: 20 }, 27: { x: 79, y: 15 }, 28: { x: 49, y: 48 }, 29: { x: 53, y: 45 },
-            30: { x: 56, y: 38 }, 31: { x: 58, y: 31 }, 32: { x: 62, y: 36 }, 33: { x: 72, y: 30 }, 34: { x: 69, y: 20 },
-            35: { x: 47, y: 52 }, 36: { x: 46, y: 45 }, 37: { x: 41, y: 45 }, 38: { x: 35, y: 45 }, 39: { x: 29, y: 45 },
-            40: { x: 23, y: 46 }, 41: { x: 17, y: 48 }, 42: { x: 25, y: 38 }, 43: { x: 41, y: 54 }, 44: { x: 35, y: 51 },
-            45: { x: 34, y: 57 }, 46: { x: 29, y: 54 }, 47: { x: 23, y: 53 }, 48: { x: 18, y: 55 }, 49: { x: 12, y: 56 },
-            50: { x: 7, y: 54 }, 51: { x: 48, y: 73 }, 52: { x: 42, y: 64 }, 53: { x: 37, y: 68 }, 54: { x: 31, y: 63 },
-            55: { x: 22, y: 67 }, 56: { x: 27, y: 73 }, 57: { x: 15, y: 64 }, 58: { x: 16, y: 72 }, 59: { x: 9, y: 64 },
-            60: { x: 10, y: 70 }, 61: { x: 4, y: 68 }, 62: { x: 8, y: 78 }, 63: { x: 15, y: 81 }, 64: { x: 11, y: 88 },
-            65: { x: 5, y: 86 }, 66: { x: 1, y: 58 }, 67: { x: 0, y: 49 }
-        };
-        const adjacents = {
-            0: [1, 2, 4, 5, 20, 35], 1: [0, 2, 5, 6, 51], 2: [0, 1, 3, 4, 51], 3: [2, 4, 51], 4: [0, 2, 3, 35, 43],
-            5: [0, 1, 6, 20], 6: [1, 5, 7, 8, 20, 21, 51], 7: [6], 8: [6, 9, 21], 9: [8, 10, 23],
-            10: [9, 11, 23], 11: [10, 12, 13, 14], 12: [11, 14], 13: [11, 14, 15, 23], 14: [11, 12, 13, 15],
-            15: [13, 14, 18, 24, 25], 16: [17], 17: [16, 18], 18: [15, 17, 19, 25], 19: [18, 25, 26],
-            20: [0, 5, 6, 21, 28, 29], 21: [6, 8, 20, 22, 23, 29], 22: [21, 23, 32], 23: [9, 10, 13, 21, 22, 24, 32, 33], 24: [15, 23, 25, 33],
-            25: [15, 18, 19, 24, 26], 26: [19, 25, 27], 27: [26, 33], 28: [20, 29, 35, 36], 29: [20, 21, 28, 30],
-            30: [29, 31, 32], 31: [30, 32], 32: [22, 23, 30, 31, 33], 33: [23, 24, 27, 32, 34], 34: [33],
-            35: [0, 4, 28, 36, 37, 43], 36: [28, 35, 37], 37: [35, 36, 38, 43], 38: [37, 39, 43, 44], 39: [38, 40, 44, 46],
-            40: [39, 41, 42, 46, 47], 41: [40, 47, 48, 49], 42: [40], 43: [4, 35, 37, 38, 44, 45, 52], 44: [38, 39, 43, 45, 46],
-            45: [43, 44, 46], 46: [39, 40, 44, 45, 47], 47: [40, 41, 46, 48], 48: [41, 47, 49], 49: [41, 48, 50],
-            50: [49, 57, 59], 51: [1, 2, 3, 6], 52: [43, 53], 53: [52, 54, 56], 54: [53, 55],
-            55: [54, 56, 58], 56: [53, 55], 57: [50, 58, 59], 58: [55, 57, 59, 60, 62, 63], 59: [50, 57, 58, 60, 61, 66],
-            60: [58, 59, 61, 62], 61: [59, 60], 62: [58, 60, 63, 65], 63: [58, 62, 64, 65], 64: [63, 65],
-            65: [62, 63, 64], 66: [59, 67], 67: [66]
+        const PROVINCES = {
+            0: { name: "山城", x: 52, y: 60, adj: [1, 2, 4, 5, 20, 35], power: 195500, commerce: 56, population: 117300, kawayoke: 38, hiden: 42, terrain: "平地" },
+            1: { name: "大和", x: 53, y: 65, adj: [0, 2, 5, 6, 51], power: 382500, commerce: 34, population: 229500, kawayoke: 44, hiden: 67, terrain: "要害" },
+            2: { name: "河内", x: 50, y: 63, adj: [0, 1, 3, 4, 51], power: 204000, commerce: 17, population: 122400, kawayoke: 35, hiden: 34, terrain: "平地" },
+            3: { name: "和泉", x: 48, y: 66, adj: [2, 4, 51], power: 119000, commerce: 54, population: 71400, kawayoke: 27, hiden: 48, terrain: "要害" },
+            4: { name: "摂津", x: 48, y: 58, adj: [0, 2, 3, 35, 43], power: 306000, commerce: 63, population: 183600, kawayoke: 28, hiden: 48, terrain: "河川" },
+            5: { name: "伊賀", x: 55, y: 60, adj: [0, 1, 6, 20], power: 85000, commerce: 10, population: 51000, kawayoke: 35, hiden: 23, terrain: "山地" },
+            6: { name: "伊勢", x: 57, y: 65, adj: [1, 5, 7, 8, 20, 21, 51], power: 484500, commerce: 46, population: 290700, kawayoke: 39, hiden: 35, terrain: "平地" },
+            7: { name: "志摩", x: 60, y: 68, adj: [6], power: 17000, commerce: 10, population: 10200, kawayoke: 23, hiden: 32, terrain: "山地" },
+            8: { name: "尾張", x: 58, y: 58, adj: [6, 9, 21], power: 484500, commerce: 82, population: 290700, kawayoke: 51, hiden: 40, terrain: "河川" },
+            9: { name: "三河", x: 62, y: 58, adj: [8, 10, 23], power: 246500, commerce: 18, population: 147900, kawayoke: 33, hiden: 31, terrain: "平地" },
+            10: { name: "遠江", x: 66, y: 58, adj: [9, 11, 23], power: 221000, commerce: 25, population: 132600, kawayoke: 38, hiden: 29, terrain: "平地" },
+            11: { name: "駿河", x: 70, y: 55, adj: [10, 12, 13, 14], power: 127500, commerce: 85, population: 76500, kawayoke: 26, hiden: 57, terrain: "要害" },
+            12: { name: "伊豆", x: 71, y: 61, adj: [11, 14], power: 59500, commerce: 10, population: 35700, kawayoke: 29, hiden: 38, terrain: "平地" },
+            13: { name: "甲斐", x: 71, y: 48, adj: [11, 14, 15, 23], power: 195500, commerce: 48, population: 117300, kawayoke: 39, hiden: 36, terrain: "要害" },
+            14: { name: "相模", x: 76, y: 55, adj: [11, 12, 13, 15], power: 161500, commerce: 59, population: 96900, kawayoke: 23, hiden: 31, terrain: "要害" },
+            15: { name: "武蔵", x: 78, y: 48, adj: [13, 14, 18, 24, 25], power: 569500, commerce: 88, population: 341700, kawayoke: 62, hiden: 21, terrain: "河川" },
+            16: { name: "安房", x: 82, y: 60, adj: [17], power: 76500, commerce: 10, population: 45900, kawayoke: 34, hiden: 19, terrain: "平地" },
+            17: { name: "上総", x: 83, y: 53, adj: [16, 18], power: 323000, commerce: 31, population: 193800, kawayoke: 39, hiden: 40, terrain: "平地" },
+            18: { name: "下総", x: 82, y: 45, adj: [15, 17, 19, 25], power: 331500, commerce: 28, population: 198900, kawayoke: 42, hiden: 15, terrain: "河川" },
+            19: { name: "常陸", x: 87, y: 42, adj: [18, 25, 26], power: 467500, commerce: 39, population: 280500, kawayoke: 42, hiden: 28, terrain: "河川" },
+            20: { name: "近江", x: 54, y: 53, adj: [0, 5, 6, 21, 28, 29], power: 663000, commerce: 60, population: 397800, kawayoke: 58, hiden: 56, terrain: "平地" },
+            21: { name: "美濃", x: 58, y: 51, adj: [6, 8, 20, 22, 23, 29], power: 459000, commerce: 45, population: 275400, kawayoke: 43, hiden: 12, terrain: "河川" },
+            22: { name: "飛騨", x: 61, y: 43, adj: [21, 23, 32], power: 34000, commerce: 10, population: 20400, kawayoke: 16, hiden: 19, terrain: "山地" },
+            23: { name: "信濃", x: 66, y: 43, adj: [9, 10, 13, 21, 22, 24, 32, 33], power: 348500, commerce: 37, population: 209100, kawayoke: 43, hiden: 37, terrain: "河川" },
+            24: { name: "上野", x: 74, y: 39, adj: [15, 23, 25, 33], power: 425000, commerce: 35, population: 255000, kawayoke: 49, hiden: 22, terrain: "山地" },
+            25: { name: "下野", x: 79, y: 34, adj: [15, 18, 19, 24, 26], power: 314500, commerce: 31, population: 188700, kawayoke: 41, hiden: 36, terrain: "平地" },
+            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27], power: 1419500, commerce: 100, population: 851700, kawayoke: 100, hiden: 19, terrain: "要害" },
+            27: { name: "出羽", x: 79, y: 15, adj: [26, 33], power: 272000, commerce: 24, population: 163200, kawayoke: 38, hiden: 11, terrain: "山地" },
+            28: { name: "若狭", x: 49, y: 48, adj: [20, 29, 35, 36], power: 68000, commerce: 10, population: 40800, kawayoke: 33, hiden: 30, terrain: "平地" },
+            29: { name: "越前", x: 53, y: 45, adj: [20, 21, 28, 30], power: 425000, commerce: 36, population: 255000, kawayoke: 48, hiden: 34, terrain: "要害" },
+            30: { name: "加賀", x: 56, y: 38, adj: [29, 31, 32], power: 297500, commerce: 30, population: 178500, kawayoke: 37, hiden: 13, terrain: "平地" },
+            31: { name: "能登", x: 58, y: 31, adj: [30, 32], power: 178500, commerce: 12, population: 107100, kawayoke: 22, hiden: 23, terrain: "平地" },
+            32: { name: "越中", x: 62, y: 36, adj: [22, 23, 30, 31, 33], power: 323000, commerce: 33, population: 193800, kawayoke: 36, hiden: 24, terrain: "平地" },
+            33: { name: "越後", x: 72, y: 30, adj: [23, 24, 27, 32, 34], power: 331500, commerce: 30, population: 198900, kawayoke: 42, hiden: 11, terrain: "河川" },
+            34: { name: "佐渡", x: 69, y: 20, adj: [33], power: 17000, commerce: 32, population: 10200, kawayoke: 11, hiden: 36, terrain: "山地" },
+            35: { name: "丹波", x: 47, y: 52, adj: [0, 4, 28, 36, 37, 43], power: 221000, commerce: 19, population: 132600, kawayoke: 33, hiden: 14, terrain: "平地" },
+            36: { name: "丹後", x: 46, y: 45, adj: [28, 35, 37], power: 93500, commerce: 10, population: 56100, kawayoke: 34, hiden: 30, terrain: "平地" },
+            37: { name: "但馬", x: 41, y: 45, adj: [35, 36, 38, 43], power: 93500, commerce: 40, population: 56100, kawayoke: 17, hiden: 40, terrain: "山地" },
+            38: { name: "因幡", x: 35, y: 45, adj: [37, 39, 43, 44], power: 76500, commerce: 10, population: 45900, kawayoke: 28, hiden: 38, terrain: "山地" },
+            39: { name: "伯耆", x: 29, y: 45, adj: [38, 40, 44, 46], power: 93500, commerce: 10, population: 56100, kawayoke: 31, hiden: 24, terrain: "山地" },
+            40: { name: "出雲", x: 23, y: 46, adj: [39, 41, 42, 46, 47], power: 153000, commerce: 14, population: 91800, kawayoke: 20, hiden: 25, terrain: "山地" },
+            41: { name: "石見", x: 17, y: 48, adj: [40, 47, 48, 49], power: 93500, commerce: 33, population: 56100, kawayoke: 22, hiden: 29, terrain: "山地" },
+            42: { name: "隠岐", x: 25, y: 38, adj: [40], power: 8500, commerce: 10, population: 5100, kawayoke: 23, hiden: 23, terrain: "山地" },
+            43: { name: "播磨", x: 41, y: 54, adj: [4, 35, 37, 38, 44, 45, 52], power: 306000, commerce: 30, population: 183600, kawayoke: 39, hiden: 13, terrain: "要害" },
+            44: { name: "美作", x: 35, y: 51, adj: [38, 39, 43, 45, 46], power: 161500, commerce: 20, population: 96900, kawayoke: 35, hiden: 38, terrain: "山地" },
+            45: { name: "備前", x: 34, y: 57, adj: [43, 44, 46], power: 204000, commerce: 14, population: 122400, kawayoke: 35, hiden: 16, terrain: "平地" },
+            46: { name: "備中", x: 29, y: 54, adj: [39, 40, 44, 45, 47], power: 153000, commerce: 14, population: 91800, kawayoke: 20, hiden: 30, terrain: "山地" },
+            47: { name: "備後", x: 23, y: 53, adj: [40, 41, 46, 48], power: 161500, commerce: 13, population: 96900, kawayoke: 39, hiden: 38, terrain: "山地" },
+            48: { name: "安芸", x: 18, y: 55, adj: [41, 47, 49], power: 161500, commerce: 14, population: 96900, kawayoke: 23, hiden: 15, terrain: "要害" },
+            49: { name: "周防", x: 12, y: 56, adj: [41, 48, 50], power: 144500, commerce: 13, population: 86700, kawayoke: 32, hiden: 57, terrain: "平地" },
+            50: { name: "長門", x: 7, y: 54, adj: [49, 57, 59], power: 110500, commerce: 12, population: 66300, kawayoke: 29, hiden: 37, terrain: "平地" },
+            51: { name: "紀伊", x: 48, y: 73, adj: [1, 2, 3, 6], power: 204000, commerce: 15, population: 122400, kawayoke: 39, hiden: 24, terrain: "河川" },
+            52: { name: "淡路", x: 42, y: 64, adj: [43, 53], power: 51000, commerce: 10, population: 30600, kawayoke: 16, hiden: 12, terrain: "平地" },
+            53: { name: "阿波", x: 37, y: 68, adj: [52, 54, 56], power: 153000, commerce: 17, population: 91800, kawayoke: 32, hiden: 37, terrain: "河川" },
+            54: { name: "讃岐", x: 31, y: 63, adj: [53, 55], power: 102000, commerce: 10, population: 61200, kawayoke: 22, hiden: 12, terrain: "平地" },
+            55: { name: "伊予", x: 22, y: 67, adj: [54, 56, 58], power: 306000, commerce: 26, population: 183600, kawayoke: 36, hiden: 21, terrain: "平地" },
+            56: { name: "土佐", x: 27, y: 73, adj: [53, 55], power: 85000, commerce: 10, population: 51000, kawayoke: 34, hiden: 22, terrain: "山地" },
+            57: { name: "豊前", x: 15, y: 64, adj: [50, 58, 59], power: 119000, commerce: 13, population: 71400, kawayoke: 24, hiden: 30, terrain: "平地" },
+            58: { name: "豊後", x: 16, y: 72, adj: [55, 57, 59, 60, 62, 63], power: 340000, commerce: 29, population: 204000, kawayoke: 43, hiden: 19, terrain: "平地" },
+            59: { name: "筑前", x: 9, y: 64, adj: [50, 57, 58, 60, 61, 66], power: 280500, commerce: 63, population: 168300, kawayoke: 26, hiden: 22, terrain: "平地" },
+            60: { name: "筑後", x: 10, y: 70, adj: [58, 59, 61, 62], power: 221000, commerce: 18, population: 132600, kawayoke: 25, hiden: 16, terrain: "平地" },
+            61: { name: "肥前", x: 4, y: 68, adj: [59, 60], power: 272000, commerce: 73, population: 163200, kawayoke: 44, hiden: 10, terrain: "平地" },
+            62: { name: "肥後", x: 8, y: 78, adj: [58, 60, 63, 65], power: 289000, commerce: 26, population: 173400, kawayoke: 32, hiden: 22, terrain: "平地" },
+            63: { name: "日向", x: 15, y: 81, adj: [58, 62, 64, 65], power: 93500, commerce: 10, population: 56100, kawayoke: 28, hiden: 35, terrain: "山地" },
+            64: { name: "大隅", x: 11, y: 88, adj: [63, 65], power: 144500, commerce: 10, population: 86700, kawayoke: 24, hiden: 12, terrain: "山地" },
+            65: { name: "薩摩", x: 5, y: 86, adj: [62, 63, 64], power: 229500, commerce: 25, population: 137700, kawayoke: 39, hiden: 33, terrain: "要害" },
+            66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 8500, commerce: 10, population: 5100, kawayoke: 25, hiden: 20, terrain: "山地" },
+            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8500, commerce: 10, population: 5100, kawayoke: 28, hiden: 35, terrain: "山地" }
         };
 
 
@@ -4104,77 +4132,6 @@
 
         const policyOptions = ['manual', 'agri', 'comm', 'military', 'attack'];
 
-        const HISTORICAL_PROVINCE_STATS = {
-            0: { power: 195500, commerce: 56, population: 117300, kawayoke: 38, hiden: 42, terrain: '平地' },
-            1: { power: 382500, commerce: 34, population: 229500, kawayoke: 44, hiden: 67, terrain: '要害' },
-            2: { power: 204000, commerce: 17, population: 122400, kawayoke: 35, hiden: 34, terrain: '平地' },
-            3: { power: 119000, commerce: 54, population: 71400, kawayoke: 27, hiden: 48, terrain: '要害' },
-            4: { power: 306000, commerce: 63, population: 183600, kawayoke: 28, hiden: 48, terrain: '河川' },
-            5: { power: 85000, commerce: 10, population: 51000, kawayoke: 35, hiden: 23, terrain: '山地' },
-            6: { power: 484500, commerce: 46, population: 290700, kawayoke: 39, hiden: 35, terrain: '平地' },
-            7: { power: 17000, commerce: 10, population: 10200, kawayoke: 23, hiden: 32, terrain: '山地' },
-            8: { power: 484500, commerce: 82, population: 290700, kawayoke: 51, hiden: 40, terrain: '河川' },
-            9: { power: 246500, commerce: 18, population: 147900, kawayoke: 33, hiden: 31, terrain: '平地' },
-            10: { power: 221000, commerce: 25, population: 132600, kawayoke: 38, hiden: 29, terrain: '平地' },
-            11: { power: 127500, commerce: 85, population: 76500, kawayoke: 26, hiden: 57, terrain: '要害' },
-            12: { power: 59500, commerce: 10, population: 35700, kawayoke: 29, hiden: 38, terrain: '平地' },
-            13: { power: 195500, commerce: 48, population: 117300, kawayoke: 39, hiden: 36, terrain: '要害' },
-            14: { power: 161500, commerce: 59, population: 96900, kawayoke: 23, hiden: 31, terrain: '要害' },
-            15: { power: 569500, commerce: 88, population: 341700, kawayoke: 62, hiden: 21, terrain: '河川' },
-            16: { power: 76500, commerce: 10, population: 45900, kawayoke: 34, hiden: 19, terrain: '平地' },
-            17: { power: 323000, commerce: 31, population: 193800, kawayoke: 39, hiden: 40, terrain: '平地' },
-            18: { power: 331500, commerce: 28, population: 198900, kawayoke: 42, hiden: 15, terrain: '河川' },
-            19: { power: 467500, commerce: 39, population: 280500, kawayoke: 42, hiden: 28, terrain: '河川' },
-            20: { power: 663000, commerce: 60, population: 397800, kawayoke: 58, hiden: 56, terrain: '平地' },
-            21: { power: 459000, commerce: 45, population: 275400, kawayoke: 43, hiden: 12, terrain: '河川' },
-            22: { power: 34000, commerce: 10, population: 20400, kawayoke: 16, hiden: 19, terrain: '山地' },
-            23: { power: 348500, commerce: 37, population: 209100, kawayoke: 43, hiden: 37, terrain: '河川' },
-            24: { power: 425000, commerce: 35, population: 255000, kawayoke: 49, hiden: 22, terrain: '山地' },
-            25: { power: 314500, commerce: 31, population: 188700, kawayoke: 41, hiden: 36, terrain: '平地' },
-            26: { power: 1419500, commerce: 100, population: 851700, kawayoke: 100, hiden: 19, terrain: '要害' },
-            27: { power: 272000, commerce: 24, population: 163200, kawayoke: 38, hiden: 11, terrain: '山地' },
-            28: { power: 68000, commerce: 10, population: 40800, kawayoke: 33, hiden: 30, terrain: '平地' },
-            29: { power: 425000, commerce: 36, population: 255000, kawayoke: 48, hiden: 34, terrain: '要害' },
-            30: { power: 297500, commerce: 30, population: 178500, kawayoke: 37, hiden: 13, terrain: '平地' },
-            31: { power: 178500, commerce: 12, population: 107100, kawayoke: 22, hiden: 23, terrain: '平地' },
-            32: { power: 323000, commerce: 33, population: 193800, kawayoke: 36, hiden: 24, terrain: '平地' },
-            33: { power: 331500, commerce: 30, population: 198900, kawayoke: 42, hiden: 11, terrain: '河川' },
-            34: { power: 17000, commerce: 32, population: 10200, kawayoke: 11, hiden: 36, terrain: '山地' },
-            35: { power: 221000, commerce: 19, population: 132600, kawayoke: 33, hiden: 14, terrain: '平地' },
-            36: { power: 93500, commerce: 10, population: 56100, kawayoke: 34, hiden: 30, terrain: '平地' },
-            37: { power: 93500, commerce: 40, population: 56100, kawayoke: 17, hiden: 40, terrain: '山地' },
-            38: { power: 76500, commerce: 10, population: 45900, kawayoke: 28, hiden: 38, terrain: '山地' },
-            39: { power: 93500, commerce: 10, population: 56100, kawayoke: 31, hiden: 24, terrain: '山地' },
-            40: { power: 153000, commerce: 14, population: 91800, kawayoke: 20, hiden: 25, terrain: '山地' },
-            41: { power: 93500, commerce: 33, population: 56100, kawayoke: 22, hiden: 29, terrain: '山地' },
-            42: { power: 8500, commerce: 10, population: 5100, kawayoke: 23, hiden: 23, terrain: '山地' },
-            43: { power: 306000, commerce: 30, population: 183600, kawayoke: 39, hiden: 13, terrain: '要害' },
-            44: { power: 161500, commerce: 20, population: 96900, kawayoke: 35, hiden: 38, terrain: '山地' },
-            45: { power: 204000, commerce: 14, population: 122400, kawayoke: 35, hiden: 16, terrain: '平地' },
-            46: { power: 153000, commerce: 14, population: 91800, kawayoke: 20, hiden: 30, terrain: '山地' },
-            47: { power: 161500, commerce: 13, population: 96900, kawayoke: 39, hiden: 38, terrain: '山地' },
-            48: { power: 161500, commerce: 14, population: 96900, kawayoke: 23, hiden: 15, terrain: '要害' },
-            49: { power: 144500, commerce: 13, population: 86700, kawayoke: 32, hiden: 57, terrain: '平地' },
-            50: { power: 110500, commerce: 12, population: 66300, kawayoke: 29, hiden: 37, terrain: '平地' },
-            51: { power: 204000, commerce: 15, population: 122400, kawayoke: 39, hiden: 24, terrain: '河川' },
-            52: { power: 51000, commerce: 10, population: 30600, kawayoke: 16, hiden: 12, terrain: '平地' },
-            53: { power: 153000, commerce: 17, population: 91800, kawayoke: 32, hiden: 37, terrain: '河川' },
-            54: { power: 102000, commerce: 10, population: 61200, kawayoke: 22, hiden: 12, terrain: '平地' },
-            55: { power: 306000, commerce: 26, population: 183600, kawayoke: 36, hiden: 21, terrain: '平地' },
-            56: { power: 85000, commerce: 10, population: 51000, kawayoke: 34, hiden: 22, terrain: '山地' },
-            57: { power: 119000, commerce: 13, population: 71400, kawayoke: 24, hiden: 30, terrain: '平地' },
-            58: { power: 340000, commerce: 29, population: 204000, kawayoke: 43, hiden: 19, terrain: '平地' },
-            59: { power: 280500, commerce: 63, population: 168300, kawayoke: 26, hiden: 22, terrain: '平地' },
-            60: { power: 221000, commerce: 18, population: 132600, kawayoke: 25, hiden: 16, terrain: '平地' },
-            61: { power: 272000, commerce: 73, population: 163200, kawayoke: 44, hiden: 10, terrain: '平地' },
-            62: { power: 289000, commerce: 26, population: 173400, kawayoke: 32, hiden: 22, terrain: '平地' },
-            63: { power: 93500, commerce: 10, population: 56100, kawayoke: 28, hiden: 35, terrain: '山地' },
-            64: { power: 144500, commerce: 10, population: 86700, kawayoke: 24, hiden: 12, terrain: '山地' },
-            65: { power: 229500, commerce: 25, population: 137700, kawayoke: 39, hiden: 33, terrain: '要害' },
-            66: { power: 8500, commerce: 10, population: 5100, kawayoke: 25, hiden: 20, terrain: '山地' },
-            67: { power: 8500, commerce: 10, population: 5100, kawayoke: 28, hiden: 35, terrain: '山地' }
-
-        };
 
 
 
@@ -4969,11 +4926,11 @@
                 let localDaimyo = allBushos.find(b => b.location === i && b.isDaimyo);
                 let factionId = localDaimyo ? uidToFactionId[localDaimyo.uid] : null; // Use faction ID; null if no daimyo
 
-                const hist = HISTORICAL_PROVINCE_STATS[i];
+                const hist = PROVINCES[i];
 
                 mapData.push({
                     id: i,
-                    name: PROVINCES_68[i],
+                    name: PROVINCES[i].name,
                     factionId: factionId,
                     power: hist.power,
                     gold: Math.floor(hist.commerce * 5 + hist.power * 0.001), // Commerce wealth + tax base
@@ -5201,17 +5158,18 @@
 
             // Draw Adjacency SVG Lines Behind Provinces
             let svgHTML = '<svg width="100%" height="100%" style="position:absolute; top:0; left:0; pointer-events:none; z-index:0;">';
-            for (const [iStr, neighbors] of Object.entries(adjacents)) {
+            for (const [iStr, pData] of Object.entries(PROVINCES)) {
+                const neighbors = pData.adj;
                 let i = parseInt(iStr);
-                if (!PROVINCE_COORDS[i]) continue;
-                let nx1 = ((PROVINCE_COORDS[i].x - 0) / 87) * 90 + 5;
-                let ny1 = ((PROVINCE_COORDS[i].y - 15) / 73) * 90 + 5;
+                if (!PROVINCES[i]) continue;
+                let nx1 = ((PROVINCES[i].x - 0) / 87) * 90 + 5;
+                let ny1 = ((PROVINCES[i].y - 15) / 73) * 90 + 5;
 
                 for (let j of neighbors) {
                     if (j > i) { // Prevent drawing same line twice
-                        if (!PROVINCE_COORDS[j]) continue;
-                        let nx2 = ((PROVINCE_COORDS[j].x - 0) / 87) * 90 + 5;
-                        let ny2 = ((PROVINCE_COORDS[j].y - 15) / 73) * 90 + 5;
+                        if (!PROVINCES[j]) continue;
+                        let nx2 = ((PROVINCES[j].x - 0) / 87) * 90 + 5;
+                        let ny2 = ((PROVINCES[j].y - 15) / 73) * 90 + 5;
                         svgHTML += `<line x1="${nx1}%" y1="${ny1}%" x2="${nx2}%" y2="${ny2}%" stroke="rgba(255, 255, 255, 0.2)" stroke-width="2" stroke-dasharray="4,4" />`;
                     }
                 }
@@ -5225,12 +5183,12 @@
                 const div = document.createElement('div');
                 div.className = 'province';
                 div.style.backgroundColor = getFactionColor(p.factionId);
-                if (PROVINCE_COORDS[p.id]) {
+                if (PROVINCES[p.id]) {
                     // Normalize X and Y to spread the nodes elegantly
                     // X bounds: [0, 87] -> maps to [5, 95]
                     // Y bounds: [15, 88] -> maps to [5, 95]
-                    let nx = ((PROVINCE_COORDS[p.id].x - 0) / 87) * 90 + 5;
-                    let ny = ((PROVINCE_COORDS[p.id].y - 15) / 73) * 90 + 5;
+                    let nx = ((PROVINCES[p.id].x - 0) / 87) * 90 + 5;
+                    let ny = ((PROVINCES[p.id].y - 15) / 73) * 90 + 5;
                     div.style.left = nx + '%';
                     div.style.top = ny + '%';
                 }
@@ -5385,7 +5343,7 @@
             });
         });
 
-        function isAdjacent(id1, id2) { return adjacents[id1].includes(id2); }
+        function isAdjacent(id1, id2) { return PROVINCES[id1].adj.includes(id2); }
 
         // Intelligence Level: 0=unknown, 1=adjacent(rumor), 3=own/spy(full)
         function getIntelLevel(provinceId) {
@@ -5398,7 +5356,7 @@
             // Adjacent to any player province = rumor
             const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
             for (let pp of playerProvinces) {
-                if (adjacents[pp.id] && adjacents[pp.id].includes(provinceId)) return 1;
+                if (PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(provinceId)) return 1;
             }
             return 0;
         }
@@ -5410,7 +5368,7 @@
 
             while (queue.length > 0) {
                 let { id, dist } = queue.shift();
-                for (let nid of adjacents[id]) {
+                for (let nid of PROVINCES[id]) {
                     if (nid === endId) return dist + 1;
                     if (!visited.has(nid)) {
                         visited.add(nid);
@@ -7246,7 +7204,7 @@
         }
 
         function getBestAgent(targetId) {
-            const neighbors = adjacents[targetId];
+            const neighbors = PROVINCES[targetId];
             let bestAgent = null;
             let bestProv = null;
 
@@ -7506,7 +7464,7 @@
 
                     // Find a player province to deduct cost from (closest to target)
                     const playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
-                    let payingProv = playerProvs.find(pp => adjacents[pp.id] && adjacents[pp.id].includes(parseInt(pid)));
+                    let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
                     if (!payingProv) payingProv = playerProvs[0]; // fallback
 
                     if (!payingProv || payingProv.gold < spy.cost) {
@@ -7536,7 +7494,7 @@
 
                     // Find an AI province of the spy's faction to deduct cost
                     const aiProvs = mapData.filter(pp => pp.factionId === spy.factionId);
-                    let payingProv = aiProvs.find(pp => adjacents[pp.id] && adjacents[pp.id].includes(parseInt(pid)));
+                    let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
                     if (!payingProv) payingProv = aiProvs[0];
 
                     if (!payingProv || payingProv.gold < (spy.cost || 5)) {
@@ -8381,7 +8339,7 @@
                 if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
                     // 20% chance to wander each month
                     if (Math.random() < 0.2) {
-                        const adj = adjacents[c.location];
+                        const adj = PROVINCES[c.location];
                         if (adj && adj.length > 0) {
                             const targetProv = adj[Math.floor(Math.random() * adj.length)];
                             const oldProvName = mapData.find(p => p.id === c.location)?.name || '何処か';
@@ -8602,7 +8560,7 @@
                             let maxScore = 0;
 
                             // Check neighbors
-                            adjacents[p.id].forEach(nid => {
+                            PROVINCES[p.id].adj.forEach(nid => {
                                 let n = mapData[nid];
                                 if (n.factionId !== p.factionId) {
                                     let nDaimyo = getDaimyo(n.factionId);
@@ -8661,7 +8619,7 @@
                             let maxScore = currentLeaderStats * 1.5;
                             let bestTarget = null;
 
-                            adjacents[p.id].forEach(nid => {
+                            PROVINCES[p.id].adj.forEach(nid => {
                                 let n = mapData[nid];
                                 if (n.factionId !== p.factionId) {
                                     let nDaimyo = getDaimyo(n.factionId);
@@ -9013,7 +8971,7 @@
                     // Fortify
                     if (p.gold >= 40 && p.defense < 300) {
                         let defScore = 40;
-                        let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                        let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
                         if (neighbors.length > 0) defScore += 40; // Frontline
                         defScore -= spendingPenalty;
                         submitAction('fortify', defScore, c);
@@ -9098,7 +9056,7 @@
                         if (p.gold >= 150 && myTotalSoldiers < 300) {
                             let score = 70;
                             score -= spendingPenalty;
-                            let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
+                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
                             neighbors.forEach(n => {
                                 let nSoldiers = getFactionCommanders(n.id, n.factionId).reduce((s, cm) => s + cm.soldiers, 0);
                                 if (nSoldiers > myTotalSoldiers * 1.5) {
@@ -9109,7 +9067,7 @@
 
                         // Gift
                         if (p.gold >= 200) {
-                            let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
                             neighbors.forEach(n => {
                                 let targetDaimyo = getDaimyo(n.factionId);
                                 let myDaimyo = getDaimyo(p.factionId);
@@ -9124,7 +9082,7 @@
 
                         // Bribe
                         if (p.gold >= 600) {
-                            let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
                             neighbors.forEach(n => {
                                 getFactionCommanders(n.id, n.factionId).forEach(targetC => {
                                     let loy = getLoyalty(targetC);
@@ -9137,7 +9095,7 @@
 
                         // Spy Deployment (AI uses busho command like player)
                         if (p.gold >= 20 && c.int >= 50) {
-                            let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
                             neighbors.forEach(n => {
                                 // Don't deploy if already have a spy there
                                 if (state.enemySpies && state.enemySpies[n.id]) return;
@@ -9160,15 +9118,15 @@
                     let battleCostPerTurn = Math.ceil(totalSoldiers * 0.005) + (activeC.length * 1);
                     // 7. Reinforce Move
                     if (pCommanders.length > 1 && p.rice >= 10) {
-                        let myNeighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => n.factionId === p.factionId);
+                        let myNeighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId === p.factionId);
                         myNeighbors.forEach(n => {
-                            let nEnemies = adjacents[n.id].some(nid => mapData[nid].factionId !== p.factionId);
+                            let nEnemies = PROVINCES[n.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
                             if (nEnemies) {
                                 let nCmdCount = getFactionCommanders(n.id, p.factionId).length;
                                 let nStrength = getFactionCommanders(n.id, p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
 
                                 if (nCmdCount === 0 || nStrength < 50) {
-                                    let myEnemies = adjacents[p.id].some(nid => mapData[nid].factionId !== p.factionId);
+                                    let myEnemies = PROVINCES[p.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
                                     let mySafety = myEnemies ? 0 : 50;
 
                                     let score = 40 + mySafety;
@@ -9185,7 +9143,7 @@
                     let neededStoredWar = Math.ceil(neededCarried / 0.3);
 
                     if (c.soldiers > 15 && p.rice > (safeRice + neededStoredWar) && p.gold > (neededStoredWar + 50)) {
-                        let neighbors = adjacents[p.id].map(nid => mapData[nid]).filter(n => {
+                        let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => {
                             if (n.factionId === p.factionId) return false;
                             if (p.allies.includes(n.factionId)) return false;
                             // Vassal constraint: don't attack fellow vassals of same overlord
@@ -9220,13 +9178,13 @@
                                 if (myOverlord) {
                                     // Check if target is adjacent to overlord's territory
                                     let overlordProvs = mapData.filter(pp => pp.factionId == myOverlord);
-                                    let adjToOverlord = overlordProvs.some(op => adjacents[op.id] && adjacents[op.id].includes(target.id));
+                                    let adjToOverlord = overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id));
                                     if (adjToOverlord) score += 40; // Strong bonus for protecting/assisting overlord
                                 }
 
                                 let myAllies = p.allies || [];
                                 if (myAllies.length > 0) {
-                                    let allyAdj = adjacents[target.id].some(nid => mapData[nid].factionId !== target.factionId && myAllies.includes(mapData[nid].factionId));
+                                    let allyAdj = PROVINCES[target.id].adj.some(nid => mapData[nid].factionId !== target.factionId && myAllies.includes(mapData[nid].factionId));
                                     if (allyAdj) score += 40;
                                 }
 
@@ -9642,8 +9600,8 @@
             let provinces = mapData.filter(p => p.factionId === factionId);
             // Sort by priority (e.g. at war, then resource rich)
             provinces.sort((a, b) => {
-                let aRisk = adjacents[a.id].some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
-                let bRisk = adjacents[b.id].some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
+                let aRisk = PROVINCES[a.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
+                let bRisk = PROVINCES[b.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
                 return bRisk - aRisk; // Focus on frontlines
             });
 
@@ -10279,8 +10237,8 @@
                 let defRicePer = Math.floor(targetProvince.rice / Math.max(1, defCount));
 
                 // Calculate Attack Vector
-                let sCoord = PROVINCE_COORDS[sourceProvince.id] || { x: 0, y: 0 };
-                let tCoord = PROVINCE_COORDS[targetProvince.id] || { x: 0, y: 0 };
+                let sCoord = PROVINCES[sourceProvince.id] || { x: 0, y: 0 };
+                let tCoord = PROVINCES[targetProvince.id] || { x: 0, y: 0 };
                 let dx = tCoord.x - sCoord.x;
                 let dy = tCoord.y - sCoord.y;
 
@@ -10623,7 +10581,7 @@
             // Priority: 1) origin province (if still own) 2) adjacent own territory 3) allied territory 4) weakest neighbor
             findRetreatDestination(unit) {
                 let fid = unit.factionId;
-                let neighbors = (adjacents[this.targetProvince.id] || []).map(nid => mapData.find(m => m.id === nid)).filter(p => p);
+                let neighbors = (PROVINCES[this.targetProvince.id].adj || []).map(nid => mapData.find(m => m.id === nid)).filter(p => p);
 
                 // 1. Origin province if still own territory and adjacent
                 if (unit.sourceProvinceId) {
@@ -10961,7 +10919,7 @@
                     } else {
                         // Defender: Needs friendly neighbor
                         // Get neighbors of targetProvince
-                        let neighbors = adjacents[this.targetProvince.id] || [];
+                        let neighbors = PROVINCES[this.targetProvince.id].adj || [];
                         let hasFriendly = neighbors.some(nid => {
                             let p = mapData.find(m => m.id === nid);
                             return p && !this.isEnemy(u.factionId, p.factionId);
@@ -12433,7 +12391,7 @@
             let maxGold = 0;
 
             // Search neighbors first
-            adjacents[targetP.id].forEach(nid => {
+            PROVINCES[targetP.id].adj.forEach(nid => {
                 let p = mapData[nid];
                 if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
                     // Prefer province with Gold
@@ -12750,12 +12708,12 @@
             getCommanders(provinceId).forEach(c => {
                 if (c.factionId === vassalFactionId) {
                     // Try to move to another vassal province, or to player's province
-                    let dest = vassalProvs.find(vp => adjacents[provinceId] && adjacents[provinceId].includes(vp.id));
+                    let dest = vassalProvs.find(vp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(vp.id));
                     if (!dest) dest = vassalProvs[0];
                     if (!dest) {
                         // No vassal province left, move to nearest player province
                         let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
-                        dest = playerProvs.find(pp => adjacents[provinceId] && adjacents[provinceId].includes(pp.id));
+                        dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
                         if (!dest) dest = playerProvs[0];
                     }
                     if (dest) {
@@ -12943,7 +12901,7 @@
             }
 
             // Move player's busho out of this province first
-            let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && adjacents[provinceId] && adjacents[provinceId].includes(pp.id));
+            let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
             if (!nearestOwn) nearestOwn = playerProvs.find(pp => pp.id !== provinceId);
             if (!nearestOwn) return;
 
