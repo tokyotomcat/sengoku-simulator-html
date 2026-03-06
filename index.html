@@ -10340,43 +10340,95 @@
                 }
 
                 // Deploy Attackers (skip 0-soldier busho — they become castle advisors instead)
-                attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
-                    let r = 0, c = 0;
-
-                    // Helper to find a valid spawn point scanning from a given edge
-                    let foundSpawn = false;
-                    const maxSearchDepth = Math.max(this.grid.rows, this.grid.cols);
-
-                    for (let depth = 0; depth < maxSearchDepth && !foundSpawn; depth++) {
-                        if (atkEdge === 'West') {
-                            c = depth; r = (i + depth) % this.grid.rows;
-                        } else if (atkEdge === 'East') {
-                            c = (this.grid.cols - 1) - depth; r = (i + depth) % this.grid.rows;
-                        } else if (atkEdge === 'North') {
-                            r = depth; c = (i + depth) % this.grid.cols;
-                        } else if (atkEdge === 'South') {
-                            r = (this.grid.rows - 1) - depth; c = (i + depth) % this.grid.cols;
-                        }
-
-                        let cell = this.grid.getCell(r, c);
-                        if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'deep-river' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain') {
-                            // Nudge slightly if it's a regular river or something crowded, but mainly just find first solid ground
-                            foundSpawn = true;
+                if (this.isIkki) {
+                    // Ikki: deploy around the castle (peasant revolt from castle town)
+                    let ikCastleR = Math.floor(this.grid.rows / 2);
+                    let ikCastleC = Math.floor(this.grid.cols / 2);
+                    for (let cell of this.grid.cells.values()) {
+                        if (cell.terrain === 'castle') {
+                            ikCastleR = cell.r; ikCastleC = cell.c; break;
                         }
                     }
 
-                    if (!foundSpawn) {
-                        // Failsafe: start near center if edge scan totally fails (shouldn't happen on good maps)
-                        r = Math.floor(this.grid.rows / 2);
-                        c = Math.floor(this.grid.cols / 2);
-                    }
+                    attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
+                        let placed = false;
+                        // Spread around castle at radius 2-5
+                        for (let radius = 2; radius < 8 && !placed; radius++) {
+                            // Try different angles based on unit index
+                            let angle = (i / Math.max(1, attackers.length)) * Math.PI * 2 + (radius * 0.3);
+                            let tr = ikCastleR + Math.round(Math.sin(angle) * radius);
+                            let tc = ikCastleC + Math.round(Math.cos(angle) * radius);
+                            let cell = this.grid.getCell(tr, tc);
+                            if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain' && cell.terrain !== 'deep-river' && !cell.unit) {
+                                let u = this.createUnit(busho, busho.factionId, tr, tc);
+                                u.sourceProvinceId = this.sourceProvince.id;
+                                u.gold = atkGoldPer;
+                                u.rice = atkRicePer;
+                                this.units.push(u);
+                                cell.unit = u; // Temporary mark
+                                placed = true;
+                            }
+                        }
+                        if (!placed) {
+                            // Fallback: any open cell near castle
+                            for (let radius = 1; radius < 15 && !placed; radius++) {
+                                for (let dr = -radius; dr <= radius && !placed; dr++) {
+                                    for (let dc = -radius; dc <= radius && !placed; dc++) {
+                                        let tr = ikCastleR + dr, tc = ikCastleC + dc;
+                                        let cell = this.grid.getCell(tr, tc);
+                                        if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain' && cell.terrain !== 'deep-river' && !cell.unit) {
+                                            let u = this.createUnit(busho, busho.factionId, tr, tc);
+                                            u.sourceProvinceId = this.sourceProvince.id;
+                                            u.gold = atkGoldPer;
+                                            u.rice = atkRicePer;
+                                            this.units.push(u);
+                                            cell.unit = u;
+                                            placed = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                } else {
+                    attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
+                        let r = 0, c = 0;
 
-                    let u = this.createUnit(busho, busho.factionId, r, c);
-                    u.sourceProvinceId = this.sourceProvince.id;
-                    u.gold = atkGoldPer;
-                    u.rice = atkRicePer;
-                    this.units.push(u);
-                });
+                        // Helper to find a valid spawn point scanning from a given edge
+                        let foundSpawn = false;
+                        const maxSearchDepth = Math.max(this.grid.rows, this.grid.cols);
+
+                        for (let depth = 0; depth < maxSearchDepth && !foundSpawn; depth++) {
+                            if (atkEdge === 'West') {
+                                c = depth; r = (i + depth) % this.grid.rows;
+                            } else if (atkEdge === 'East') {
+                                c = (this.grid.cols - 1) - depth; r = (i + depth) % this.grid.rows;
+                            } else if (atkEdge === 'North') {
+                                r = depth; c = (i + depth) % this.grid.cols;
+                            } else if (atkEdge === 'South') {
+                                r = (this.grid.rows - 1) - depth; c = (i + depth) % this.grid.cols;
+                            }
+
+                            let cell = this.grid.getCell(r, c);
+                            if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'deep-river' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain') {
+                                // Nudge slightly if it's a regular river or something crowded, but mainly just find first solid ground
+                                foundSpawn = true;
+                            }
+                        }
+
+                        if (!foundSpawn) {
+                            // Failsafe: start near center if edge scan totally fails (shouldn't happen on good maps)
+                            r = Math.floor(this.grid.rows / 2);
+                            c = Math.floor(this.grid.cols / 2);
+                        }
+
+                        let u = this.createUnit(busho, busho.factionId, r, c);
+                        u.sourceProvinceId = this.sourceProvince.id;
+                        u.gold = atkGoldPer;
+                        u.rice = atkRicePer;
+                        this.units.push(u);
+                    });
+                }
 
                 // Find Castle for Defenders
                 let castleR = Math.floor(this.grid.rows / 2);
@@ -12089,8 +12141,77 @@
                 });
 
                 if (enemies.length === 0) {
-                    this.log(`${unit.busho.name}: 敵影なし。周囲を警戒中。`);
-                    unit.acted = true; this.checkVictory(); return;
+                    // 3-Phase Search AI: Rally → Confirm → Scatter
+                    // Find castle position
+                    let castleR = Math.floor(this.grid.rows / 2);
+                    let castleC = Math.floor(this.grid.cols / 2);
+                    for (let cell of this.grid.cells.values()) {
+                        if (cell.terrain === 'castle') {
+                            castleR = cell.r; castleC = cell.c; break;
+                        }
+                    }
+
+                    let distToCastle = this.getHexDistance(unit.r, unit.c, castleR, castleC);
+                    let nearCastleThreshold = 3; // Within 3 hexes = "at castle"
+
+                    // Check if ALL friendly units are near the castle
+                    let allFriends = this.units.filter(f => !this.isEnemy(f.factionId, unit.factionId) && f.hp > 0);
+                    let allNearCastle = allFriends.every(f => this.getHexDistance(f.r, f.c, castleR, castleC) <= nearCastleThreshold);
+
+                    if (distToCastle > nearCastleThreshold) {
+                        // Phase 1: Rally — Move toward castle
+                        let neighbors = this.getNeighbors(unit.r, unit.c, unit.move || 1);
+                        let validSteps = neighbors.filter(n => {
+                            let c = this.grid.getCell(n[0], n[1]);
+                            return c && !c.unit && c.terrain !== 'void' && c.terrain !== 'sea' && c.terrain !== 'lake' && c.terrain !== 'deep-river' && c.terrain !== 'high-mountain';
+                        });
+
+                        if (validSteps.length > 0) {
+                            validSteps.sort((a, b) => {
+                                let da = this.getHexDistance(a[0], a[1], castleR, castleC);
+                                let db = this.getHexDistance(b[0], b[1], castleR, castleC);
+                                return da - db;
+                            });
+                            unit.r = validSteps[0][0]; unit.c = validSteps[0][1];
+                            this.log(`${unit.busho.name}: 城へ進軍中...`);
+                        } else {
+                            this.log(`${unit.busho.name}: 進路なし。待機。`);
+                        }
+                        unit.acted = true; this.renderUnits(); this.checkVictory(); return;
+
+                    } else if (!allNearCastle) {
+                        // Phase 2: Wait at castle — allies still en route
+                        this.log(`${unit.busho.name}: 城付近で味方の集結を待機中...`);
+                        unit.acted = true; this.checkVictory(); return;
+
+                    } else {
+                        // Phase 3: All at castle, no enemies seen → scatter to search
+                        // Each unit picks a different direction to fan out
+                        let myIdx = allFriends.indexOf(unit);
+                        let totalFriends = allFriends.length;
+                        let searchAngle = (myIdx / Math.max(1, totalFriends)) * Math.PI * 2;
+                        let searchTargetR = castleR + Math.round(Math.sin(searchAngle) * 8);
+                        let searchTargetC = castleC + Math.round(Math.cos(searchAngle) * 8);
+
+                        let neighbors = this.getNeighbors(unit.r, unit.c, unit.move || 1);
+                        let validSteps = neighbors.filter(n => {
+                            let c = this.grid.getCell(n[0], n[1]);
+                            return c && !c.unit && c.terrain !== 'void' && c.terrain !== 'sea' && c.terrain !== 'lake' && c.terrain !== 'deep-river' && c.terrain !== 'high-mountain';
+                        });
+
+                        if (validSteps.length > 0) {
+                            validSteps.sort((a, b) => {
+                                let da = this.getHexDistance(a[0], a[1], searchTargetR, searchTargetC);
+                                let db = this.getHexDistance(b[0], b[1], searchTargetR, searchTargetC);
+                                return da - db;
+                            });
+                            unit.r = validSteps[0][0]; unit.c = validSteps[0][1];
+                            this.log(`${unit.busho.name}: 索敵散開中...`);
+                        } else {
+                            this.log(`${unit.busho.name}: 索敵中...待機。`);
+                        }
+                        unit.acted = true; this.renderUnits(); this.checkVictory(); return;
+                    }
                 }
 
                 validMoves.forEach(move => {
