@@ -5024,7 +5024,7 @@
                     name: PROVINCES_68[i],
                     factionId: factionId,
                     power: hist.power,
-                    gold: Math.floor(hist.commerce * 0.5), // Startup gold in Kan
+                    gold: Math.floor(hist.commerce * 5 + hist.power * 0.001), // Commerce wealth + tax base
                     rice: Math.floor(hist.power * 0.4),    // Startup rice based on Koku
                     civil_loyalty: 50 + Math.floor(Math.random() * 20),
                     population: hist.population, // Historical Population
