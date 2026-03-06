@@ -5525,9 +5525,8 @@
             const busho = allBushos.find(b => b.uid === state.activeBushoUid);
             if (!busho || !targetP || targetP.factionId === PLAYER_ID) return;
 
-            // Check if any player province is adjacent to target
+            // Check if any player province is adjacent to target (for spy range info)
             const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
-            const isAdjacentToPlayer = playerProvinces.some(pp => adjacents[pp.id] && adjacents[pp.id].includes(targetP.id));
 
             const cmdSec = document.getElementById('sidebar-cmd-section');
             const cmdArea = document.getElementById('sidebar-cmd-area');
@@ -5543,8 +5542,6 @@
 
             if (busho.acted) {
                 html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
-            } else if (!isAdjacentToPlayer) {
-                html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">隣接国ではないため外交不可</div>';
             } else {
                 html += '<div class="cmd-grid">';
                 // Diplomacy commands
