@@ -521,9 +521,9 @@
 
         /* Log */
         #log-area {
-            height: 60px;
-            min-height: 60px;
-            max-height: 60px;
+            height: 150px;
+            min-height: 150px;
+            max-height: 150px;
             background: #111;
             border-top: 1px solid #444;
             padding: 4px 8px;
@@ -956,10 +956,19 @@
         </div>
 
         <div style="display:flex; flex:1; min-height:0; gap:0;">
-            <!-- Map (takes all remaining space) -->
-            <div id="map-container" style="flex:1; min-width:0;">
-                <div id="map-grid"></div>
-            </div>
+            <!-- Left Panel: Map + Log -->
+            <div id="left-panel" style="flex:1; min-width:0; display:flex; flex-direction:column;">
+                <!-- Map (takes all remaining space) -->
+                <div id="map-container" style="flex:1; min-width:0; min-height:0; overflow:hidden;">
+                    <div id="map-grid"></div>
+                </div>
+
+                <!-- Log Area (below map, inside left panel) -->
+                <div id="log-area" style="height:150px; margin:0; flex-shrink:0; border-top:1px solid #333;">
+                    <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
+                    <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
+                </div>
+            </div> <!-- /left-panel -->
 
             <!-- Right Sidebar -->
             <div id="sidebar"
@@ -1029,15 +1038,9 @@
                             style="flex:1; background:#2980b9; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">📂復元</button>
                     </div>
                 </div>
-            </div>
-        </div>
-
-        <!-- Log Area (horizontal bar below map) -->
-        <div id="log-area" style="height:60px; margin:0; flex-shrink:0;">
-            <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
-            <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
-        </div>
-    </div>
+            </div> <!-- /sidebar -->
+        </div> <!-- /flex row -->
+    </div> <!-- /game-container -->
 
     <div id="modal-overlay">
         <div id="modal-content">
