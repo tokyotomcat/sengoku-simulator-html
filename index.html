@@ -5907,6 +5907,7 @@
                     { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
                     { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
                     { id: 'assign', label: '配属', icon: '📋', cost: '-' },
+                    { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
                 ];
             } else if (tabId === 'military') {
                 cmds = [
@@ -5936,6 +5937,12 @@
                 if (getVassalFactions(PLAYER_ID).length > 0) {
                     html += `<div class="cmd-btn" onclick="prepLandGrant()">
                         <span class="cmd-icon">🏯</span><span class="cmd-label">知行</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="prepConfiscate()">
+                        <span class="cmd-icon">⚡</span><span class="cmd-label">没収</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="prepFactionDemote()">
+                        <span class="cmd-icon">📥</span><span class="cmd-label">取立</span><span class="cmd-cost">-</span>
                     </div>`;
                 }
                 html += '</div>';
@@ -6766,6 +6773,19 @@
                         html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${c.uid}')">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
                     });
                     html += `</div>`;
+                }
+            }
+            else if (cmd === 'promote_faction') {
+                // 独立: promote a busho to a new vassal faction
+                if (busho.isDaimyo) {
+                    html = `<div class="action-desc" style="color:#e74c3c">大名は既に勢力の当主です</div>`;
+                } else {
+                    let sameFactionCmds = allBushos.filter(c => c.factionId === PLAYER_ID && c.status === 'alive' && !c.isDaimyo && c.uid !== busho.uid && c.location === p.id);
+                    html = `<div class="action-desc">🏠 独立: ${busho.name}を従属勢力に昇格</div>`;
+                    html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">この武将を当主とする新勢力を作成します。<br>直属の配下も新勢力に移ります。</div>`;
+                    let subCount = getSubordinates(busho.uid).length;
+                    html += `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:5px;">連れていく配下: ${subCount}人</div>`;
+                    html += `<div style="text-align:right"><button class="confirm-btn" onclick="executeFactionPromote('${busho.uid}')">独立させる</button></div>`;
                 }
             }
             else {
@@ -12549,6 +12569,237 @@
 
         // AGENT-CENTRIC DIPLOMACY LOGIC (IN-MODAL)
         let diploType = null; // 'gift' or 'bribe'
+
+        // ========== Faction Promotion (独立) ==========
+        function executeFactionPromote(bushoUid) {
+            let busho = allBushos.find(b => b.uid === bushoUid);
+            if (!busho || busho.isDaimyo || busho.factionId !== PLAYER_ID) return;
+
+            // Create new faction
+            let newFactionId = createFaction(busho.uid, busho.name + '家');
+            state.factions[newFactionId].parentFactionId = PLAYER_ID;
+
+            // Promote busho to daimyo of new faction
+            let oldMasterUid = busho.masterUid;
+            busho.isDaimyo = true;
+            busho.factionId = newFactionId;
+            busho.masterUid = null;
+
+            // Move direct subordinates to new faction
+            let movedSubs = [];
+            allBushos.filter(b => b.masterUid === bushoUid && b.factionId === PLAYER_ID && b.status === 'alive').forEach(sub => {
+                sub.factionId = newFactionId;
+                sub.masterUid = bushoUid; // Keep under same master
+                movedSubs.push(sub.name);
+            });
+
+            // Create vassal alliance
+            if (!state.alliances) state.alliances = [];
+            state.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
+            mapData.forEach(p => {
+                if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
+                if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
+            });
+
+            // Boost relation
+            let playerDaimyo = getDaimyo(PLAYER_ID);
+            if (playerDaimyo) modRelation(playerDaimyo.uid, busho.uid, 10);
+
+            let subMsg = movedSubs.length > 0 ? ` 配下${movedSubs.length}人（${movedSubs.join('、')}）も移りました。` : '';
+            log(`🏠【独立】${busho.name}を当主とする${busho.name}家が独立しました。${subMsg}`, 'success');
+
+            // Clear the panel
+            const panel = document.getElementById('sidebar-action-area');
+            if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+            hideSidebarCommands();
+            updateUI();
+        }
+
+        // ========== Confiscate (没収) ==========
+        function prepConfiscate() {
+            const panel = document.getElementById('sidebar-action-area');
+            if (!panel) return;
+            panel.style.display = 'block';
+
+            let vassals = getVassalFactions(PLAYER_ID);
+            // Filter to vassals that have at least one province
+            let vassalsWithLand = vassals.filter(vfid => mapData.some(p => p.factionId === vfid));
+
+            if (vassalsWithLand.length === 0) {
+                panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">領地を持つ従属勢力がありません</div>`;
+                return;
+            }
+
+            let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">⚡ 没収: 従属勢力の領地を回収</div>`;
+            html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">従属勢力を選択:</div>`;
+
+            vassalsWithLand.forEach(vfid => {
+                let vName = getFactionName(vfid);
+                let vDaimyo = getDaimyo(vfid);
+                let provCount = mapData.filter(p => p.factionId === vfid).length;
+                html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="selectConfiscateProvince(${vfid})">
+                    ${vName} (${vDaimyo ? vDaimyo.name : '?'}) — 領地${provCount}
+                </button>`;
+            });
+
+            panel.innerHTML = html;
+        }
+
+        function selectConfiscateProvince(vassalFactionId) {
+            const panel = document.getElementById('sidebar-action-area');
+            if (!panel) return;
+
+            let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
+            if (vassalProvs.length === 0) {
+                panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">この従属勢力に領地がありません</div>`;
+                return;
+            }
+
+            let vName = getFactionName(vassalFactionId);
+            let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">⚡ 没収先: ${vName}</div>`;
+            html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">没収する領国を選択:</div>`;
+
+            vassalProvs.forEach(p => {
+                let soldiers = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" onclick="executeConfiscate(${vassalFactionId}, ${p.id})">
+                    ${p.name} (石高${p.power} 兵${soldiers})
+                </button>`;
+            });
+
+            html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepConfiscate()">戻る</button>`;
+            panel.innerHTML = html;
+        }
+
+        function executeConfiscate(vassalFactionId, provinceId) {
+            let p = mapData.find(pp => pp.id === provinceId);
+            if (!p || p.factionId !== vassalFactionId) return;
+
+            // Move vassal's busho out of this province
+            let vassalProvs = mapData.filter(pp => pp.factionId === vassalFactionId && pp.id !== provinceId);
+            let movedNames = [];
+            getCommanders(provinceId).forEach(c => {
+                if (c.factionId === vassalFactionId) {
+                    // Try to move to another vassal province, or to player's province
+                    let dest = vassalProvs.find(vp => adjacents[provinceId] && adjacents[provinceId].includes(vp.id));
+                    if (!dest) dest = vassalProvs[0];
+                    if (!dest) {
+                        // No vassal province left, move to nearest player province
+                        let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                        dest = playerProvs.find(pp => adjacents[provinceId] && adjacents[provinceId].includes(pp.id));
+                        if (!dest) dest = playerProvs[0];
+                    }
+                    if (dest) {
+                        moveBusho(c, dest.id);
+                        movedNames.push(c.name);
+                    }
+                }
+            });
+
+            // Transfer province to player
+            p.factionId = PLAYER_ID;
+            // Update allies
+            if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
+
+            // Decrease relation
+            let vassalDaimyo = getDaimyo(vassalFactionId);
+            let playerDaimyo = getDaimyo(PLAYER_ID);
+            if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -20);
+
+            let vName = getFactionName(vassalFactionId);
+            let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('、')}は退去しました。` : '';
+            log(`⚡【没収】${p.name}を${vName}から没収しました。${moveMsg}`, 'warning');
+
+            const panel = document.getElementById('sidebar-action-area');
+            if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+            hideSidebarCommands();
+            updateUI();
+        }
+
+        // ========== Faction Demote (取立) ==========
+        function prepFactionDemote() {
+            const panel = document.getElementById('sidebar-action-area');
+            if (!panel) return;
+            panel.style.display = 'block';
+
+            let vassals = getVassalFactions(PLAYER_ID);
+            if (vassals.length === 0) {
+                panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">従属勢力がありません</div>`;
+                return;
+            }
+
+            let html = `<div style="font-size:0.85em; color:#3498db; margin-bottom:4px;">📥 取立: 従属勢力を解体し家臣に降格</div>`;
+            html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">対象を選択:</div>`;
+
+            vassals.forEach(vfid => {
+                let vName = getFactionName(vfid);
+                let vDaimyo = getDaimyo(vfid);
+                let provCount = mapData.filter(p => p.factionId === vfid).length;
+                let memberCount = allBushos.filter(b => b.factionId === vfid && b.status === 'alive').length;
+                let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
+                let disabledMsg = provCount > 0 ? ` ⚠ 領地${provCount}あり（先に没収が必要）` : '';
+                html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" onclick="executeFactionDemote(${vfid})">
+                    ${vName} (${vDaimyo ? vDaimyo.name : '?'}) — 構成員${memberCount}人${disabledMsg}
+                </button>`;
+            });
+
+            panel.innerHTML = html;
+        }
+
+        function executeFactionDemote(vassalFactionId) {
+            // Check no provinces owned
+            let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
+            if (vassalProvs.length > 0) {
+                alert("領地が残っています。先に没収して下さい。");
+                return;
+            }
+
+            let vassalDaimyo = getDaimyo(vassalFactionId);
+            let playerDaimyo = getDaimyo(PLAYER_ID);
+
+            // Move all members back to player faction
+            let memberNames = [];
+            allBushos.filter(b => b.factionId === vassalFactionId && b.status === 'alive').forEach(b => {
+                b.factionId = PLAYER_ID;
+                b.isDaimyo = false;
+                b.masterUid = playerDaimyo ? playerDaimyo.uid : null;
+                memberNames.push(b.name);
+
+                // Move busho to player's daimyo province if homeless
+                if (b.location === null || !mapData.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
+                    let daimyoProv = mapData.find(p => p.factionId === PLAYER_ID && getCommanders(p.id).some(c => c.uid === playerDaimyo?.uid));
+                    if (!daimyoProv) daimyoProv = mapData.find(p => p.factionId === PLAYER_ID);
+                    if (daimyoProv) b.location = daimyoProv.id;
+                }
+            });
+
+            // Remove alliance
+            if (state.alliances) {
+                state.alliances = state.alliances.filter(a => {
+                    if ((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)) {
+                        return false;
+                    }
+                    return true;
+                });
+                mapData.forEach(p => {
+                    if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId);
+                });
+            }
+
+            // Decrease relation (humiliation of dissolving house)
+            if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -15);
+
+            let vName = state.factions[vassalFactionId] ? state.factions[vassalFactionId].name : '?家';
+
+            // Delete faction
+            delete state.factions[vassalFactionId];
+
+            log(`📥【取立】${vName}を解体しました。${memberNames.join('、')}が家臣に復帰しました。`, 'info');
+
+            const panel = document.getElementById('sidebar-action-area');
+            if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+            hideSidebarCommands();
+            updateUI();
+        }
 
         // Land Grant (知行) System
         function prepLandGrant() {
