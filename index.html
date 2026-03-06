@@ -4021,64 +4021,13 @@
             65: [62, 63, 64], 66: [59, 67], 67: [66]
         };
 
-        const names = ["信長", "秀吉", "家康", "信玄", "謙信", "元就", "氏康", "義弘", "政宗", "幸村", "光秀", "三成", "清正", "正則", "長政", "一益", "長秀", "勝家", "利家"];
-        const familyNames = ["真田", "本多", "服部", "榊原", "井伊", "酒井", "大久保", "鳥居", "平岩", "渡辺", "蜂須賀", "山内", "堀", "可児", "森", "池田", "丹羽", "滝川", "佐々", "前田", "蒲生", "筒井", "細川", "浅野", "黒田", "加藤", "福島", "小早川", "吉川", "安国寺", "長宗我部", "大友", "龍造寺", "伊東", "佐竹", "最上", "南部", "津軽", "安東", "朝倉", "浅井", "六角", "三好", "松永", "今川", "北畠", "姉小路", "尼子", "山名", "赤松", "大内", "河野"];
-        const givenNames = ["信長", "秀吉", "家康", "信玄", "謙信", "元就", "氏康", "義弘", "政宗", "幸村", "光秀", "三成", "清正", "正則", "長政", "一益", "長秀", "勝家", "利家", "義久", "義元", "義輝", "義昭", "信雄", "信孝", "秀長", "秀次", "秀秋", "忠勝", "直政", "直虎", "直家", "正信", "正純", "景勝", "兼続", "幸隆", "昌幸", "信之", "重秀", "重朝", "元親", "盛親", "氏政", "氏直", "義久", "貴久", "最上", "義光", "道雪", "宗茂", "早雲", "道三"];
-
-        const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
-        const types = ["足軽", "騎馬", "鉄砲"];
-        const terrains = ["平地", "山地", "河川", "要害"];
 
         const MAJOR_FACTIONS = {
             0: "羽柴", 8: "織田", 9: "徳川", 13: "武田", 14: "北条",
             26: "伊達", 33: "上杉", 48: "毛利", 65: "島津"
         };
 
-        function generateBusho(factionId, location = -1) {
-            let totalSoldiers = 10 + Math.floor(Math.random() * 20);
 
-            // Randomly distribute to types
-            let sInf = 0, sCav = 0, sGun = 0;
-            let r = Math.random();
-            if (r < 0.6) { sInf = totalSoldiers; } // Mostly Infantry start
-            else if (r < 0.8) { sInf = Math.floor(totalSoldiers / 2); sCav = totalSoldiers - sInf; }
-            else { sInf = Math.floor(totalSoldiers / 2); sGun = totalSoldiers - sInf; }
-
-            let tactic = tactics[Math.floor(Math.random() * tactics.length)];
-            // Bias tactics by composition? No, preference.
-
-            let fName = familyNames[Math.floor(Math.random() * familyNames.length)];
-            let gName = givenNames[Math.floor(Math.random() * givenNames.length)];
-
-            return {
-                name: fName + " " + gName,
-                war: 30 + Math.floor(Math.random() * 60),
-                int: 30 + Math.floor(Math.random() * 60),
-                cha: 30 + Math.floor(Math.random() * 60),
-                amb: 10 + Math.floor(Math.random() * 80),
-
-                troops: { peasant: 0, inf: sInf, cav: sCav, gun: sGun, bow: 0 },
-                soldiers: totalSoldiers,
-                proficiency: { inf: 20 + Math.floor(Math.random() * 30), cav: 20 + Math.floor(Math.random() * 30), gun: 20 + Math.floor(Math.random() * 30) },
-                morale: 50 + Math.floor(Math.random() * 30),
-
-                tactic: tactic,
-
-                type: "混成", // Legacy field just in case, or for main type display
-                policy: 'neutral',
-                acted: false,
-                isDaimyo: false,
-                isDelegated: false,
-                masterUid: null, // Set after faction init
-                uid: 'b' + Math.random().toString(36).substr(2, 9),
-
-                // New Fields for Global List
-                factionId: factionId,
-                location: location,
-                status: 'alive'
-            };
-
-        }
 
         let mapData = [];
         // allBushos defined globally at top, but ensure reset here if needed
