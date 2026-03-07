@@ -4631,16 +4631,98 @@
         class World {
             constructor() {
                 this._factions = new FactionRepository();
+                this._provinces = new ProvinceRepository();
             }
 
             /** @returns {FactionRepository} Faction repository */
             get factions() { return this._factions; }
+
+            /** @returns {ProvinceRepository} Province repository */
+            get provinces() { return this._provinces; }
 
             /** @returns {number} Current turn number */
             get turn() { return state.turn || 0; }
 
             /** @returns {number} Current year */
             get year() { return state.year || 0; }
+        }
+
+        class ProvinceRepository {
+            /** @returns {Array} All provinces (mapData objects) */
+            get all() {
+                return mapData;
+            }
+
+            /** @returns {number} Total number of provinces */
+            get count() {
+                return mapData.length;
+            }
+
+            /**
+             * Get a province by ID
+             * @param {number} id
+             * @returns {object|null}
+             */
+            byId(id) {
+                return mapData[id] || null;
+            }
+
+            /**
+             * Get provinces owned by a faction
+             * @param {number} factionId
+             * @returns {Array}
+             */
+            byFaction(factionId) {
+                return mapData.filter(p => p.factionId === factionId);
+            }
+
+            /**
+             * Get adjacent province IDs for a province
+             * @param {number} provinceId
+             * @returns {Array<number>}
+             */
+            adjacentIds(provinceId) {
+                return PROVINCES[provinceId] ? PROVINCES[provinceId].adj : [];
+            }
+
+            /**
+             * Get adjacent province objects
+             * @param {number} provinceId
+             * @returns {Array}
+             */
+            adjacents(provinceId) {
+                return this.adjacentIds(provinceId).map(id => mapData[id]).filter(Boolean);
+            }
+
+            /**
+             * Get frontier provinces (adjacent to enemy territory)
+             * @param {number} factionId
+             * @returns {Array}
+             */
+            frontiers(factionId) {
+                return this.byFaction(factionId).filter(p =>
+                    this.adjacentIds(p.id).some(nid => mapData[nid] && mapData[nid].factionId !== factionId)
+                );
+            }
+
+            /**
+             * Get all commanders in a province
+             * @param {number} provinceId
+             * @returns {Array}
+             */
+            commanders(provinceId) {
+                return getCommanders(provinceId);
+            }
+
+            /**
+             * Get commanders of a specific faction in a province
+             * @param {number} provinceId
+             * @param {number} factionId
+             * @returns {Array}
+             */
+            factionCommanders(provinceId, factionId) {
+                return getFactionCommanders(provinceId, factionId);
+            }
         }
 
         class FactionRepository {
