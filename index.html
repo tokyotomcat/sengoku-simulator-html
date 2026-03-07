@@ -4303,7 +4303,7 @@
 
                     // Reassign direct subordinates to no-one temporarily
                     // (electSuccessor → succeedDaimyo will handle final assignment)
-                    let fops = factionOps(factionId);
+                    let fops = new Faction(factionId);
                     let result = fops.electSuccessor();
 
                     if (!result) {
@@ -4365,7 +4365,7 @@
             }
         }
 
-        class FactionOps {
+        class Faction {
             constructor(factionId) {
                 this.factionId = factionId;
             }
@@ -4726,9 +4726,9 @@
         }
 
         class FactionRepository {
-            /** @returns {Array<FactionOps>} All registered factions */
+            /** @returns {Array<Faction>} All registered factions */
             get all() {
-                return Object.keys(state.factions).map(fid => new FactionOps(parseInt(fid)));
+                return Object.keys(state.factions).map(fid => new Faction(parseInt(fid)));
             }
 
             /** @returns {number} Total number of factions */
@@ -4736,12 +4736,12 @@
                 return Object.keys(state.factions).length;
             }
 
-            /** @returns {FactionOps} Player faction */
+            /** @returns {Faction} Player faction */
             get player() {
-                return new FactionOps(PLAYER_ID);
+                return new Faction(PLAYER_ID);
             }
 
-            /** @returns {Array<FactionOps>} Independent factions (no overlord) */
+            /** @returns {Array<Faction>} Independent factions (no overlord) */
             get independents() {
                 return this.all.filter(f => {
                     let d = f.data;
@@ -4749,7 +4749,7 @@
                 });
             }
 
-            /** @returns {Array<FactionOps>} All vassal factions */
+            /** @returns {Array<Faction>} All vassal factions */
             get vassalFactions() {
                 return this.all.filter(f => {
                     let d = f.data;
@@ -4760,7 +4760,7 @@
             /**
              * Get factions that are vassals of a specific overlord
              * @param {number} overlordId
-             * @returns {Array<FactionOps>}
+             * @returns {Array<Faction>}
              */
             vassalsOf(overlordId) {
                 return this.all.filter(f => {
@@ -4772,12 +4772,12 @@
             /**
              * Find a faction by its daimyo's uid
              * @param {number} daimyoUid
-             * @returns {FactionOps|null}
+             * @returns {Faction|null}
              */
             byDaimyo(daimyoUid) {
                 for (let fid in state.factions) {
                     if (state.factions[fid].daimyoUid === daimyoUid) {
-                        return new FactionOps(parseInt(fid));
+                        return new Faction(parseInt(fid));
                     }
                 }
                 return null;
@@ -4786,16 +4786,13 @@
             /**
              * Find a faction by id
              * @param {number} factionId
-             * @returns {FactionOps}
+             * @returns {Faction}
              */
             byId(factionId) {
-                return new FactionOps(factionId);
+                return new Faction(factionId);
             }
         }
 
-        // Factory helpers for convenient access
-        function bushoOps(uid) { return new Busho(uid); }
-        function factionOps(factionId) { return new FactionOps(factionId); }
         const world = new World();
 
         // ========== End Wrapper Classes ==========
