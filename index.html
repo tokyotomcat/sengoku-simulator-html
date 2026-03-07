@@ -4121,8 +4121,9 @@
                     if (state.factions[oldFactionId]) {
                         state.factions[oldFactionId].daimyoUid = successor.uid;
                     }
-                    candidates.forEach(c => {
-                        if (c.uid !== successor.uid) c.masterUid = successor.uid;
+                    // Only reassign direct subordinates of departing daimyo
+                    candidates.filter(c => c.masterUid === busho.uid).forEach(c => {
+                        c.masterUid = successor.uid;
                     });
                     log(`⚔️ ${busho.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
                 }
@@ -4158,9 +4159,9 @@
                         if (state.factions[busho.factionId]) {
                             state.factions[busho.factionId].daimyoUid = successor.uid;
                         }
-                        // All remaining members serve new daimyo directly
-                        candidates.forEach(c => {
-                            if (c.uid !== successor.uid) c.masterUid = successor.uid;
+                        // Only reassign direct subordinates of dead daimyo
+                        candidates.filter(c => c.masterUid === busho.uid).forEach(c => {
+                            c.masterUid = successor.uid;
                         });
                         log(`⚔️ ${busho.name}亡き後、${successor.name}が家督を継ぎました。`, 'warning');
                     } else {
@@ -4413,9 +4414,10 @@
                 d.daimyoUid = newDaimyo.uid;
                 d.name = newDaimyo.name + '家';
 
-                // Reassign all members' masterUid to new daimyo
-                this.members.forEach(b => {
-                    if (b.uid !== newDaimyo.uid) b.masterUid = newDaimyo.uid;
+                // Only reassign direct subordinates of old daimyo
+                oldDaimyo.masterUid = newDaimyo.uid;
+                this.members.filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
+                    b.masterUid = newDaimyo.uid;
                 });
 
                 return true;
@@ -7207,8 +7209,9 @@
                     state.factions[PLAYER_ID].name = newDaimyo.name + "家";
                 }
 
-                // 3. Reassign masterUid: old daimyo and all members now serve new daimyo
-                allBushos.filter(b => b.factionId === PLAYER_ID && b.status === 'alive' && b.uid !== newDaimyo.uid).forEach(b => {
+                // 3. Only reassign direct subordinates of old daimyo
+                oldDaimyo.masterUid = newDaimyo.uid;
+                allBushos.filter(b => b.factionId === PLAYER_ID && b.status === 'alive' && b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
                     b.masterUid = newDaimyo.uid;
                 });
 
@@ -8796,9 +8799,9 @@
                     faction.daimyoUid = newDaimyo.uid;
                     faction.name = newDaimyo.name + "家";
 
-                    // Reassign all members' masterUid to new daimyo
+                    // Only reassign busho who had no master or whose master is missing
                     factionBushos.forEach(b => {
-                        if (b.uid !== newDaimyo.uid) {
+                        if (b.uid !== newDaimyo.uid && (b.masterUid == null || !allBushos.some(m => m.uid === b.masterUid && m.status === 'alive' && m.factionId === parseInt(fid)))) {
                             b.masterUid = newDaimyo.uid;
                         }
                     });
@@ -9691,8 +9694,9 @@
                             state.factions[p.factionId].name = newDaimyo.name + "家";
                         }
 
-                        // 3. Reassign masterUid chains
-                        allBushos.filter(b => b.factionId === p.factionId && b.status === 'alive' && b.uid !== newDaimyo.uid).forEach(b => {
+                        // 3. Only reassign direct subordinates of old daimyo
+                        oldDaimyo.masterUid = newDaimyo.uid;
+                        allBushos.filter(b => b.factionId === p.factionId && b.status === 'alive' && b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
                             b.masterUid = newDaimyo.uid;
                         });
 
