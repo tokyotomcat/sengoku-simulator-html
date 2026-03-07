@@ -4252,6 +4252,8 @@
             /** @param {Province|null} val */
             set location(val) { let d = this.data; if (d) d.location = val ? val.id : null; }
 
+            // --- Relation Accessors ---
+
             /** @returns {object} Sparse relation map { [otherUid]: value } */
             get relations() {
                 if (!state.relations) state.relations = {};
@@ -4259,7 +4261,22 @@
                 return state.relations[this.id];
             }
 
-            // --- Read Operations ---
+            /** @returns {number} Relation toward another busho (0-100, self=100) */
+            getRelation(otherUid) {
+                if (this.id === otherUid) return 100;
+                let r = this.relations[otherUid];
+                if (r === undefined) { this.relations[otherUid] = 50; r = 50; }
+                return r;
+            }
+
+            /** Modify relation toward another busho */
+            modRelation(otherUid, amount) {
+                if (this.id === otherUid) return;
+                let cur = this.getRelation(otherUid);
+                this.relations[otherUid] = Math.max(0, Math.min(100, cur + amount));
+            }
+
+            // --- Computed Accessors ---
 
             /** @returns {number} Loyalty value (weighted master + daimyo relation) */
             get loyalty() {
@@ -4292,14 +4309,6 @@
                 return result;
             }
 
-            /** @returns {number} Relation toward another busho (0-100, self=100) */
-            getRelation(otherUid) {
-                if (this.id === otherUid) return 100;
-                let r = this.relations[otherUid];
-                if (r === undefined) { this.relations[otherUid] = 50; r = 50; }
-                return r;
-            }
-
             /** @returns {boolean} True if this busho is a descendant of the given master */
             isDescendantOf(targetMasterUid) {
                 if (!this.data) return false;
@@ -4314,7 +4323,7 @@
                 return false;
             }
 
-            // --- Write Operations ---
+            // --- Methods ---
 
             /**
              * Change this busho's faction. Handles:
@@ -4343,8 +4352,7 @@
                 }
 
                 this.clan = newClan;
-                let newDaimyo = newClan.daimyo;
-                this.master = newDaimyo;
+                this.master = newClan.daimyo;
             }
 
             /**
@@ -4400,13 +4408,6 @@
                 }
                 this.master = newMaster;
                 return true;
-            }
-
-            /** Modify relation toward another busho */
-            modRelation(otherUid, amount) {
-                if (this.id === otherUid) return;
-                let cur = this.getRelation(otherUid);
-                this.relations[otherUid] = Math.max(0, Math.min(100, cur + amount));
             }
         }
 
@@ -4530,11 +4531,6 @@
             /** @param {Clan|null} val */
             set overlord(val) { let d = this.data; if (d) d.parentFactionId = val ? val.id : null; }
 
-            /** @returns {boolean} True if this faction is a vassal */
-            get isVassal() {
-                return this.overlord != null;
-            }
-
             /** @returns {Array<Officer>} All alive officers */
             get officers() {
                 return world.officers.byFaction(this.id);
@@ -4550,21 +4546,12 @@
                 return world.clans.vassalsOf(this.id);
             }
 
-            // --- Private helpers ---
+            // --- Computed Accessors ---
 
-            _removeAlliance(clan1, clan2) {
-                if (state.alliances) {
-                    state.alliances = state.alliances.filter(a =>
-                        !((a.f1 == clan1.id && a.f2 == clan2.id) || (a.f1 == clan2.id && a.f2 == clan1.id))
-                    );
-                }
-                world.provinces.all.forEach(p => {
-                    if (p.clanId == clan1.id) p.allies = p.allies.filter(id => id != clan2.id);
-                    if (p.clanId == clan2.id) p.allies = p.allies.filter(id => id != clan1.id);
-                });
+            /** @returns {boolean} True if this faction is a vassal */
+            get isVassal() {
+                return this.overlord != null;
             }
-
-            // --- Read Operations ---
 
             /** @returns {boolean} True if this faction is a vassal of overlordId (direct or indirect) */
             isVassalOf(overlordId) {
@@ -4581,7 +4568,7 @@
                 return false;
             }
 
-            // --- Write Operations ---
+            // --- Methods ---
 
             /**
              * Perform daimyo succession (voluntary abdication).
@@ -4719,9 +4706,39 @@
             }
 
             /**
-             * Internal: defect an officer into a new independent faction.
-             * @returns {Clan|null} New clan
+             * Release all vassals of this faction.
              */
+            releaseVassals() {
+                this.vassals.forEach(vassal => {
+                    if (!vassal.data) return;
+                    vassal.overlord = null;
+                    this._removeAlliance(vassal, this);
+                    log(`${vassal.name} は宗主滅亡により独立しました。`, 'info');
+                });
+            }
+
+            /**
+             * Delete this faction from the registry.
+             */
+            dissolve() {
+                this.releaseVassals();
+                world.clans.delete(this.id);
+            }
+
+            // --- Private helpers ---
+
+            _removeAlliance(clan1, clan2) {
+                if (state.alliances) {
+                    state.alliances = state.alliances.filter(a =>
+                        !((a.f1 == clan1.id && a.f2 == clan2.id) || (a.f1 == clan2.id && a.f2 == clan1.id))
+                    );
+                }
+                world.provinces.all.forEach(p => {
+                    if (p.clanId == clan1.id) p.allies = p.allies.filter(id => id != clan2.id);
+                    if (p.clanId == clan2.id) p.allies = p.allies.filter(id => id != clan1.id);
+                });
+            }
+
             _defectOfficer(officer, inheritedName) {
                 if (!officer.data) return null;
                 let factionName = inheritedName
@@ -4744,26 +4761,6 @@
                 });
 
                 return newClan;
-            }
-
-            /**
-             * Release all vassals of this faction.
-             */
-            releaseVassals() {
-                this.vassals.forEach(vassal => {
-                    if (!vassal.data) return;
-                    vassal.overlord = null;
-                    this._removeAlliance(vassal, this);
-                    log(`${vassal.name} は宗主滅亡により独立しました。`, 'info');
-                });
-            }
-
-            /**
-             * Delete this faction from the registry.
-             */
-            dissolve() {
-                this.releaseVassals();
-                world.clans.delete(this.id);
             }
         }
 
