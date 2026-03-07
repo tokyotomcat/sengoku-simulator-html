@@ -4219,12 +4219,11 @@
                 return new Busho(d.masterUid);
             }
 
-            /** @returns {string|null} Province name where this busho is located */
-            get provinceName() {
+            /** @returns {Province|null} Province where this busho is located */
+            get province() {
                 let d = this.data;
                 if (!d || d.location == null) return null;
-                let p = mapData[d.location];
-                return p ? p.name : null;
+                return new Province(d.location);
             }
 
             // --- Private helpers for relation access ---
