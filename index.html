@@ -4202,13 +4202,14 @@
                 return d ? state.factions[d.factionId] || null : null;
             }
 
-            /** @returns {object|null} Daimyo busho data of this busho's faction */
+            /** @returns {Busho|null} Daimyo of this busho's faction */
             get daimyo() {
                 let d = this.data;
                 if (!d) return null;
                 let f = state.factions[d.factionId];
                 if (!f) return null;
-                return allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive') || null;
+                let raw = allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive');
+                return raw ? new Busho(raw.uid) : null;
             }
 
             /** @returns {object|null} Direct master busho data */
@@ -4258,7 +4259,7 @@
             get loyalty() {
                 let d = this.data;
                 if (!d) return 0;
-                let daimyo = this._getDaimyo(d.factionId);
+                let daimyo = this.daimyo;
                 if (!d.masterUid || d.isDaimyo) {
                     return daimyo ? this._getRelation(d.uid, daimyo.uid) : 100;
                 }
@@ -4548,15 +4549,10 @@
                 return daimyo ? daimyo.name + '家' : '独立勢力';
             }
 
-            /** @returns {object|null} Daimyo busho data */
-            get daimyo() {
-                return this._getDaimyo(this.factionId);
-            }
-
             /** @returns {Busho|null} Daimyo as Busho */
-            get daimyoOps() {
-                let d = this.daimyo;
-                return d ? new Busho(d.uid) : null;
+            get daimyo() {
+                let raw = this._getDaimyo(this.factionId);
+                return raw ? new Busho(raw.uid) : null;
             }
 
             /** @returns {number|null} Overlord faction ID, or null */
@@ -4617,7 +4613,7 @@
             succeedDaimyo(newDaimyoUid) {
                 let d = this.data;
                 if (!d) return false;
-                let oldDaimyo = this.daimyo;
+                let oldDaimyo = this._getDaimyo(this.factionId);
                 let newDaimyo = allBushos.find(b => b.uid === newDaimyoUid);
                 if (!oldDaimyo || !newDaimyo || oldDaimyo.uid === newDaimyo.uid) return false;
 
