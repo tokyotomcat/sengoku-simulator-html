@@ -4764,6 +4764,13 @@
         // allBushos defined globally at top, but ensure reset here if needed
         let allBushos = [];
 
+        function createFaction(daimyoUid, name) {
+            let keys = Object.keys(state.factions).map(Number);
+            let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
+            state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
+            return id;
+        }
+
         // --- Global Commander Helper Functions ---
         function getCommanders(provinceId) {
             return allBushos.filter(c => c.location === provinceId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
@@ -5973,12 +5980,6 @@
         }
 
         let state = {};
-        function createFaction(daimyoUid, name) {
-            let keys = Object.keys(state.factions).map(Number);
-            let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-            state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
-            return id;
-        }
         let currentProvince = null;
         let pendingCommand = null;
         let marketMode = 'sell'; // 'sell' or 'buy'
