@@ -4560,18 +4560,6 @@
 
             // --- Private helpers ---
 
-            _getLoyalty(officer) {
-                if (!officer.data) return 0;
-                let daimyo = officer.clan?.daimyo;
-                if (!officer.master || officer.isDaimyo) {
-                    return daimyo ? officer.getRelation(daimyo.id) : 100;
-                }
-                let daimyoRel = daimyo ? officer.getRelation(daimyo.id) : 50;
-                if (daimyo && officer.master.id === daimyo.id) return daimyoRel;
-                let masterRel = officer.getRelation(officer.master.id);
-                return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
-            }
-
             _removeAlliance(clan1, clan2) {
                 if (state.alliances) {
                     state.alliances = state.alliances.filter(a =>
@@ -4697,7 +4685,7 @@
                     );
 
                     familyClaimants.forEach(claimant => {
-                        let loyalty = this._getLoyalty(claimant);
+                        let loyalty = claimant.loyalty;
                         let rebelChance = (60 - loyalty) + (claimant.cha - 40) * 0.3;
                         if (rebelChance > 0 && Math.random() * 100 < rebelChance) {
                             let newClan = this._defectOfficer(claimant, deadDaimyo.name);
@@ -4710,7 +4698,7 @@
                         o.id !== successor.id &&
                         !familyClaimants.some(fc => fc.id === o.id)
                     ).forEach(member => {
-                        let loyalty = this._getLoyalty(member);
+                        let loyalty = member.loyalty;
                         let defectChance = (30 - loyalty) * 1.5;
                         if (defectChance > 0 && Math.random() * 100 < defectChance) {
                             let newClan = this._defectOfficer(member, null);
