@@ -4181,6 +4181,270 @@
         }
         // -----------------------------------------
 
+        // ========== Wrapper Classes (操作ラッパー) ==========
+        // Data structure is unchanged (plain objects for save/load compatibility).
+        // These classes provide a single point of access for hierarchy operations.
+
+        class BushoOps {
+            constructor(uid) {
+                this.uid = uid;
+            }
+
+            /** @returns {object|null} Raw busho data object */
+            get data() {
+                return allBushos.find(b => b.uid === this.uid) || null;
+            }
+
+            /** @returns {object|null} Faction data object */
+            get faction() {
+                let d = this.data;
+                return d ? state.factions[d.factionId] || null : null;
+            }
+
+            /** @returns {object|null} Daimyo busho data of this busho's faction */
+            get daimyo() {
+                let d = this.data;
+                return d ? getDaimyo(d.factionId) : null;
+            }
+
+            /** @returns {object|null} Direct master busho data */
+            get master() {
+                let d = this.data;
+                if (!d || !d.masterUid) return null;
+                return allBushos.find(b => b.uid === d.masterUid) || null;
+            }
+
+            /** @returns {string|null} Province name where this busho is located */
+            get provinceName() {
+                let d = this.data;
+                if (!d || d.location == null) return null;
+                let p = mapData.find(m => m.id === d.location);
+                return p ? p.name : null;
+            }
+
+            // --- Read Operations ---
+
+            /** @returns {number} Loyalty value (weighted master + daimyo relation) */
+            get loyalty() {
+                let d = this.data;
+                return d ? getLoyalty(d) : 0;
+            }
+
+            /** @returns {Array} Direct subordinates (alive busho objects) */
+            get subordinates() {
+                return getSubordinates(this.uid);
+            }
+
+            /** @returns {Array} All descendants (recursive, alive) */
+            get descendants() {
+                let result = [];
+                let collect = (uid) => {
+                    getSubordinates(uid).forEach(sub => {
+                        result.push(sub);
+                        collect(sub.uid);
+                    });
+                };
+                collect(this.uid);
+                return result;
+            }
+
+            /** @returns {number} Relation with another busho */
+            getRelation(otherUid) {
+                return getRelation(this.uid, otherUid);
+            }
+
+            /** @returns {boolean} True if this busho is a descendant of the given master */
+            isDescendantOf(masterUid) {
+                let d = this.data;
+                if (!d) return false;
+                let visited = new Set();
+                let current = d.masterUid;
+                while (current) {
+                    if (current === masterUid) return true;
+                    if (visited.has(current)) return false;
+                    visited.add(current);
+                    let m = allBushos.find(b => b.uid === current);
+                    current = m ? m.masterUid : null;
+                }
+                return false;
+            }
+
+            // --- Write Operations ---
+
+            /**
+             * Change this busho's faction. Handles:
+             * - Daimyo succession in old faction (if this busho was daimyo)
+             * - masterUid reassignment to new faction's daimyo
+             */
+            changeFaction(newFactionId) {
+                let d = this.data;
+                if (!d) return;
+                setBushoFaction(d, newFactionId);
+            }
+
+            /**
+             * Set busho status (alive/dead/captured). Handles:
+             * - Subordinate reassignment on death/capture
+             * - Daimyo succession on death
+             * - Faction collapse if no successor
+             */
+            setStatus(status) {
+                let d = this.data;
+                if (!d) return;
+                setBushoStatus(d, status);
+            }
+
+            /**
+             * Assign this busho to a new master. Handles:
+             * - Circular reference prevention
+             * @returns {boolean} True if assignment succeeded
+             */
+            assignTo(newMasterUid) {
+                let d = this.data;
+                if (!d) return false;
+                // Circular check
+                let check = (uid, target) => {
+                    let subs = getSubordinates(uid);
+                    for (let s of subs) {
+                        if (s.uid === target) return true;
+                        if (check(s.uid, target)) return true;
+                    }
+                    return false;
+                };
+                if (check(this.uid, newMasterUid)) {
+                    log(`${d.name}の配下を上司にすることはできません`, 'warning');
+                    return false;
+                }
+                d.masterUid = newMasterUid;
+                return true;
+            }
+
+            /** Move busho to a province */
+            moveTo(provinceId) {
+                let d = this.data;
+                if (!d) return;
+                moveBusho(d, provinceId);
+            }
+
+            /** Modify relation with another busho */
+            modRelation(otherUid, amount) {
+                modRelation(this.uid, otherUid, amount);
+            }
+        }
+
+        class FactionOps {
+            constructor(factionId) {
+                this.factionId = factionId;
+            }
+
+            /** @returns {object|null} Raw faction data from state.factions */
+            get data() {
+                return state.factions[this.factionId] || null;
+            }
+
+            /** @returns {string} Faction display name */
+            get name() {
+                return getFactionName(this.factionId);
+            }
+
+            /** @returns {object|null} Daimyo busho data */
+            get daimyo() {
+                return getDaimyo(this.factionId);
+            }
+
+            /** @returns {BushoOps|null} Daimyo as BushoOps */
+            get daimyoOps() {
+                let d = this.daimyo;
+                return d ? new BushoOps(d.uid) : null;
+            }
+
+            /** @returns {number|null} Overlord faction ID, or null */
+            get overlord() {
+                return getOverlord(this.factionId);
+            }
+
+            /** @returns {boolean} True if this faction is a vassal */
+            get isVassal() {
+                return this.overlord != null;
+            }
+
+            // --- Read Operations ---
+
+            /** @returns {Array} All alive members (busho data objects) */
+            get members() {
+                return allBushos.filter(b =>
+                    b.factionId === this.factionId && b.status === 'alive'
+                );
+            }
+
+            /** @returns {Array} Provinces owned by this faction */
+            get provinces() {
+                return mapData.filter(p => p.factionId === this.factionId);
+            }
+
+            /** @returns {Array<number>} Direct vassal faction IDs */
+            get vassals() {
+                return getVassalFactions(this.factionId);
+            }
+
+            /** @returns {boolean} True if factionId is a vassal of this faction */
+            isVassalOf(overlordId) {
+                return isVassalOf(this.factionId, overlordId);
+            }
+
+            // --- Write Operations ---
+
+            /**
+             * Perform daimyo succession (voluntary abdication).
+             * Handles isDaimyo swap, faction registry update, masterUid reassignment.
+             * @returns {boolean} True if succession succeeded
+             */
+            succeedDaimyo(newDaimyoUid) {
+                let d = this.data;
+                if (!d) return false;
+                let oldDaimyo = this.daimyo;
+                let newDaimyo = allBushos.find(b => b.uid === newDaimyoUid);
+                if (!oldDaimyo || !newDaimyo || oldDaimyo.uid === newDaimyo.uid) return false;
+
+                oldDaimyo.isDaimyo = false;
+                newDaimyo.isDaimyo = true;
+                newDaimyo.masterUid = null;
+
+                d.daimyoUid = newDaimyo.uid;
+                d.name = newDaimyo.name + '家';
+
+                // Reassign all members' masterUid to new daimyo
+                this.members.forEach(b => {
+                    if (b.uid !== newDaimyo.uid) b.masterUid = newDaimyo.uid;
+                });
+
+                return true;
+            }
+
+            /**
+             * Release all vassals of this faction (call before deleting).
+             * Sets parentFactionId to null, removes alliances.
+             */
+            releaseVassals() {
+                cleanupFactionVassals(this.factionId);
+            }
+
+            /**
+             * Delete this faction from the registry.
+             * Always call releaseVassals() first if the faction has vassals.
+             */
+            dissolve() {
+                this.releaseVassals();
+                delete state.factions[this.factionId];
+            }
+        }
+
+        // Factory helpers for convenient access
+        function bushoOps(uid) { return new BushoOps(uid); }
+        function factionOps(factionId) { return new FactionOps(factionId); }
+
+        // ========== End Wrapper Classes ==========
+
         const policyOptions = ['manual', 'agri', 'comm', 'military', 'attack'];
 
 
