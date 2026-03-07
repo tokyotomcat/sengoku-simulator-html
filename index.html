@@ -4186,7 +4186,7 @@
         // Data structure is unchanged (plain objects for save/load compatibility).
         // These classes provide a single point of access for hierarchy operations.
 
-        class BushoOps {
+        class Busho {
             constructor(uid) {
                 this.uid = uid;
             }
@@ -4385,10 +4385,10 @@
                 return getDaimyo(this.factionId);
             }
 
-            /** @returns {BushoOps|null} Daimyo as BushoOps */
+            /** @returns {Busho|null} Daimyo as Busho */
             get daimyoOps() {
                 let d = this.daimyo;
-                return d ? new BushoOps(d.uid) : null;
+                return d ? new Busho(d.uid) : null;
             }
 
             /** @returns {number|null} Overlord faction ID, or null */
@@ -4794,7 +4794,7 @@
         }
 
         // Factory helpers for convenient access
-        function bushoOps(uid) { return new BushoOps(uid); }
+        function bushoOps(uid) { return new Busho(uid); }
         function factionOps(factionId) { return new FactionOps(factionId); }
         const world = new World();
 
