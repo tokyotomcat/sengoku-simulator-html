@@ -4990,20 +4990,22 @@
             /**
              * Get all commanders in a province
              * @param {number} provinceId
-             * @returns {Array}
+             * @returns {Array<Officer>}
              */
             commanders(provinceId) {
-                return getCommanders(provinceId);
+                return allBushos.filter(c => c.location === provinceId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
+                    .map(c => new Officer(c.uid));
             }
 
             /**
              * Get commanders of a specific faction in a province
              * @param {number} provinceId
              * @param {number} factionId
-             * @returns {Array}
+             * @returns {Array<Officer>}
              */
             factionCommanders(provinceId, factionId) {
-                return getFactionCommanders(provinceId, factionId);
+                return allBushos.filter(c => c.location === provinceId && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
+                    .map(c => new Officer(c.uid));
             }
         }
 
