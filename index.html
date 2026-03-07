@@ -4196,10 +4196,10 @@
                 return allBushos.find(b => b.uid === this.uid) || null;
             }
 
-            /** @returns {object|null} Faction data object */
+            /** @returns {Faction|null} Faction this busho belongs to */
             get faction() {
                 let d = this.data;
-                return d ? state.factions[d.factionId] || null : null;
+                return d ? new Faction(d.factionId) : null;
             }
 
             /** @returns {Busho|null} Daimyo of this busho's faction */
@@ -4212,11 +4212,11 @@
                 return raw ? new Busho(raw.uid) : null;
             }
 
-            /** @returns {object|null} Direct master busho data */
+            /** @returns {Busho|null} Direct master */
             get master() {
                 let d = this.data;
                 if (!d || !d.masterUid) return null;
-                return allBushos.find(b => b.uid === d.masterUid) || null;
+                return new Busho(d.masterUid);
             }
 
             /** @returns {string|null} Province name where this busho is located */
