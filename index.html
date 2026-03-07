@@ -4760,10 +4760,6 @@
         ];
 
 
-        let mapData = [];
-        // allBushos defined globally at top, but ensure reset here if needed
-        let allBushos = [];
-
         function createFaction(daimyoUid, name) {
             let keys = Object.keys(state.factions).map(Number);
             let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
@@ -5980,6 +5976,8 @@
         }
 
         let state = {};
+        let mapData = [];
+        let allBushos = [];
         let currentProvince = null;
         let pendingCommand = null;
         let marketMode = 'sell'; // 'sell' or 'buy'
