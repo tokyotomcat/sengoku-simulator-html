@@ -5215,11 +5215,11 @@
                 });
 
                 // Pass 4: Initialize provinces and assign troops
-                for (let i = 0; i < PROVINCES.length; i++) {
-                    const hist = PROVINCES[i];
-                    let localDaimyo = allBushos.find(b => b.location === i && b.isDaimyo);
+                Object.entries(PROVINCES).forEach(([id, hist]) => {
+                    let provinceId = parseInt(id);
+                    let localDaimyo = allBushos.find(b => b.location === provinceId && b.isDaimyo);
 
-                    this.addProvince({
+                    let prov = this.addProvince({
                         name: hist.name,
                         factionId: localDaimyo ? uidToClanId[localDaimyo.uid] : null,
                         power: hist.power,
@@ -5236,8 +5236,8 @@
                         hiden: hist.hiden, kawayoke: hist.kawayoke
                     });
 
-                    this._assignTroops(i, hist.population);
-                }
+                    this._assignTroops(prov.id, hist.population);
+                });
             }
 
             /** Assign initial troops to commanders in a province */
