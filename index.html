@@ -5161,16 +5161,17 @@
 
             /** Initialize world from historical data */
             init() {
-                mapData = [];
-                allBushos = [];
                 Object.keys(state).forEach(k => delete state[k]);
                 Object.assign(state, {
                     year: 1, month: 1, isEndOfMonth: false, gameOver: false,
                     selectingTarget: false, sourceProvinceId: null,
                     activeBushoUid: null, followers: [], turnOrder: [],
                     relations: {}, mailbox: [], pendingBattles: [],
-                    playerInbox: [], factions: {}, activeWars: [], spies: {}
+                    playerInbox: [], factions: {}, activeWars: [], spies: {},
+                    mapData: [], allBushos: []
                 });
+                mapData = state.mapData;
+                allBushos = state.allBushos;
 
                 const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
                 const rand = (base, range) => base + Math.floor(Math.random() * range);
@@ -5976,8 +5977,8 @@
         }
 
         let state = {};
-        let mapData = [];
-        let allBushos = [];
+        let mapData = state.mapData || [];
+        let allBushos = state.allBushos || [];
         let currentProvince = null;
         let pendingCommand = null;
         let marketMode = 'sell'; // 'sell' or 'buy'
@@ -5988,10 +5989,8 @@
             try {
                 const saveData = JSON.stringify({
                     state: state,
-                    mapData: mapData,
-                    allBushos: allBushos,
                     PLAYER_ID: PLAYER_ID,
-                    version: 1
+                    version: 2
                 });
                 localStorage.setItem('gunyu_save', saveData);
                 const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
@@ -6016,13 +6015,15 @@
                 Object.keys(state).forEach(k => delete state[k]);
                 Object.assign(state, data.state);
 
-                // Restore mapData
-                mapData.length = 0;
-                data.mapData.forEach(p => mapData.push(p));
+                // Migration: old saves (version 1) stored mapData/allBushos separately
+                if (data.version < 2) {
+                    state.mapData = data.mapData || [];
+                    state.allBushos = data.allBushos || [];
+                }
 
-                // Restore allBushos
-                allBushos.length = 0;
-                data.allBushos.forEach(b => allBushos.push(b));
+                // Update global aliases
+                mapData = state.mapData;
+                allBushos = state.allBushos;
 
                 // Restore PLAYER_ID
                 PLAYER_ID = data.PLAYER_ID;
