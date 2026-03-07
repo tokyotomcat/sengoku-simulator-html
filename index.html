@@ -4213,18 +4213,12 @@
             set status(val) { let d = this.data; if (d) d.status = val; }
             /** @returns {number} */
             get age() { let d = this.data; return d ? d.age : 0; }
-            /** @returns {number|null} */
-            get parentId() { let d = this.data; return d ? d.parentId : null; }
             /** @returns {number} Charisma */
             get cha() { let d = this.data; return d ? d.cha : 0; }
             /** @returns {number} Intelligence */
             get int() { let d = this.data; return d ? d.int : 0; }
             /** @returns {boolean} */
             get isDiscovered() { let d = this.data; return d ? d.isDiscovered : false; }
-            /** @returns {number|null} Raw location province ID */
-            get locationId() { let d = this.data; return d ? d.location : null; }
-            /** @param {number|null} val */
-            set locationId(val) { let d = this.data; if (d) d.location = val; }
 
             // --- Navigational Accessors ---
 
@@ -4244,11 +4238,19 @@
             /** @param {Officer|null} val */
             set master(val) { let d = this.data; if (d) d.masterUid = val ? val.id : null; }
 
+            /** @returns {Officer|null} Parent (biological) */
+            get parent() {
+                let d = this.data;
+                return (d && d.parentId) ? new Officer(d.parentId) : null;
+            }
+
             /** @returns {Province|null} Province where this busho is located */
             get location() {
-                let lid = this.locationId;
-                return lid != null ? new Province(lid) : null;
+                let d = this.data;
+                return (d && d.location != null) ? new Province(d.location) : null;
             }
+            /** @param {Province|null} val */
+            set location(val) { let d = this.data; if (d) d.location = val ? val.id : null; }
 
             /** @returns {object} Sparse relation map { [otherUid]: value } */
             get relations() {
@@ -4358,7 +4360,7 @@
                 let wasDaimyo = this.isDaimyo;
                 let myMaster = this.master;
                 this.status = 'dead';
-                this.locationId = null;
+                this.location = null;
 
                 if (wasDaimyo) {
                     this.isDaimyo = false;
@@ -4404,8 +4406,8 @@
             }
 
             /** Move busho to a province */
-            moveTo(provinceId) {
-                this.locationId = provinceId;
+            moveTo(province) {
+                this.location = province;
             }
 
             /** Modify relation toward another busho */
@@ -4645,7 +4647,7 @@
                 let sortByStat = (arr) => arr.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
 
                 // 1. Children of dead daimyo
-                let children = candidates.filter(o => o.parentId === deadDaimyo.id);
+                let children = candidates.filter(o => o.parent?.id === deadDaimyo.id);
                 if (children.length > 0) {
                     sortByStat(children);
                     successor = children[0];
@@ -4653,8 +4655,8 @@
                 }
 
                 // 2. Siblings
-                if (!successor && deadDaimyo.parentId) {
-                    let siblings = candidates.filter(o => o.parentId === deadDaimyo.parentId);
+                if (!successor && deadDaimyo.parent) {
+                    let siblings = candidates.filter(o => o.parent?.id === deadDaimyo.parent.id);
                     if (siblings.length > 0) {
                         sortByStat(siblings);
                         successor = siblings[0];
@@ -4665,9 +4667,8 @@
                 // 3. Grandchildren
                 if (!successor) {
                     let grandchildren = candidates.filter(o => {
-                        if (!o.parentId) return false;
-                        let parent = world.officers.byId(o.parentId);
-                        return parent && parent.parentId === deadDaimyo.id;
+                        if (!o.parent) return false;
+                        return o.parent.parent?.id === deadDaimyo.id;
                     });
                     if (grandchildren.length > 0) {
                         sortByStat(grandchildren);
@@ -4692,7 +4693,7 @@
                 if (!isFamily) {
                     // 1. Family claimants may rebel
                     let familyClaimants = this.officers.filter(o =>
-                        o.id !== successor.id && o.parentId === deadDaimyo.id && o.age >= 15
+                        o.id !== successor.id && o.parent?.id === deadDaimyo.id && o.age >= 15
                     );
 
                     familyClaimants.forEach(claimant => {
