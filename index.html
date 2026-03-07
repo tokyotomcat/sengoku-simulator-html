@@ -4472,6 +4472,124 @@
             }
 
             /**
+             * Check for defections after a non-family succession.
+             * Call AFTER succeedDaimyo() has been applied.
+             * Handles: family claims, low-loyalty defection, vassal independence.
+             * @param {object} deadDaimyo - The dead/departed daimyo's busho data
+             * @returns {{ rebels: Array<{busho, newFactionId}>, independents: Array<number> }}
+             */
+            checkDefections(deadDaimyo) {
+                let result = { rebels: [], independents: [] };
+                let d = this.data;
+                if (!d) return result;
+
+                let newDaimyo = this.daimyo;
+                if (!newDaimyo) return result;
+
+                // --- 1. Family rebellion: children of dead daimyo may claim legitimacy ---
+                let familyClaimants = this.members.filter(b =>
+                    b.uid !== newDaimyo.uid &&
+                    b.parentId === deadDaimyo.uid &&
+                    b.age >= 15
+                );
+
+                familyClaimants.forEach(claimant => {
+                    let loyalty = getLoyalty(claimant);
+                    // Family claimant rebels if loyalty < 60 (higher threshold)
+                    // Higher cha+int = more likely to act on the claim
+                    let rebelChance = (60 - loyalty) + (claimant.cha - 40) * 0.3;
+                    if (rebelChance > 0 && Math.random() * 100 < rebelChance) {
+                        let newFid = this._defectBusho(claimant, deadDaimyo.name);
+                        if (newFid) {
+                            result.rebels.push({ busho: claimant, newFactionId: newFid, reason: 'family' });
+                        }
+                    }
+                });
+
+                // --- 2. Low-loyalty members may defect ---
+                // Re-fetch members since family rebels may have left
+                let remainingMembers = this.members.filter(b =>
+                    b.uid !== newDaimyo.uid &&
+                    !familyClaimants.some(fc => fc.uid === b.uid)
+                );
+
+                remainingMembers.forEach(member => {
+                    let loyalty = getLoyalty(member);
+                    // Defects if loyalty < 30 (standard threshold)
+                    let defectChance = (30 - loyalty) * 1.5;
+                    if (defectChance > 0 && Math.random() * 100 < defectChance) {
+                        let newFid = this._defectBusho(member, null);
+                        if (newFid) {
+                            result.rebels.push({ busho: member, newFactionId: newFid, reason: 'loyalty' });
+                        }
+                    }
+                });
+
+                // --- 3. Vassal factions may declare independence ---
+                let vassalIds = this.vassals;
+                vassalIds.forEach(vid => {
+                    let vassalFaction = state.factions[vid];
+                    if (!vassalFaction) return;
+                    let vassalDaimyo = getDaimyo(vid);
+                    if (!vassalDaimyo) return;
+
+                    let relation = getRelation(vassalDaimyo.uid, newDaimyo.uid);
+                    // Independence if relation < 40 with new daimyo
+                    let independenceChance = (40 - relation) * 2;
+                    if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
+                        vassalFaction.parentFactionId = null;
+                        // Remove vassal alliance
+                        if (state.alliances) {
+                            state.alliances = state.alliances.filter(a =>
+                                !((a.f1 == vid && a.f2 == this.factionId) ||
+                                    (a.f1 == this.factionId && a.f2 == vid))
+                            );
+                        }
+                        mapData.forEach(p => {
+                            if (p.factionId == vid) p.allies = p.allies.filter(id => id != this.factionId);
+                            if (p.factionId == this.factionId) p.allies = p.allies.filter(id => id != vid);
+                        });
+                        modRelation(vassalDaimyo.uid, newDaimyo.uid, -30);
+                        result.independents.push(vid);
+                    }
+                });
+
+                return result;
+            }
+
+            /**
+             * Internal: defect a busho into a new independent faction.
+             * Takes their direct subordinates with them.
+             * @returns {number|null} New faction ID, or null if failed
+             */
+            _defectBusho(busho, inheritedName) {
+                let factionName = inheritedName
+                    ? inheritedName + '家(正統)' // Family claimant uses dead daimyo's name
+                    : busho.name + '軍';          // Non-family uses own name
+
+                let newFid = createFaction(busho.uid, factionName);
+
+                // Collect direct subordinates to take along
+                let followers = allBushos.filter(b =>
+                    b.masterUid === busho.uid &&
+                    b.factionId === this.factionId &&
+                    b.status === 'alive'
+                );
+
+                // Move busho and followers to new faction
+                busho.isDaimyo = true;
+                busho.factionId = newFid;
+                busho.masterUid = null;
+
+                followers.forEach(f => {
+                    f.factionId = newFid;
+                    f.masterUid = busho.uid;
+                });
+
+                return newFid;
+            }
+
+            /**
              * Release all vassals of this faction (call before deleting).
              * Sets parentFactionId to null, removes alliances.
              */
