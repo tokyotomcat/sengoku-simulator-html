@@ -4250,6 +4250,13 @@
                 return lid != null ? new Province(lid) : null;
             }
 
+            /** @returns {object} Sparse relation map { [otherUid]: value } */
+            get relations() {
+                if (!state.relations) state.relations = {};
+                if (!state.relations[this.id]) state.relations[this.id] = {};
+                return state.relations[this.id];
+            }
+
             // --- Read Operations ---
 
             /** @returns {number} Loyalty value (weighted master + daimyo relation) */
