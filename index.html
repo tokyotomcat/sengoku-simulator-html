@@ -4196,8 +4196,8 @@
                 return allBushos.find(b => b.uid === this.uid) || null;
             }
 
-            /** @returns {Clan|null} Faction this busho belongs to */
-            get faction() {
+            /** @returns {Clan|null} Clan this officer belongs to */
+            get clan() {
                 let d = this.data;
                 return d ? new Clan(d.factionId) : null;
             }
@@ -4249,7 +4249,7 @@
             get loyalty() {
                 let d = this.data;
                 if (!d) return 0;
-                let daimyo = this.faction ? this.faction.daimyo : null;
+                let daimyo = this.clan ? this.clan.daimyo : null;
                 if (!d.masterUid || d.isDaimyo) {
                     return daimyo ? this._getRelation(d.uid, daimyo.uid) : 100;
                 }
@@ -4305,7 +4305,7 @@
              * - Daimyo succession in old faction (if this busho was daimyo)
              * - masterUid reassignment to new faction's daimyo
              */
-            changeFaction(newFactionId) {
+            changeClan(newFactionId) {
                 let d = this.data;
                 if (!d) return;
                 let oldFactionId = d.factionId;
@@ -4425,11 +4425,11 @@
             /** @returns {string} Province name */
             get name() { let d = this.data; return d ? d.name : ''; }
 
-            /** @returns {number|null} Owning faction ID */
-            get factionId() { let d = this.data; return d ? d.factionId : null; }
+            /** @returns {number|null} Owning clan ID */
+            get clanId() { let d = this.data; return d ? d.factionId : null; }
 
-            /** @returns {Clan|null} Owning faction */
-            get faction() { let fid = this.factionId; return fid != null ? new Clan(fid) : null; }
+            /** @returns {Clan|null} Owning clan */
+            get clan() { let fid = this.clanId; return fid != null ? new Clan(fid) : null; }
 
             /** @returns {string} Terrain type */
             get terrain() { let d = this.data; return d ? d.terrain : ''; }
@@ -4468,7 +4468,7 @@
              * @param {number} factionId
              * @returns {Array}
              */
-            factionCommanders(factionId) {
+            clanCommanders(factionId) {
                 return allBushos.filter(c => c.location === this.id && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
             }
 
@@ -4556,8 +4556,8 @@
                 return this.overlord != null;
             }
 
-            /** @returns {Array} All alive members (busho data objects) */
-            get members() {
+            /** @returns {Array} All alive officers (busho data objects) */
+            get officers() {
                 return allBushos.filter(b =>
                     b.factionId === this.factionId && b.status === 'alive'
                 );
@@ -4615,7 +4615,7 @@
                 d.name = newDaimyo.name + '家';
 
                 oldDaimyo.masterUid = newDaimyo.uid;
-                this.members.filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
+                this.officers.filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
                     b.masterUid = newDaimyo.uid;
                 });
 
@@ -4635,7 +4635,7 @@
                 let deadDaimyo = allBushos.find(b => b.uid === d.daimyoUid);
                 if (!deadDaimyo) return null;
 
-                let candidates = this.members.filter(b => b.uid !== deadDaimyo.uid);
+                let candidates = this.officers.filter(b => b.uid !== deadDaimyo.uid);
                 if (candidates.length === 0) return null;
 
                 // --- Find best successor with family priority ---
@@ -4689,7 +4689,7 @@
                 // --- Non-family: defection checks ---
                 if (!isFamily) {
                     // 1. Family claimants: dead daimyo's children may rebel
-                    let familyClaimants = this.members.filter(b =>
+                    let familyClaimants = this.officers.filter(b =>
                         b.uid !== successor.uid &&
                         b.parentId === deadDaimyo.uid &&
                         b.age >= 15
@@ -4705,7 +4705,7 @@
                     });
 
                     // 2. Low-loyalty members may defect
-                    this.members.filter(b =>
+                    this.officers.filter(b =>
                         b.uid !== successor.uid &&
                         !familyClaimants.some(fc => fc.uid === b.uid)
                     ).forEach(member => {
@@ -4883,11 +4883,11 @@
                 this._provinces = new ProvinceRepository();
             }
 
-            /** @returns {OfficerRepository} Busho repository */
-            get bushos() { return this._bushos; }
+            /** @returns {OfficerRepository} Officer repository */
+            get officers() { return this._bushos; }
 
-            /** @returns {ClanRepository} Faction repository */
-            get factions() { return this._factions; }
+            /** @returns {ClanRepository} Clan repository */
+            get clans() { return this._factions; }
 
             /** @returns {ProvinceRepository} Province repository */
             get provinces() { return this._provinces; }
