@@ -4193,7 +4193,7 @@
 
             /** @returns {object|null} Raw busho data object */
             get data() {
-                return allBushos.find(b => b.uid === this.uid) || null;
+                return world.officers._findRaw(this.uid);
             }
 
             /** @returns {Clan|null} Clan this officer belongs to */
@@ -4221,26 +4221,19 @@
 
             /** Get relation between two busho uids */
             _getRelation(uid1, uid2) {
-                if (uid1 === uid2) return 100;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                if (!state.relations) state.relations = {};
-                if (state.relations[k] === undefined) state.relations[k] = 50;
-                return state.relations[k];
+                return world.officers._getRelation(uid1, uid2);
             }
 
             /** Modify relation between two busho uids */
             _modRelation(uid1, uid2, val) {
-                if (uid1 === uid2) return;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                let cur = this._getRelation(uid1, uid2);
-                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+                world.officers._modRelation(uid1, uid2, val);
             }
 
-            /** Get daimyo for a given factionId */
+            /** Get daimyo raw data for a given factionId */
             _getDaimyo(factionId) {
-                let f = state.factions[factionId];
+                let f = world.clans._byIdRaw(factionId);
                 if (!f) return null;
-                return allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive') || null;
+                return world.officers._findRaw(f.daimyoUid) || null;
             }
 
             // --- Read Operations ---
@@ -4261,14 +4254,14 @@
 
             /** @returns {Array} Direct subordinates (alive busho objects) */
             get subordinates() {
-                return allBushos.filter(b => b.masterUid === this.uid && b.status === 'alive');
+                return world.officers._filterRaw(b => b.masterUid === this.uid && b.status === 'alive');
             }
 
             /** @returns {Array} All descendants (recursive, alive) */
             get descendants() {
                 let result = [];
                 let collect = (uid) => {
-                    allBushos.filter(b => b.masterUid === uid && b.status === 'alive').forEach(sub => {
+                    world.officers._filterRaw(b => b.masterUid === uid && b.status === 'alive').forEach(sub => {
                         result.push(sub);
                         collect(sub.uid);
                     });
@@ -4292,7 +4285,7 @@
                     if (current === masterUid) return true;
                     if (visited.has(current)) return false;
                     visited.add(current);
-                    let m = allBushos.find(b => b.uid === current);
+                    let m = world.officers._findRaw(current);
                     current = m ? m.masterUid : null;
                 }
                 return false;
@@ -4312,7 +4305,7 @@
 
                 if (d.isDaimyo && oldFactionId != null && oldFactionId !== newFactionId) {
                     d.isDaimyo = false;
-                    let candidates = allBushos.filter(b =>
+                    let candidates = world.officers._filterRaw(b =>
                         b.factionId === oldFactionId && b.status === 'alive' && b.uid !== d.uid
                     );
                     if (candidates.length > 0) {
@@ -4320,8 +4313,9 @@
                         let successor = candidates[0];
                         successor.isDaimyo = true;
                         successor.masterUid = null;
-                        if (state.factions[oldFactionId]) {
-                            state.factions[oldFactionId].daimyoUid = successor.uid;
+                        let oldFaction = world.clans._byIdRaw(oldFactionId);
+                        if (oldFaction) {
+                            oldFaction.daimyoUid = successor.uid;
                         }
                         candidates.filter(c => c.masterUid === d.uid).forEach(c => {
                             c.masterUid = successor.uid;
@@ -4355,7 +4349,7 @@
                     let result = fops.electSuccessor();
 
                     if (!result) {
-                        let f = state.factions[factionId];
+                        let f = world.clans._byIdRaw(factionId);
                         let factionName = f ? f.name : '独立勢力';
                         fops.dissolve();
                         log(`💀 ${d.name}の死により、${factionName}は滅亡しました。`, 'warning');
@@ -4364,7 +4358,7 @@
                     return result;
                 } else {
                     let masterUid = d.masterUid;
-                    allBushos.filter(b =>
+                    world.officers._filterRaw(b =>
                         b.masterUid === d.uid && b.status === 'alive'
                     ).forEach(sub => {
                         sub.masterUid = masterUid;
@@ -4383,7 +4377,7 @@
                 let d = this.data;
                 if (!d) return false;
                 let check = (uid, target) => {
-                    let subs = allBushos.filter(b => b.masterUid === uid && b.status === 'alive');
+                    let subs = world.officers._filterRaw(b => b.masterUid === uid && b.status === 'alive');
                     for (let s of subs) {
                         if (s.uid === target) return true;
                         if (check(s.uid, target)) return true;
@@ -4417,7 +4411,7 @@
             }
 
             /** @returns {object|null} Runtime province data from mapData */
-            get data() { return mapData[this.id] || null; }
+            get data() { return world.provinces._byIdRaw(this.id); }
 
             /** @returns {object|null} Static province data from PROVINCES */
             get static() { return PROVINCES[this.id] || null; }
@@ -4460,7 +4454,7 @@
 
             /** @returns {Array} All commanders in this province */
             get commanders() {
-                return allBushos.filter(c => c.location === this.id && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
+                return world.officers._filterRaw(c => c.location === this.id && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
             }
 
             /**
@@ -4469,12 +4463,12 @@
              * @returns {Array}
              */
             clanCommanders(factionId) {
-                return allBushos.filter(c => c.location === this.id && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
+                return world.officers._filterRaw(c => c.location === this.id && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
             }
 
             /** @returns {boolean} Is this a frontier (adjacent to enemy) */
             isFrontier(factionId) {
-                return this.adjacentIds.some(nid => mapData[nid] && mapData[nid].factionId !== factionId);
+                return this.adjacentIds.some(nid => { let p = world.provinces._byIdRaw(nid); return p && p.factionId !== factionId; });
             }
         }
 
@@ -4485,30 +4479,23 @@
 
             /** @returns {object|null} Raw faction data from state.factions */
             get data() {
-                return state.factions[this.factionId] || null;
+                return world.clans._byIdRaw(this.factionId);
             }
 
             // --- Private helpers ---
 
             _getRelation(uid1, uid2) {
-                if (uid1 === uid2) return 100;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                if (!state.relations) state.relations = {};
-                if (state.relations[k] === undefined) state.relations[k] = 50;
-                return state.relations[k];
+                return world.officers._getRelation(uid1, uid2);
             }
 
             _modRelation(uid1, uid2, val) {
-                if (uid1 === uid2) return;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                let cur = this._getRelation(uid1, uid2);
-                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+                world.officers._modRelation(uid1, uid2, val);
             }
 
             _getDaimyo(factionId) {
-                let f = state.factions[factionId];
+                let f = world.clans._byIdRaw(factionId);
                 if (!f) return null;
-                return allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive') || null;
+                return world.officers._findRaw(f.daimyoUid) || null;
             }
 
             _getLoyalty(busho) {
@@ -4523,9 +4510,8 @@
             }
 
             _createFaction(daimyoUid, name) {
-                let keys = Object.keys(state.factions).map(Number);
-                let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-                state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
+                let id = world.clans._nextId();
+                world.clans._createRaw(id, { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null });
                 return id;
             }
 
@@ -4558,21 +4544,22 @@
 
             /** @returns {Array} All alive officers (busho data objects) */
             get officers() {
-                return allBushos.filter(b =>
+                return world.officers._filterRaw(b =>
                     b.factionId === this.factionId && b.status === 'alive'
                 );
             }
 
             /** @returns {Array} Provinces owned by this faction */
             get provinces() {
-                return mapData.filter(p => p.factionId === this.factionId);
+                return world.provinces._filterRaw(p => p.factionId === this.factionId);
             }
 
             /** @returns {Array<number>} Direct vassal faction IDs */
             get vassals() {
                 let vassals = [];
-                for (let fid in state.factions) {
-                    if (state.factions[fid].parentFactionId == this.factionId) {
+                let allFactions = world.clans._allRaw;
+                for (let fid in allFactions) {
+                    if (allFactions[fid].parentFactionId == this.factionId) {
                         vassals.push(parseInt(fid));
                     }
                 }
@@ -4588,7 +4575,7 @@
                     if (f.parentFactionId == overlordId) return true;
                     if (visited.has(f.parentFactionId)) return false;
                     visited.add(f.parentFactionId);
-                    f = state.factions[f.parentFactionId];
+                    f = world.clans._byIdRaw(f.parentFactionId);
                 }
                 return false;
             }
@@ -4604,7 +4591,7 @@
                 let d = this.data;
                 if (!d) return false;
                 let oldDaimyo = this._getDaimyo(this.factionId);
-                let newDaimyo = allBushos.find(b => b.uid === newDaimyoUid);
+                let newDaimyo = world.officers._findRaw(newDaimyoUid);
                 if (!oldDaimyo || !newDaimyo || oldDaimyo.uid === newDaimyo.uid) return false;
 
                 oldDaimyo.isDaimyo = false;
@@ -4632,7 +4619,7 @@
                 let d = this.data;
                 if (!d) return null;
 
-                let deadDaimyo = allBushos.find(b => b.uid === d.daimyoUid);
+                let deadDaimyo = world.officers._findRaw(d.daimyoUid);
                 if (!deadDaimyo) return null;
 
                 let candidates = this.officers.filter(b => b.uid !== deadDaimyo.uid);
@@ -4664,7 +4651,7 @@
                 if (!successor) {
                     let grandchildren = candidates.filter(b => {
                         if (!b.parentId) return false;
-                        let parent = allBushos.find(p => p.uid === b.parentId);
+                        let parent = world.officers._findRaw(b.parentId);
                         return parent && parent.parentId === deadDaimyo.uid;
                     });
                     if (grandchildren.length > 0) {
@@ -4719,7 +4706,7 @@
 
                     // 3. Vassal factions may declare independence
                     this.vassals.forEach(vid => {
-                        let vassalFaction = state.factions[vid];
+                        let vassalFaction = world.clans._byIdRaw(vid);
                         if (!vassalFaction) return;
                         let vassalDaimyo = this._getDaimyo(vid);
                         if (!vassalDaimyo) return;
@@ -4728,13 +4715,13 @@
                         let independenceChance = (40 - relation) * 2;
                         if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
                             vassalFaction.parentFactionId = null;
-                            if (state.alliances) {
-                                state.alliances = state.alliances.filter(a =>
+                            if (world.clans._alliances) {
+                                world.clans._alliances = world.clans._alliances.filter(a =>
                                     !((a.f1 == vid && a.f2 == this.factionId) ||
                                         (a.f1 == this.factionId && a.f2 == vid))
                                 );
                             }
-                            mapData.forEach(p => {
+                            world.provinces._forEachRaw(p => {
                                 if (p.factionId == vid) p.allies = p.allies.filter(id => id != this.factionId);
                                 if (p.factionId == this.factionId) p.allies = p.allies.filter(id => id != vid);
                             });
@@ -4759,7 +4746,7 @@
 
                 let newFid = this._createFaction(busho.uid, factionName);
 
-                let followers = allBushos.filter(b =>
+                let followers = world.officers._filterRaw(b =>
                     b.masterUid === busho.uid &&
                     b.factionId === this.factionId &&
                     b.status === 'alive'
@@ -4783,19 +4770,20 @@
              */
             releaseVassals() {
                 let fallenFactionId = this.factionId;
-                for (let fid in state.factions) {
-                    if (state.factions[fid].parentFactionId == fallenFactionId) {
-                        state.factions[fid].parentFactionId = null;
-                        if (state.alliances) {
-                            state.alliances = state.alliances.filter(a =>
+                let allFactions = world.clans._allRaw;
+                for (let fid in allFactions) {
+                    if (allFactions[fid].parentFactionId == fallenFactionId) {
+                        allFactions[fid].parentFactionId = null;
+                        if (world.clans._alliances) {
+                            world.clans._alliances = world.clans._alliances.filter(a =>
                                 !((a.f1 == fid && a.f2 == fallenFactionId) ||
                                     (a.f1 == fallenFactionId && a.f2 == fid))
                             );
                         }
-                        mapData.forEach(p => {
+                        world.provinces._forEachRaw(p => {
                             if (p.factionId == fid) p.allies = p.allies.filter(id => id != fallenFactionId);
                         });
-                        let fName = state.factions[fid] ? state.factions[fid].name : '不明';
+                        let fName = allFactions[fid] ? allFactions[fid].name : '不明';
                         log(`${fName} は宗主滅亡により独立しました。`, 'info');
                     }
                 }
@@ -4807,11 +4795,33 @@
              */
             dissolve() {
                 this.releaseVassals();
-                delete state.factions[this.factionId];
+                world.clans._deleteRaw(this.factionId);
             }
         }
 
         class OfficerRepository {
+            // --- Raw data access (for entity classes) ---
+            _findRaw(uid) { return allBushos.find(b => b.uid === uid) || null; }
+            _filterRaw(predicate) { return allBushos.filter(predicate); }
+            get _raw() { return allBushos; }
+
+            _getRelation(uid1, uid2) {
+                if (uid1 === uid2) return 100;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                if (!state.relations) state.relations = {};
+                if (state.relations[k] === undefined) state.relations[k] = 50;
+                return state.relations[k];
+            }
+
+            _modRelation(uid1, uid2, val) {
+                if (uid1 === uid2) return;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                let cur = this._getRelation(uid1, uid2);
+                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+            }
+
+            // --- Public API ---
+
             /** @returns {Array<Officer>} All busho (all statuses) */
             get all() {
                 return allBushos.map(b => new Officer(b.uid));
@@ -4903,6 +4913,14 @@
         }
 
         class ProvinceRepository {
+            // --- Raw data access (for entity classes) ---
+            _byIdRaw(id) { return mapData[id] || null; }
+            _filterRaw(predicate) { return mapData.filter(predicate); }
+            _forEachRaw(fn) { mapData.forEach(fn); }
+            get _raw() { return mapData; }
+
+            // --- Public API ---
+
             /** @returns {Array} All provinces (mapData objects) */
             get all() {
                 return mapData;
@@ -4981,6 +4999,20 @@
         }
 
         class ClanRepository {
+            // --- Raw data access (for entity classes) ---
+            _byIdRaw(factionId) { return state.factions[factionId] || null; }
+            _deleteRaw(factionId) { delete state.factions[factionId]; }
+            _createRaw(id, data) { state.factions[id] = data; }
+            get _allRaw() { return state.factions; }
+            _nextId() {
+                let keys = Object.keys(state.factions).map(Number);
+                return keys.length > 0 ? Math.max(...keys) + 1 : 1;
+            }
+            get _alliances() { return state.alliances; }
+            set _alliances(val) { state.alliances = val; }
+
+            // --- Public API ---
+
             /** @returns {Array<Clan>} All registered factions */
             get all() {
                 return Object.keys(state.factions).map(fid => new Clan(parseInt(fid)));
