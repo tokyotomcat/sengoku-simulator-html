@@ -5168,10 +5168,10 @@
                     activeBushoUid: null, followers: [], turnOrder: [],
                     mailbox: [], pendingBattles: [],
                     playerInbox: [], factions: {}, activeWars: [], spies: {},
-                    mapData: [], allBushos: []
+                    provinces: [], officers: []
                 });
-                mapData = state.mapData;
-                allBushos = state.allBushos;
+                mapData = state.provinces;
+                allBushos = state.officers;
 
                 const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
                 const rand = (base, range) => base + Math.floor(Math.random() * range);
@@ -5197,9 +5197,9 @@
 
                 // Pass 2: Resolve name-based references to UIDs
                 const lookup = {};
-                state.allBushos.forEach(b => { lookup[b.name] = b.uid; });
+                state.officers.forEach(b => { lookup[b.name] = b.uid; });
 
-                state.allBushos.forEach(b => {
+                state.officers.forEach(b => {
                     b.parentId = b.parentName ? lookup[b.parentName] : null;
 
                     if (b.isDaimyo) {
@@ -5214,12 +5214,12 @@
 
                 // Pass 3: Create clans and remap factionIds from daimyo UID to stable clan ID
                 let uidToClanId = {};
-                state.allBushos.filter(b => b.isDaimyo).forEach(b => {
+                state.officers.filter(b => b.isDaimyo).forEach(b => {
                     let officer = new Officer(b.uid);
                     let clan = this.addClan(officer, b.name + "家");
                     uidToClanId[b.uid] = clan.id;
                 });
-                state.allBushos.forEach(b => {
+                state.officers.forEach(b => {
                     if (b.factionId != null && uidToClanId[b.factionId] !== undefined) {
                         b.factionId = uidToClanId[b.factionId];
                     }
@@ -5228,7 +5228,7 @@
                 // Pass 4: Initialize provinces and assign troops
                 Object.entries(PROVINCES).forEach(([id, hist]) => {
                     let provinceId = parseInt(id);
-                    let localDaimyo = state.allBushos.find(b => b.location === provinceId && b.isDaimyo);
+                    let localDaimyo = state.officers.find(b => b.location === provinceId && b.isDaimyo);
 
                     let prov = this.addProvince({
                         name: hist.name,
@@ -5283,8 +5283,8 @@
              * @returns {Province}
              */
             addProvince(data) {
-                data.id = state.mapData.length;
-                state.mapData.push(data);
+                data.id = state.provinces.length;
+                state.provinces.push(data);
                 return new Province(data.id);
             }
 
@@ -5308,7 +5308,7 @@
              */
             addOfficer(data) {
                 if (!data.uid) data.uid = 'b' + Math.random().toString(36).substr(2, 9);
-                state.allBushos.push(data);
+                state.officers.push(data);
                 return new Officer(data.uid);
             }
         }
@@ -5978,8 +5978,8 @@
         }
 
         let state = {};
-        let mapData = state.mapData || [];
-        let allBushos = state.allBushos || [];
+        let mapData = state.provinces || [];
+        let allBushos = state.officers || [];
         let currentProvince = null;
         let pendingCommand = null;
         let marketMode = 'sell'; // 'sell' or 'buy'
@@ -6018,13 +6018,13 @@
 
                 // Migration: old saves (version 1) stored mapData/allBushos separately
                 if (data.version < 2) {
-                    state.mapData = data.mapData || [];
-                    state.allBushos = data.allBushos || [];
+                    state.provinces = data.provinces || [];
+                    state.officers = data.officers || [];
                 }
 
                 // Update global aliases
-                mapData = state.mapData;
-                allBushos = state.allBushos;
+                mapData = state.provinces;
+                allBushos = state.officers;
 
                 // Restore PLAYER_ID
                 PLAYER_ID = data.PLAYER_ID;
