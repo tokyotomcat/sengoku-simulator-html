@@ -4356,11 +4356,10 @@
             die() {
                 if (!this.data) return null;
 
-                let wasDaimyo = this.isDaimyo;
                 this.status = 'dead';
                 this.location = null;
 
-                if (wasDaimyo) {
+                if (this.isDaimyo) {
                     this.isDaimyo = false;
                     let result = this.clan.electSuccessor();
 
