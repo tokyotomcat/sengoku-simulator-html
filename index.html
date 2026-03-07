@@ -4528,8 +4528,7 @@
             get daimyo() {
                 let d = this.data;
                 if (!d || !d.daimyoUid) return null;
-                let o = world.officers.byId(d.daimyoUid);
-                return (o && o.status === 'alive') ? o : null;
+                return world.officers.byId(d.daimyoUid);
             }
             /** @param {Officer|null} val */
             set daimyo(val) { let d = this.data; if (d) d.daimyoUid = val ? val.id : null; }
@@ -4654,7 +4653,7 @@
             electSuccessor() {
                 if (!this.data) return null;
 
-                let deadDaimyo = this.daimyo || world.officers.byId(this.data.daimyoUid);
+                let deadDaimyo = this.daimyo;
                 if (!deadDaimyo || !deadDaimyo.data) return null;
 
                 let candidates = this.officers.filter(o => o.id !== deadDaimyo.id);
