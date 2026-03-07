@@ -4205,7 +4205,10 @@
             /** @returns {object|null} Daimyo busho data of this busho's faction */
             get daimyo() {
                 let d = this.data;
-                return d ? getDaimyo(d.factionId) : null;
+                if (!d) return null;
+                let f = state.factions[d.factionId];
+                if (!f) return null;
+                return allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive') || null;
             }
 
             /** @returns {object|null} Direct master busho data */
@@ -4219,8 +4222,34 @@
             get provinceName() {
                 let d = this.data;
                 if (!d || d.location == null) return null;
-                let p = mapData.find(m => m.id === d.location);
+                let p = mapData[d.location];
                 return p ? p.name : null;
+            }
+
+            // --- Private helpers for relation access ---
+
+            /** Get relation between two busho uids */
+            _getRelation(uid1, uid2) {
+                if (uid1 === uid2) return 100;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                if (!state.relations) state.relations = {};
+                if (state.relations[k] === undefined) state.relations[k] = 50;
+                return state.relations[k];
+            }
+
+            /** Modify relation between two busho uids */
+            _modRelation(uid1, uid2, val) {
+                if (uid1 === uid2) return;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                let cur = this._getRelation(uid1, uid2);
+                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+            }
+
+            /** Get daimyo for a given factionId */
+            _getDaimyo(factionId) {
+                let f = state.factions[factionId];
+                if (!f) return null;
+                return allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive') || null;
             }
 
             // --- Read Operations ---
@@ -4228,19 +4257,27 @@
             /** @returns {number} Loyalty value (weighted master + daimyo relation) */
             get loyalty() {
                 let d = this.data;
-                return d ? getLoyalty(d) : 0;
+                if (!d) return 0;
+                let daimyo = this._getDaimyo(d.factionId);
+                if (!d.masterUid || d.isDaimyo) {
+                    return daimyo ? this._getRelation(d.uid, daimyo.uid) : 100;
+                }
+                let daimyoRel = daimyo ? this._getRelation(d.uid, daimyo.uid) : 50;
+                if (daimyo && d.masterUid === daimyo.uid) return daimyoRel;
+                let masterRel = this._getRelation(d.uid, d.masterUid);
+                return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
 
             /** @returns {Array} Direct subordinates (alive busho objects) */
             get subordinates() {
-                return getSubordinates(this.uid);
+                return allBushos.filter(b => b.masterUid === this.uid && b.status === 'alive');
             }
 
             /** @returns {Array} All descendants (recursive, alive) */
             get descendants() {
                 let result = [];
                 let collect = (uid) => {
-                    getSubordinates(uid).forEach(sub => {
+                    allBushos.filter(b => b.masterUid === uid && b.status === 'alive').forEach(sub => {
                         result.push(sub);
                         collect(sub.uid);
                     });
@@ -4251,7 +4288,7 @@
 
             /** @returns {number} Relation with another busho */
             getRelation(otherUid) {
-                return getRelation(this.uid, otherUid);
+                return this._getRelation(this.uid, otherUid);
             }
 
             /** @returns {boolean} True if this busho is a descendant of the given master */
@@ -4280,7 +4317,31 @@
             changeFaction(newFactionId) {
                 let d = this.data;
                 if (!d) return;
-                setBushoFaction(d, newFactionId);
+                let oldFactionId = d.factionId;
+
+                if (d.isDaimyo && oldFactionId != null && oldFactionId !== newFactionId) {
+                    d.isDaimyo = false;
+                    let candidates = allBushos.filter(b =>
+                        b.factionId === oldFactionId && b.status === 'alive' && b.uid !== d.uid
+                    );
+                    if (candidates.length > 0) {
+                        candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                        let successor = candidates[0];
+                        successor.isDaimyo = true;
+                        successor.masterUid = null;
+                        if (state.factions[oldFactionId]) {
+                            state.factions[oldFactionId].daimyoUid = successor.uid;
+                        }
+                        candidates.filter(c => c.masterUid === d.uid).forEach(c => {
+                            c.masterUid = successor.uid;
+                        });
+                        log(`⚔️ ${d.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
+                    }
+                }
+
+                d.factionId = newFactionId;
+                let newDaimyo = this._getDaimyo(newFactionId);
+                d.masterUid = newDaimyo ? newDaimyo.uid : null;
             }
 
             /**
@@ -4298,24 +4359,19 @@
                 d.location = null;
 
                 if (d.isDaimyo) {
-                    // Daimyo death: use electSuccessor for full succession + defection
                     d.isDaimyo = false;
-
-                    // Reassign direct subordinates to no-one temporarily
-                    // (electSuccessor → succeedDaimyo will handle final assignment)
                     let fops = new Faction(factionId);
                     let result = fops.electSuccessor();
 
                     if (!result) {
-                        // No successor — faction collapses
-                        let factionName = getFactionName(factionId);
+                        let f = state.factions[factionId];
+                        let factionName = f ? f.name : '独立勢力';
                         fops.dissolve();
                         log(`💀 ${d.name}の死により、${factionName}は滅亡しました。`, 'warning');
                     }
 
                     return result;
                 } else {
-                    // Non-daimyo death: subordinates move up to dead busho's master
                     let masterUid = d.masterUid;
                     allBushos.filter(b =>
                         b.masterUid === d.uid && b.status === 'alive'
@@ -4335,9 +4391,8 @@
             assignTo(newMasterUid) {
                 let d = this.data;
                 if (!d) return false;
-                // Circular check
                 let check = (uid, target) => {
-                    let subs = getSubordinates(uid);
+                    let subs = allBushos.filter(b => b.masterUid === uid && b.status === 'alive');
                     for (let s of subs) {
                         if (s.uid === target) return true;
                         if (check(s.uid, target)) return true;
@@ -4356,12 +4411,12 @@
             moveTo(provinceId) {
                 let d = this.data;
                 if (!d) return;
-                moveBusho(d, provinceId);
+                d.location = provinceId;
             }
 
             /** Modify relation with another busho */
             modRelation(otherUid, amount) {
-                modRelation(this.uid, otherUid, amount);
+                this._modRelation(this.uid, otherUid, amount);
             }
         }
 
@@ -4413,14 +4468,18 @@
             get adjacents() { return this.adjacentIds.map(id => new Province(id)); }
 
             /** @returns {Array} All commanders in this province */
-            get commanders() { return getCommanders(this.id); }
+            get commanders() {
+                return allBushos.filter(c => c.location === this.id && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
+            }
 
             /**
              * Get commanders of a specific faction
              * @param {number} factionId
              * @returns {Array}
              */
-            factionCommanders(factionId) { return getFactionCommanders(this.id, factionId); }
+            factionCommanders(factionId) {
+                return allBushos.filter(c => c.location === this.id && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
+            }
 
             /** @returns {boolean} Is this a frontier (adjacent to enemy) */
             isFrontier(factionId) {
@@ -4438,14 +4497,60 @@
                 return state.factions[this.factionId] || null;
             }
 
+            // --- Private helpers ---
+
+            _getRelation(uid1, uid2) {
+                if (uid1 === uid2) return 100;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                if (!state.relations) state.relations = {};
+                if (state.relations[k] === undefined) state.relations[k] = 50;
+                return state.relations[k];
+            }
+
+            _modRelation(uid1, uid2, val) {
+                if (uid1 === uid2) return;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                let cur = this._getRelation(uid1, uid2);
+                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+            }
+
+            _getDaimyo(factionId) {
+                let f = state.factions[factionId];
+                if (!f) return null;
+                return allBushos.find(b => b.uid === f.daimyoUid && b.status === 'alive') || null;
+            }
+
+            _getLoyalty(busho) {
+                let daimyo = this._getDaimyo(busho.factionId);
+                if (!busho.masterUid || busho.isDaimyo) {
+                    return daimyo ? this._getRelation(busho.uid, daimyo.uid) : 100;
+                }
+                let daimyoRel = daimyo ? this._getRelation(busho.uid, daimyo.uid) : 50;
+                if (daimyo && busho.masterUid === daimyo.uid) return daimyoRel;
+                let masterRel = this._getRelation(busho.uid, busho.masterUid);
+                return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
+            }
+
+            _createFaction(daimyoUid, name) {
+                let keys = Object.keys(state.factions).map(Number);
+                let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
+                state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
+                return id;
+            }
+
+            // --- Read Operations ---
+
             /** @returns {string} Faction display name */
             get name() {
-                return getFactionName(this.factionId);
+                let d = this.data;
+                if (d) return d.name;
+                let daimyo = this.daimyo;
+                return daimyo ? daimyo.name + '家' : '独立勢力';
             }
 
             /** @returns {object|null} Daimyo busho data */
             get daimyo() {
-                return getDaimyo(this.factionId);
+                return this._getDaimyo(this.factionId);
             }
 
             /** @returns {Busho|null} Daimyo as Busho */
@@ -4456,15 +4561,14 @@
 
             /** @returns {number|null} Overlord faction ID, or null */
             get overlord() {
-                return getOverlord(this.factionId);
+                let d = this.data;
+                return (d && d.parentFactionId != null) ? d.parentFactionId : null;
             }
 
             /** @returns {boolean} True if this faction is a vassal */
             get isVassal() {
                 return this.overlord != null;
             }
-
-            // --- Read Operations ---
 
             /** @returns {Array} All alive members (busho data objects) */
             get members() {
@@ -4480,12 +4584,27 @@
 
             /** @returns {Array<number>} Direct vassal faction IDs */
             get vassals() {
-                return getVassalFactions(this.factionId);
+                let vassals = [];
+                for (let fid in state.factions) {
+                    if (state.factions[fid].parentFactionId == this.factionId) {
+                        vassals.push(parseInt(fid));
+                    }
+                }
+                return vassals;
             }
 
-            /** @returns {boolean} True if factionId is a vassal of this faction */
+            /** @returns {boolean} True if this faction is a vassal of overlordId (direct or indirect) */
             isVassalOf(overlordId) {
-                return isVassalOf(this.factionId, overlordId);
+                let f = this.data;
+                if (!f) return false;
+                let visited = new Set();
+                while (f && f.parentFactionId != null) {
+                    if (f.parentFactionId == overlordId) return true;
+                    if (visited.has(f.parentFactionId)) return false;
+                    visited.add(f.parentFactionId);
+                    f = state.factions[f.parentFactionId];
+                }
+                return false;
             }
 
             // --- Write Operations ---
@@ -4509,7 +4628,6 @@
                 d.daimyoUid = newDaimyo.uid;
                 d.name = newDaimyo.name + '家';
 
-                // Only reassign direct subordinates of old daimyo
                 oldDaimyo.masterUid = newDaimyo.uid;
                 this.members.filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
                     b.masterUid = newDaimyo.uid;
@@ -4592,7 +4710,7 @@
                     );
 
                     familyClaimants.forEach(claimant => {
-                        let loyalty = getLoyalty(claimant);
+                        let loyalty = this._getLoyalty(claimant);
                         let rebelChance = (60 - loyalty) + (claimant.cha - 40) * 0.3;
                         if (rebelChance > 0 && Math.random() * 100 < rebelChance) {
                             let newFid = this._defectBusho(claimant, deadDaimyo.name);
@@ -4605,7 +4723,7 @@
                         b.uid !== successor.uid &&
                         !familyClaimants.some(fc => fc.uid === b.uid)
                     ).forEach(member => {
-                        let loyalty = getLoyalty(member);
+                        let loyalty = this._getLoyalty(member);
                         let defectChance = (30 - loyalty) * 1.5;
                         if (defectChance > 0 && Math.random() * 100 < defectChance) {
                             let newFid = this._defectBusho(member, null);
@@ -4617,10 +4735,10 @@
                     this.vassals.forEach(vid => {
                         let vassalFaction = state.factions[vid];
                         if (!vassalFaction) return;
-                        let vassalDaimyo = getDaimyo(vid);
+                        let vassalDaimyo = this._getDaimyo(vid);
                         if (!vassalDaimyo) return;
 
-                        let relation = getRelation(vassalDaimyo.uid, successor.uid);
+                        let relation = this._getRelation(vassalDaimyo.uid, successor.uid);
                         let independenceChance = (40 - relation) * 2;
                         if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
                             vassalFaction.parentFactionId = null;
@@ -4634,7 +4752,7 @@
                                 if (p.factionId == vid) p.allies = p.allies.filter(id => id != this.factionId);
                                 if (p.factionId == this.factionId) p.allies = p.allies.filter(id => id != vid);
                             });
-                            modRelation(vassalDaimyo.uid, successor.uid, -30);
+                            this._modRelation(vassalDaimyo.uid, successor.uid, -30);
                             result.independents.push(vid);
                         }
                     });
@@ -4653,7 +4771,7 @@
                     ? inheritedName + '家(正統)'
                     : busho.name + '軍';
 
-                let newFid = createFaction(busho.uid, factionName);
+                let newFid = this._createFaction(busho.uid, factionName);
 
                 let followers = allBushos.filter(b =>
                     b.masterUid === busho.uid &&
@@ -4674,11 +4792,27 @@
             }
 
             /**
-             * Release all vassals of this faction (call before deleting).
+             * Release all vassals of this faction.
              * Sets parentFactionId to null, removes alliances.
              */
             releaseVassals() {
-                cleanupFactionVassals(this.factionId);
+                let fallenFactionId = this.factionId;
+                for (let fid in state.factions) {
+                    if (state.factions[fid].parentFactionId == fallenFactionId) {
+                        state.factions[fid].parentFactionId = null;
+                        if (state.alliances) {
+                            state.alliances = state.alliances.filter(a =>
+                                !((a.f1 == fid && a.f2 == fallenFactionId) ||
+                                    (a.f1 == fallenFactionId && a.f2 == fid))
+                            );
+                        }
+                        mapData.forEach(p => {
+                            if (p.factionId == fid) p.allies = p.allies.filter(id => id != fallenFactionId);
+                        });
+                        let fName = state.factions[fid] ? state.factions[fid].name : '不明';
+                        log(`${fName} は宗主滅亡により独立しました。`, 'info');
+                    }
+                }
             }
 
             /**
