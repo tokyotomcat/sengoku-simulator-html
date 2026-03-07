@@ -5166,7 +5166,7 @@
                     year: 1, month: 1, isEndOfMonth: false, gameOver: false,
                     selectingTarget: false, sourceProvinceId: null,
                     activeBushoUid: null, followers: [], turnOrder: [],
-                    relations: {}, mailbox: [], pendingBattles: [],
+                    mailbox: [], pendingBattles: [],
                     playerInbox: [], factions: {}, activeWars: [], spies: {},
                     mapData: [], allBushos: []
                 });
@@ -5190,7 +5190,8 @@
                         isDelegated: false, masterUid: null,
                         originalLocation: hb.location, location: hb.location,
                         status: 'alive', isDiscovered: false,
-                        lordName: hb.lordName, parentName: hb.parentName
+                        lordName: hb.lordName, parentName: hb.parentName,
+                        relations: {}
                     });
                 });
 
@@ -5735,9 +5736,10 @@
 
             /** @returns {object} Sparse relation map { [otherUid]: value } */
             get relations() {
-                if (!state.relations) state.relations = {};
-                if (!state.relations[this.id]) state.relations[this.id] = {};
-                return state.relations[this.id];
+                let d = this.data;
+                if (!d) return {};
+                if (!d.relations) d.relations = {};
+                return d.relations;
             }
 
             /** @returns {number} Relation toward another busho (0-100, self=100) */
@@ -5930,7 +5932,6 @@
         }
 
         function initializeRelations() {
-            state.relations = {}; // Reset
             mapData.forEach(p => {
                 let daimyo = getDaimyo(p.factionId);
                 if (daimyo) {
@@ -10590,20 +10591,20 @@
         // --- Diplomacy Helpers (Personal) ---
         function getRelation(uid1, uid2) {
             if (uid1 === uid2) return 100;
-            // Key: "min-max" to ensure bidirectional? Or directional?
-            // User asked for "Relationships between Busho", usually mutual.
-            // Let's use ordered key.
-            let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-            if (!state.relations) state.relations = {};
-            if (state.relations[k] === undefined) state.relations[k] = 50;
-            return state.relations[k];
+            let b = allBushos.find(b => b.uid === uid1);
+            if (!b) return 50;
+            if (!b.relations) b.relations = {};
+            if (b.relations[uid2] === undefined) { b.relations[uid2] = 50; }
+            return b.relations[uid2];
         }
 
         function modRelation(uid1, uid2, val) {
             if (uid1 === uid2) return;
-            let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+            let b = allBushos.find(b => b.uid === uid1);
+            if (!b) return;
+            if (!b.relations) b.relations = {};
             let cur = getRelation(uid1, uid2);
-            state.relations[k] = Math.max(0, Math.min(100, cur + val));
+            b.relations[uid2] = Math.max(0, Math.min(100, cur + val));
         }
 
         // --- Loyalty / Relation Helpers ---
