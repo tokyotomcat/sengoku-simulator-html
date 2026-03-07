@@ -4186,229 +4186,270 @@
         // Data structure is unchanged (plain objects for save/load compatibility).
         // These classes provide a single point of access for hierarchy operations.
 
-        class Officer {
-            constructor(uid) {
-                this.uid = uid;
+        class ProvinceRepository {
+            // --- Public API ---
+
+            /** @returns {Array<Province>} All provinces */
+            get all() {
+                return mapData.map((p, i) => new Province(i)).filter(p => p.data);
             }
 
-            /** @returns {number} Officer ID (alias for uid) */
-            get id() { return this.uid; }
-
-            /** @returns {object|null} Raw busho data object */
-            get data() {
-                return allBushos.find(b => b.uid === this.uid) || null;
-            }
-
-            // --- Property Accessors ---
-
-            /** @returns {string} */
-            get name() { let d = this.data; return d ? d.name : ''; }
-            /** @returns {boolean} */
-            get isDaimyo() { let d = this.data; return d ? d.isDaimyo : false; }
-            /** @param {boolean} val */
-            set isDaimyo(val) { let d = this.data; if (d) d.isDaimyo = val; }
-            /** @returns {string|null} */
-            get status() { let d = this.data; return d ? d.status : null; }
-            /** @param {string} val */
-            set status(val) { let d = this.data; if (d) d.status = val; }
-            /** @returns {number} */
-            get age() { let d = this.data; return d ? d.age : 0; }
-            /** @returns {number} Charisma */
-            get cha() { let d = this.data; return d ? d.cha : 0; }
-            /** @returns {number} Intelligence */
-            get int() { let d = this.data; return d ? d.int : 0; }
-            /** @returns {boolean} */
-            get isDiscovered() { let d = this.data; return d ? d.isDiscovered : false; }
-
-            // --- Navigational Accessors ---
-
-            /** @returns {Clan|null} Clan this officer belongs to */
-            get clan() {
-                let d = this.data;
-                return (d && d.factionId != null) ? new Clan(d.factionId) : null;
-            }
-            /** @param {Clan|null} val */
-            set clan(val) { let d = this.data; if (d) d.factionId = val ? val.id : null; }
-
-            /** @returns {Officer|null} Direct master */
-            get master() {
-                let d = this.data;
-                return (d && d.masterUid) ? new Officer(d.masterUid) : null;
-            }
-            /** @param {Officer|null} val */
-            set master(val) { let d = this.data; if (d) d.masterUid = val ? val.id : null; }
-
-            /** @returns {Officer|null} Parent (biological) */
-            get parent() {
-                let d = this.data;
-                return (d && d.parentId) ? new Officer(d.parentId) : null;
-            }
-
-            /** @returns {Province|null} Province where this busho is located */
-            get location() {
-                let d = this.data;
-                return (d && d.location != null) ? new Province(d.location) : null;
-            }
-            /** @param {Province|null} val */
-            set location(val) { let d = this.data; if (d) d.location = val ? val.id : null; }
-
-            // --- Relation Accessors ---
-
-            /** @returns {object} Sparse relation map { [otherUid]: value } */
-            get relations() {
-                if (!state.relations) state.relations = {};
-                if (!state.relations[this.id]) state.relations[this.id] = {};
-                return state.relations[this.id];
-            }
-
-            /** @returns {number} Relation toward another busho (0-100, self=100) */
-            getRelation(otherUid) {
-                if (this.id === otherUid) return 100;
-                let r = this.relations[otherUid];
-                if (r === undefined) { this.relations[otherUid] = 50; r = 50; }
-                return r;
-            }
-
-            /** Modify relation toward another busho */
-            modRelation(otherUid, amount) {
-                if (this.id === otherUid) return;
-                let cur = this.getRelation(otherUid);
-                this.relations[otherUid] = Math.max(0, Math.min(100, cur + amount));
-            }
-
-            // --- Computed Accessors ---
-
-            /** @returns {number} Loyalty value (weighted master + daimyo relation) */
-            get loyalty() {
-                if (!this.data) return 0;
-                let daimyo = this.clan ? this.clan.daimyo : null;
-                if (!this.master || this.isDaimyo) {
-                    return daimyo ? this.getRelation(daimyo.id) : 100;
-                }
-                let daimyoRel = daimyo ? this.getRelation(daimyo.id) : 50;
-                if (daimyo && this.master.id === daimyo.id) return daimyoRel;
-                let masterRel = this.getRelation(this.master.id);
-                return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
-            }
-
-            /** @returns {Array<Officer>} Direct subordinates (alive) */
-            get subordinates() {
-                return world.officers.alive.filter(o => o.master?.id === this.id);
-            }
-
-            /** @returns {Array<Officer>} All descendants (recursive, alive) */
-            get descendants() {
-                let result = [];
-                let collect = (uid) => {
-                    world.officers.alive.filter(o => o.master?.id === uid).forEach(o => {
-                        result.push(o);
-                        collect(o.id);
-                    });
-                };
-                collect(this.id);
-                return result;
-            }
-
-            /** @returns {boolean} True if this busho is a descendant of the given master */
-            isDescendantOf(targetMasterUid) {
-                if (!this.data) return false;
-                let visited = new Set();
-                let current = this.master;
-                while (current) {
-                    if (current.id === targetMasterUid) return true;
-                    if (visited.has(current.id)) return false;
-                    visited.add(current.id);
-                    current = current.master;
-                }
-                return false;
-            }
-
-            // --- Methods ---
-
-            /**
-             * Change this busho's faction. Handles:
-             * - Daimyo succession in old faction (if this busho was daimyo)
-             * - master reassignment to new faction's daimyo
-             */
-            changeClan(newClan) {
-                if (!this.data) return;
-                let oldClan = this.clan;
-
-                if (this.isDaimyo && oldClan && oldClan.id !== newClan.id) {
-                    this.isDaimyo = false;
-                    let candidates = world.officers.byFaction(oldClan.id)
-                        .filter(o => o.id !== this.id);
-                    if (candidates.length > 0) {
-                        candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
-                        let successor = candidates[0];
-                        successor.isDaimyo = true;
-                        successor.master = null;
-                        oldClan.daimyo = successor;
-                        candidates.filter(o => o.master?.id === this.id).forEach(o => {
-                            o.master = successor;
-                        });
-                        log(`⚔️ ${this.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
-                    }
-                }
-
-                this.clan = newClan;
-                this.master = newClan.daimyo;
+            /** @returns {number} Total number of provinces */
+            get count() {
+                return mapData.length;
             }
 
             /**
-             * Handle busho death. Manages hierarchy cleanup:
-             * - Daimyo: uses electSuccessor (family priority + defection checks)
-             * - Non-daimyo: reassigns direct subordinates to dead busho's master
-             * @returns {{ successor, isFamily, rebels, independents }|null}
+             * Get a province by ID
+             * @param {number} id
+             * @returns {Province|null}
              */
-            die() {
-                if (!this.data) return null;
-
-                this.status = 'dead';
-                this.location = null;
-
-                if (this.isDaimyo) {
-                    this.isDaimyo = false;
-                    let result = this.clan.electSuccessor();
-
-                    if (!result) {
-                        let factionName = this.clan.name || '独立勢力';
-                        this.clan.dissolve();
-                        log(`💀 ${this.name}の死により、${factionName}は滅亡しました。`, 'warning');
-                    }
-
-                    return result;
-                } else {
-                    this.subordinates.forEach(o => {
-                        o.master = this.master;
-                    });
-
-                    return null;
-                }
+            byId(id) {
+                return mapData[id] ? new Province(id) : null;
             }
 
             /**
-             * Assign this busho to a new master. Handles:
-             * - Circular reference prevention
-             * @returns {boolean} True if assignment succeeded
+             * Get provinces owned by a faction
+             * @param {number} factionId
+             * @returns {Array<Province>}
              */
-            assignTo(newMaster) {
-                if (!this.data) return false;
-                let check = (uid, target) => {
-                    let subs = world.officers.alive.filter(o => o.master?.id === uid);
-                    for (let s of subs) {
-                        if (s.id === target) return true;
-                        if (check(s.id, target)) return true;
-                    }
-                    return false;
-                };
-                if (check(this.id, newMaster.id)) {
-                    log(`${this.name}の配下を上司にすることはできません`, 'warning');
-                    return false;
-                }
-                this.master = newMaster;
-                return true;
+            byFaction(factionId) {
+                return mapData.filter(p => p.factionId === factionId).map(p => new Province(p.id));
             }
+
+            /**
+             * Get adjacent province IDs for a province
+             * @param {number} provinceId
+             * @returns {Array<number>}
+             */
+            adjacentIds(provinceId) {
+                return PROVINCES[provinceId] ? PROVINCES[provinceId].adj : [];
+            }
+
+            /**
+             * Get adjacent province objects
+             * @param {number} provinceId
+             * @returns {Array<Province>}
+             */
+            adjacents(provinceId) {
+                return this.adjacentIds(provinceId).map(id => new Province(id)).filter(p => p.data);
+            }
+
+            /**
+             * Get frontier provinces (adjacent to enemy territory)
+             * @param {number} factionId
+             * @returns {Array<Province>}
+             */
+            frontiers(factionId) {
+                return mapData.filter(p => p.factionId === factionId &&
+                    this.adjacentIds(p.id).some(nid => mapData[nid] && mapData[nid].factionId !== factionId)
+                ).map(p => new Province(p.id));
+            }
+
+            /**
+             * Get all commanders in a province
+             * @param {number} provinceId
+             * @returns {Array<Officer>}
+             */
+            commanders(provinceId) {
+                return allBushos.filter(c => c.location === provinceId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
+                    .map(c => new Officer(c.uid));
+            }
+
+            /**
+             * Get commanders of a specific faction in a province
+             * @param {number} provinceId
+             * @param {number} factionId
+             * @returns {Array<Officer>}
+             */
+            factionCommanders(provinceId, factionId) {
+                return allBushos.filter(c => c.location === provinceId && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
+                    .map(c => new Officer(c.uid));
+            }
+        }
+
+        class ClanRepository {
+            // --- Public API ---
+
+            /** @returns {Array<Clan>} All registered factions */
+            get all() {
+                return Object.keys(state.factions).map(fid => new Clan(parseInt(fid)));
+            }
+
+            /** @returns {number} Total number of factions */
+            get count() {
+                return Object.keys(state.factions).length;
+            }
+
+            /** @returns {Clan} Player faction */
+            get player() {
+                return new Clan(PLAYER_ID);
+            }
+
+            /** @returns {Array<Clan>} Independent factions (no overlord) */
+            get independents() {
+                return this.all.filter(f => {
+                    let d = f.data;
+                    return d && d.parentFactionId == null;
+                });
+            }
+
+            /** @returns {Array<Clan>} All vassal factions */
+            get vassalFactions() {
+                return this.all.filter(f => {
+                    let d = f.data;
+                    return d && d.parentFactionId != null;
+                });
+            }
+
+            /**
+             * Get factions that are vassals of a specific overlord
+             * @param {number} overlordId
+             * @returns {Array<Clan>}
+             */
+            vassalsOf(overlordId) {
+                return this.all.filter(f => {
+                    let d = f.data;
+                    return d && d.parentFactionId == overlordId;
+                });
+            }
+
+            /**
+             * Find a faction by its daimyo's uid
+             * @param {number} daimyoUid
+             * @returns {Clan|null}
+             */
+            byDaimyo(daimyoUid) {
+                for (let fid in state.factions) {
+                    if (state.factions[fid].daimyoUid === daimyoUid) {
+                        return new Clan(parseInt(fid));
+                    }
+                }
+                return null;
+            }
+
+            /**
+             * Find a faction by id
+             * @param {number} factionId
+             * @returns {Clan}
+             */
+            byId(factionId) {
+                return new Clan(factionId);
+            }
+
+            /**
+             * Create a new faction
+             * @param {number} daimyoUid
+             * @param {string} name
+             * @returns {Clan}
+             */
+            create(daimyoUid, name) {
+                let keys = Object.keys(state.factions).map(Number);
+                let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
+                state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
+                return new Clan(id);
+            }
+
+            /**
+             * Delete a faction from the registry
+             * @param {number} factionId
+             */
+            delete(factionId) {
+                delete state.factions[factionId];
+            }
+        }
+
+        class OfficerRepository {
+            // --- Public API ---
+
+            /** @returns {Array<Officer>} All busho (all statuses) */
+            get all() {
+                return allBushos.map(b => new Officer(b.uid));
+            }
+
+            /** @returns {Array<Officer>} All alive busho */
+            get alive() {
+                return allBushos.filter(b => b.status === 'alive').map(b => new Officer(b.uid));
+            }
+
+            /** @returns {number} Total number of busho */
+            get count() {
+                return allBushos.length;
+            }
+
+            /**
+             * Find a busho by uid
+             * @param {number} uid
+             * @returns {Officer|null}
+             */
+            byId(uid) {
+                let raw = allBushos.find(b => b.uid === uid);
+                return raw ? new Officer(raw.uid) : null;
+            }
+
+            /**
+             * Get alive busho belonging to a faction
+             * @param {number} factionId
+             * @returns {Array<Officer>}
+             */
+            byFaction(factionId) {
+                return allBushos.filter(b => b.factionId === factionId && b.status === 'alive')
+                    .map(b => new Officer(b.uid));
+            }
+
+            /**
+             * Get alive busho in a province
+             * @param {number} provinceId
+             * @returns {Array<Officer>}
+             */
+            byProvince(provinceId) {
+                return allBushos.filter(b => b.location === provinceId && b.status === 'alive')
+                    .map(b => new Officer(b.uid));
+            }
+
+            /** @returns {Array<Officer>} All daimyo */
+            get daimyos() {
+                return allBushos.filter(b => b.isDaimyo && b.status === 'alive')
+                    .map(b => new Officer(b.uid));
+            }
+
+            /** @returns {Array<Officer>} Ronin (alive, no faction or factionId === 0) */
+            get ronin() {
+                return allBushos.filter(b => b.status === 'alive' && (!b.factionId || b.factionId === 0))
+                    .map(b => new Officer(b.uid));
+            }
+
+            /** @returns {Array<Officer>} Dead busho */
+            get dead() {
+                return allBushos.filter(b => b.status === 'dead')
+                    .map(b => new Officer(b.uid));
+            }
+        }
+
+        class World {
+            constructor() {
+                this._bushos = new OfficerRepository();
+                this._factions = new ClanRepository();
+                this._provinces = new ProvinceRepository();
+            }
+
+            /** @returns {OfficerRepository} Officer repository */
+            get officers() { return this._bushos; }
+
+            /** @returns {ClanRepository} Clan repository */
+            get clans() { return this._factions; }
+
+            /** @returns {ProvinceRepository} Province repository */
+            get provinces() { return this._provinces; }
+
+            /** @returns {number} Current turn number */
+            get turn() { return state.turn || 0; }
+
+            /** @returns {number} Current year */
+            get year() { return state.year || 0; }
+
+            /** @returns {number} Current month */
+            get month() { return state.month || 0; }
         }
 
         class Province {
@@ -4764,269 +4805,228 @@
             }
         }
 
-        class OfficerRepository {
-            // --- Public API ---
-
-            /** @returns {Array<Officer>} All busho (all statuses) */
-            get all() {
-                return allBushos.map(b => new Officer(b.uid));
+        class Officer {
+            constructor(uid) {
+                this.uid = uid;
             }
 
-            /** @returns {Array<Officer>} All alive busho */
-            get alive() {
-                return allBushos.filter(b => b.status === 'alive').map(b => new Officer(b.uid));
+            /** @returns {number} Officer ID (alias for uid) */
+            get id() { return this.uid; }
+
+            /** @returns {object|null} Raw busho data object */
+            get data() {
+                return allBushos.find(b => b.uid === this.uid) || null;
             }
 
-            /** @returns {number} Total number of busho */
-            get count() {
-                return allBushos.length;
+            // --- Property Accessors ---
+
+            /** @returns {string} */
+            get name() { let d = this.data; return d ? d.name : ''; }
+            /** @returns {boolean} */
+            get isDaimyo() { let d = this.data; return d ? d.isDaimyo : false; }
+            /** @param {boolean} val */
+            set isDaimyo(val) { let d = this.data; if (d) d.isDaimyo = val; }
+            /** @returns {string|null} */
+            get status() { let d = this.data; return d ? d.status : null; }
+            /** @param {string} val */
+            set status(val) { let d = this.data; if (d) d.status = val; }
+            /** @returns {number} */
+            get age() { let d = this.data; return d ? d.age : 0; }
+            /** @returns {number} Charisma */
+            get cha() { let d = this.data; return d ? d.cha : 0; }
+            /** @returns {number} Intelligence */
+            get int() { let d = this.data; return d ? d.int : 0; }
+            /** @returns {boolean} */
+            get isDiscovered() { let d = this.data; return d ? d.isDiscovered : false; }
+
+            // --- Navigational Accessors ---
+
+            /** @returns {Clan|null} Clan this officer belongs to */
+            get clan() {
+                let d = this.data;
+                return (d && d.factionId != null) ? new Clan(d.factionId) : null;
             }
+            /** @param {Clan|null} val */
+            set clan(val) { let d = this.data; if (d) d.factionId = val ? val.id : null; }
+
+            /** @returns {Officer|null} Direct master */
+            get master() {
+                let d = this.data;
+                return (d && d.masterUid) ? new Officer(d.masterUid) : null;
+            }
+            /** @param {Officer|null} val */
+            set master(val) { let d = this.data; if (d) d.masterUid = val ? val.id : null; }
+
+            /** @returns {Officer|null} Parent (biological) */
+            get parent() {
+                let d = this.data;
+                return (d && d.parentId) ? new Officer(d.parentId) : null;
+            }
+
+            /** @returns {Province|null} Province where this busho is located */
+            get location() {
+                let d = this.data;
+                return (d && d.location != null) ? new Province(d.location) : null;
+            }
+            /** @param {Province|null} val */
+            set location(val) { let d = this.data; if (d) d.location = val ? val.id : null; }
+
+            // --- Relation Accessors ---
+
+            /** @returns {object} Sparse relation map { [otherUid]: value } */
+            get relations() {
+                if (!state.relations) state.relations = {};
+                if (!state.relations[this.id]) state.relations[this.id] = {};
+                return state.relations[this.id];
+            }
+
+            /** @returns {number} Relation toward another busho (0-100, self=100) */
+            getRelation(otherUid) {
+                if (this.id === otherUid) return 100;
+                let r = this.relations[otherUid];
+                if (r === undefined) { this.relations[otherUid] = 50; r = 50; }
+                return r;
+            }
+
+            /** Modify relation toward another busho */
+            modRelation(otherUid, amount) {
+                if (this.id === otherUid) return;
+                let cur = this.getRelation(otherUid);
+                this.relations[otherUid] = Math.max(0, Math.min(100, cur + amount));
+            }
+
+            // --- Computed Accessors ---
+
+            /** @returns {number} Loyalty value (weighted master + daimyo relation) */
+            get loyalty() {
+                if (!this.data) return 0;
+                let daimyo = this.clan ? this.clan.daimyo : null;
+                if (!this.master || this.isDaimyo) {
+                    return daimyo ? this.getRelation(daimyo.id) : 100;
+                }
+                let daimyoRel = daimyo ? this.getRelation(daimyo.id) : 50;
+                if (daimyo && this.master.id === daimyo.id) return daimyoRel;
+                let masterRel = this.getRelation(this.master.id);
+                return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
+            }
+
+            /** @returns {Array<Officer>} Direct subordinates (alive) */
+            get subordinates() {
+                return world.officers.alive.filter(o => o.master?.id === this.id);
+            }
+
+            /** @returns {Array<Officer>} All descendants (recursive, alive) */
+            get descendants() {
+                let result = [];
+                let collect = (uid) => {
+                    world.officers.alive.filter(o => o.master?.id === uid).forEach(o => {
+                        result.push(o);
+                        collect(o.id);
+                    });
+                };
+                collect(this.id);
+                return result;
+            }
+
+            /** @returns {boolean} True if this busho is a descendant of the given master */
+            isDescendantOf(targetMasterUid) {
+                if (!this.data) return false;
+                let visited = new Set();
+                let current = this.master;
+                while (current) {
+                    if (current.id === targetMasterUid) return true;
+                    if (visited.has(current.id)) return false;
+                    visited.add(current.id);
+                    current = current.master;
+                }
+                return false;
+            }
+
+            // --- Methods ---
 
             /**
-             * Find a busho by uid
-             * @param {number} uid
-             * @returns {Officer|null}
+             * Change this busho's faction. Handles:
+             * - Daimyo succession in old faction (if this busho was daimyo)
+             * - master reassignment to new faction's daimyo
              */
-            byId(uid) {
-                let raw = allBushos.find(b => b.uid === uid);
-                return raw ? new Officer(raw.uid) : null;
-            }
+            changeClan(newClan) {
+                if (!this.data) return;
+                let oldClan = this.clan;
 
-            /**
-             * Get alive busho belonging to a faction
-             * @param {number} factionId
-             * @returns {Array<Officer>}
-             */
-            byFaction(factionId) {
-                return allBushos.filter(b => b.factionId === factionId && b.status === 'alive')
-                    .map(b => new Officer(b.uid));
-            }
-
-            /**
-             * Get alive busho in a province
-             * @param {number} provinceId
-             * @returns {Array<Officer>}
-             */
-            byProvince(provinceId) {
-                return allBushos.filter(b => b.location === provinceId && b.status === 'alive')
-                    .map(b => new Officer(b.uid));
-            }
-
-            /** @returns {Array<Officer>} All daimyo */
-            get daimyos() {
-                return allBushos.filter(b => b.isDaimyo && b.status === 'alive')
-                    .map(b => new Officer(b.uid));
-            }
-
-            /** @returns {Array<Officer>} Ronin (alive, no faction or factionId === 0) */
-            get ronin() {
-                return allBushos.filter(b => b.status === 'alive' && (!b.factionId || b.factionId === 0))
-                    .map(b => new Officer(b.uid));
-            }
-
-            /** @returns {Array<Officer>} Dead busho */
-            get dead() {
-                return allBushos.filter(b => b.status === 'dead')
-                    .map(b => new Officer(b.uid));
-            }
-        }
-
-        class World {
-            constructor() {
-                this._bushos = new OfficerRepository();
-                this._factions = new ClanRepository();
-                this._provinces = new ProvinceRepository();
-            }
-
-            /** @returns {OfficerRepository} Officer repository */
-            get officers() { return this._bushos; }
-
-            /** @returns {ClanRepository} Clan repository */
-            get clans() { return this._factions; }
-
-            /** @returns {ProvinceRepository} Province repository */
-            get provinces() { return this._provinces; }
-
-            /** @returns {number} Current turn number */
-            get turn() { return state.turn || 0; }
-
-            /** @returns {number} Current year */
-            get year() { return state.year || 0; }
-
-            /** @returns {number} Current month */
-            get month() { return state.month || 0; }
-        }
-
-        class ProvinceRepository {
-            // --- Public API ---
-
-            /** @returns {Array<Province>} All provinces */
-            get all() {
-                return mapData.map((p, i) => new Province(i)).filter(p => p.data);
-            }
-
-            /** @returns {number} Total number of provinces */
-            get count() {
-                return mapData.length;
-            }
-
-            /**
-             * Get a province by ID
-             * @param {number} id
-             * @returns {Province|null}
-             */
-            byId(id) {
-                return mapData[id] ? new Province(id) : null;
-            }
-
-            /**
-             * Get provinces owned by a faction
-             * @param {number} factionId
-             * @returns {Array<Province>}
-             */
-            byFaction(factionId) {
-                return mapData.filter(p => p.factionId === factionId).map(p => new Province(p.id));
-            }
-
-            /**
-             * Get adjacent province IDs for a province
-             * @param {number} provinceId
-             * @returns {Array<number>}
-             */
-            adjacentIds(provinceId) {
-                return PROVINCES[provinceId] ? PROVINCES[provinceId].adj : [];
-            }
-
-            /**
-             * Get adjacent province objects
-             * @param {number} provinceId
-             * @returns {Array<Province>}
-             */
-            adjacents(provinceId) {
-                return this.adjacentIds(provinceId).map(id => new Province(id)).filter(p => p.data);
-            }
-
-            /**
-             * Get frontier provinces (adjacent to enemy territory)
-             * @param {number} factionId
-             * @returns {Array<Province>}
-             */
-            frontiers(factionId) {
-                return mapData.filter(p => p.factionId === factionId &&
-                    this.adjacentIds(p.id).some(nid => mapData[nid] && mapData[nid].factionId !== factionId)
-                ).map(p => new Province(p.id));
-            }
-
-            /**
-             * Get all commanders in a province
-             * @param {number} provinceId
-             * @returns {Array<Officer>}
-             */
-            commanders(provinceId) {
-                return allBushos.filter(c => c.location === provinceId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
-                    .map(c => new Officer(c.uid));
-            }
-
-            /**
-             * Get commanders of a specific faction in a province
-             * @param {number} provinceId
-             * @param {number} factionId
-             * @returns {Array<Officer>}
-             */
-            factionCommanders(provinceId, factionId) {
-                return allBushos.filter(c => c.location === provinceId && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
-                    .map(c => new Officer(c.uid));
-            }
-        }
-
-        class ClanRepository {
-            // --- Public API ---
-
-            /** @returns {Array<Clan>} All registered factions */
-            get all() {
-                return Object.keys(state.factions).map(fid => new Clan(parseInt(fid)));
-            }
-
-            /** @returns {number} Total number of factions */
-            get count() {
-                return Object.keys(state.factions).length;
-            }
-
-            /** @returns {Clan} Player faction */
-            get player() {
-                return new Clan(PLAYER_ID);
-            }
-
-            /** @returns {Array<Clan>} Independent factions (no overlord) */
-            get independents() {
-                return this.all.filter(f => {
-                    let d = f.data;
-                    return d && d.parentFactionId == null;
-                });
-            }
-
-            /** @returns {Array<Clan>} All vassal factions */
-            get vassalFactions() {
-                return this.all.filter(f => {
-                    let d = f.data;
-                    return d && d.parentFactionId != null;
-                });
-            }
-
-            /**
-             * Get factions that are vassals of a specific overlord
-             * @param {number} overlordId
-             * @returns {Array<Clan>}
-             */
-            vassalsOf(overlordId) {
-                return this.all.filter(f => {
-                    let d = f.data;
-                    return d && d.parentFactionId == overlordId;
-                });
-            }
-
-            /**
-             * Find a faction by its daimyo's uid
-             * @param {number} daimyoUid
-             * @returns {Clan|null}
-             */
-            byDaimyo(daimyoUid) {
-                for (let fid in state.factions) {
-                    if (state.factions[fid].daimyoUid === daimyoUid) {
-                        return new Clan(parseInt(fid));
+                if (this.isDaimyo && oldClan && oldClan.id !== newClan.id) {
+                    this.isDaimyo = false;
+                    let candidates = world.officers.byFaction(oldClan.id)
+                        .filter(o => o.id !== this.id);
+                    if (candidates.length > 0) {
+                        candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                        let successor = candidates[0];
+                        successor.isDaimyo = true;
+                        successor.master = null;
+                        oldClan.daimyo = successor;
+                        candidates.filter(o => o.master?.id === this.id).forEach(o => {
+                            o.master = successor;
+                        });
+                        log(`⚔️ ${this.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
                     }
                 }
-                return null;
+
+                this.clan = newClan;
+                this.master = newClan.daimyo;
             }
 
             /**
-             * Find a faction by id
-             * @param {number} factionId
-             * @returns {Clan}
+             * Handle busho death. Manages hierarchy cleanup:
+             * - Daimyo: uses electSuccessor (family priority + defection checks)
+             * - Non-daimyo: reassigns direct subordinates to dead busho's master
+             * @returns {{ successor, isFamily, rebels, independents }|null}
              */
-            byId(factionId) {
-                return new Clan(factionId);
+            die() {
+                if (!this.data) return null;
+
+                this.status = 'dead';
+                this.location = null;
+
+                if (this.isDaimyo) {
+                    this.isDaimyo = false;
+                    let result = this.clan.electSuccessor();
+
+                    if (!result) {
+                        let factionName = this.clan.name || '独立勢力';
+                        this.clan.dissolve();
+                        log(`💀 ${this.name}の死により、${factionName}は滅亡しました。`, 'warning');
+                    }
+
+                    return result;
+                } else {
+                    this.subordinates.forEach(o => {
+                        o.master = this.master;
+                    });
+
+                    return null;
+                }
             }
 
             /**
-             * Create a new faction
-             * @param {number} daimyoUid
-             * @param {string} name
-             * @returns {Clan}
+             * Assign this busho to a new master. Handles:
+             * - Circular reference prevention
+             * @returns {boolean} True if assignment succeeded
              */
-            create(daimyoUid, name) {
-                let keys = Object.keys(state.factions).map(Number);
-                let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-                state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
-                return new Clan(id);
-            }
-
-            /**
-             * Delete a faction from the registry
-             * @param {number} factionId
-             */
-            delete(factionId) {
-                delete state.factions[factionId];
+            assignTo(newMaster) {
+                if (!this.data) return false;
+                let check = (uid, target) => {
+                    let subs = world.officers.alive.filter(o => o.master?.id === uid);
+                    for (let s of subs) {
+                        if (s.id === target) return true;
+                        if (check(s.id, target)) return true;
+                    }
+                    return false;
+                };
+                if (check(this.id, newMaster.id)) {
+                    log(`${this.name}の配下を上司にすることはできません`, 'warning');
+                    return false;
+                }
+                this.master = newMaster;
+                return true;
             }
         }
 
