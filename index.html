@@ -4630,10 +4630,10 @@
 
         class World {
             constructor() {
-                this._factions = new FactionsCollection();
+                this._factions = new FactionRepository();
             }
 
-            /** @returns {FactionsCollection} Faction collection accessor */
+            /** @returns {FactionRepository} Faction repository */
             get factions() { return this._factions; }
 
             /** @returns {number} Current turn number */
@@ -4643,7 +4643,7 @@
             get year() { return state.year || 0; }
         }
 
-        class FactionsCollection {
+        class FactionRepository {
             /** @returns {Array<FactionOps>} All registered factions */
             get all() {
                 return Object.keys(state.factions).map(fid => new FactionOps(parseInt(fid)));
