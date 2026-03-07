@@ -4191,6 +4191,9 @@
                 this.uid = uid;
             }
 
+            /** @returns {number} Officer ID (alias for uid) */
+            get id() { return this.uid; }
+
             /** @returns {object|null} Raw busho data object */
             get data() {
                 return allBushos.find(b => b.uid === this.uid) || null;
@@ -4200,14 +4203,6 @@
 
             /** @returns {string} */
             get name() { let d = this.data; return d ? d.name : ''; }
-            /** @returns {number|null} */
-            get factionId() { let d = this.data; return d ? d.factionId : null; }
-            /** @param {number} val */
-            set factionId(val) { let d = this.data; if (d) d.factionId = val; }
-            /** @returns {number|null} */
-            get masterUid() { let d = this.data; return d ? d.masterUid : null; }
-            /** @param {number|null} val */
-            set masterUid(val) { let d = this.data; if (d) d.masterUid = val; }
             /** @returns {boolean} */
             get isDaimyo() { let d = this.data; return d ? d.isDaimyo : false; }
             /** @param {boolean} val */
@@ -4235,15 +4230,19 @@
 
             /** @returns {Clan|null} Clan this officer belongs to */
             get clan() {
-                let fid = this.factionId;
-                return fid != null ? new Clan(fid) : null;
+                let d = this.data;
+                return (d && d.factionId != null) ? new Clan(d.factionId) : null;
             }
+            /** @param {Clan|null} val */
+            set clan(val) { let d = this.data; if (d) d.factionId = val ? val.id : null; }
 
             /** @returns {Officer|null} Direct master */
             get master() {
-                let mid = this.masterUid;
-                return mid ? new Officer(mid) : null;
+                let d = this.data;
+                return (d && d.masterUid) ? new Officer(d.masterUid) : null;
             }
+            /** @param {Officer|null} val */
+            set master(val) { let d = this.data; if (d) d.masterUid = val ? val.id : null; }
 
             /** @returns {Province|null} Province where this busho is located */
             get location() {
@@ -4274,49 +4273,48 @@
             get loyalty() {
                 if (!this.data) return 0;
                 let daimyo = this.clan ? this.clan.daimyo : null;
-                if (!this.masterUid || this.isDaimyo) {
-                    return daimyo ? this._getRelation(this.uid, daimyo.uid) : 100;
+                if (!this.master || this.isDaimyo) {
+                    return daimyo ? this._getRelation(this.id, daimyo.id) : 100;
                 }
-                let daimyoRel = daimyo ? this._getRelation(this.uid, daimyo.uid) : 50;
-                if (daimyo && this.masterUid === daimyo.uid) return daimyoRel;
-                let masterRel = this._getRelation(this.uid, this.masterUid);
+                let daimyoRel = daimyo ? this._getRelation(this.id, daimyo.id) : 50;
+                if (daimyo && this.master.id === daimyo.id) return daimyoRel;
+                let masterRel = this._getRelation(this.id, this.master.id);
                 return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
 
             /** @returns {Array<Officer>} Direct subordinates (alive) */
             get subordinates() {
-                return world.officers.alive.filter(o => o.masterUid === this.uid);
+                return world.officers.alive.filter(o => o.master?.id === this.id);
             }
 
             /** @returns {Array<Officer>} All descendants (recursive, alive) */
             get descendants() {
                 let result = [];
                 let collect = (uid) => {
-                    world.officers.alive.filter(o => o.masterUid === uid).forEach(o => {
+                    world.officers.alive.filter(o => o.master?.id === uid).forEach(o => {
                         result.push(o);
-                        collect(o.uid);
+                        collect(o.id);
                     });
                 };
-                collect(this.uid);
+                collect(this.id);
                 return result;
             }
 
             /** @returns {number} Relation with another busho */
             getRelation(otherUid) {
-                return this._getRelation(this.uid, otherUid);
+                return this._getRelation(this.id, otherUid);
             }
 
             /** @returns {boolean} True if this busho is a descendant of the given master */
             isDescendantOf(targetMasterUid) {
                 if (!this.data) return false;
                 let visited = new Set();
-                let current = this.masterUid;
+                let current = this.master;
                 while (current) {
-                    if (current === targetMasterUid) return true;
-                    if (visited.has(current)) return false;
-                    visited.add(current);
-                    let m = new Officer(current);
-                    current = m.masterUid;
+                    if (current.id === targetMasterUid) return true;
+                    if (visited.has(current.id)) return false;
+                    visited.add(current.id);
+                    current = current.master;
                 }
                 return false;
             }
@@ -4326,34 +4324,32 @@
             /**
              * Change this busho's faction. Handles:
              * - Daimyo succession in old faction (if this busho was daimyo)
-             * - masterUid reassignment to new faction's daimyo
+             * - master reassignment to new faction's daimyo
              */
-            changeClan(newFactionId) {
+            changeClan(newClan) {
                 if (!this.data) return;
-                let oldFactionId = this.factionId;
+                let oldClan = this.clan;
 
-                if (this.isDaimyo && oldFactionId != null && oldFactionId !== newFactionId) {
+                if (this.isDaimyo && oldClan && oldClan.id !== newClan.id) {
                     this.isDaimyo = false;
-                    let candidates = world.officers.byFaction(oldFactionId)
-                        .filter(o => o.uid !== this.uid);
+                    let candidates = world.officers.byFaction(oldClan.id)
+                        .filter(o => o.id !== this.id);
                     if (candidates.length > 0) {
                         candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
                         let successor = candidates[0];
                         successor.isDaimyo = true;
-                        successor.masterUid = null;
-                        let oldClan = new Clan(oldFactionId);
-                        oldClan.daimyoUid = successor.uid;
-                        candidates.filter(o => o.masterUid === this.uid).forEach(o => {
-                            o.masterUid = successor.uid;
+                        successor.master = null;
+                        oldClan.daimyo = successor;
+                        candidates.filter(o => o.master?.id === this.id).forEach(o => {
+                            o.master = successor;
                         });
                         log(`⚔️ ${this.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
                     }
                 }
 
-                this.factionId = newFactionId;
-                let newClan = new Clan(newFactionId);
+                this.clan = newClan;
                 let newDaimyo = newClan.daimyo;
-                this.masterUid = newDaimyo ? newDaimyo.uid : null;
+                this.master = newDaimyo;
             }
 
             /**
@@ -4365,27 +4361,26 @@
             die() {
                 if (!this.data) return null;
 
-                let factionId = this.factionId;
+                let myClan = this.clan;
                 let wasDaimyo = this.isDaimyo;
-                let myMasterUid = this.masterUid;
+                let myMaster = this.master;
                 this.status = 'dead';
                 this.locationId = null;
 
                 if (wasDaimyo) {
                     this.isDaimyo = false;
-                    let fops = new Clan(factionId);
-                    let result = fops.electSuccessor();
+                    let result = myClan.electSuccessor();
 
                     if (!result) {
-                        let factionName = fops.name || '独立勢力';
-                        fops.dissolve();
+                        let factionName = myClan.name || '独立勢力';
+                        myClan.dissolve();
                         log(`💀 ${this.name}の死により、${factionName}は滅亡しました。`, 'warning');
                     }
 
                     return result;
                 } else {
                     this.subordinates.forEach(o => {
-                        o.masterUid = myMasterUid;
+                        o.master = myMaster;
                     });
 
                     return null;
@@ -4397,21 +4392,21 @@
              * - Circular reference prevention
              * @returns {boolean} True if assignment succeeded
              */
-            assignTo(newMasterUid) {
+            assignTo(newMaster) {
                 if (!this.data) return false;
                 let check = (uid, target) => {
-                    let subs = world.officers.alive.filter(o => o.masterUid === uid);
+                    let subs = world.officers.alive.filter(o => o.master?.id === uid);
                     for (let s of subs) {
-                        if (s.uid === target) return true;
-                        if (check(s.uid, target)) return true;
+                        if (s.id === target) return true;
+                        if (check(s.id, target)) return true;
                     }
                     return false;
                 };
-                if (check(this.uid, newMasterUid)) {
+                if (check(this.id, newMaster.id)) {
                     log(`${this.name}の配下を上司にすることはできません`, 'warning');
                     return false;
                 }
-                this.masterUid = newMasterUid;
+                this.master = newMaster;
                 return true;
             }
 
@@ -4422,7 +4417,7 @@
 
             /** Modify relation with another busho */
             modRelation(otherUid, amount) {
-                this._modRelation(this.uid, otherUid, amount);
+                this._modRelation(this.id, otherUid, amount);
             }
         }
 
@@ -4490,7 +4485,7 @@
              * @returns {Array}
              */
             clanCommanders(factionId) {
-                return this.commanders.filter(o => o.factionId === factionId);
+                return this.commanders.filter(o => o.clan?.id === factionId);
             }
 
             /** @returns {boolean} Is this a frontier (adjacent to enemy) */
@@ -4506,6 +4501,9 @@
             constructor(factionId) {
                 this.factionId = factionId;
             }
+
+            /** @returns {number} Clan ID (alias for factionId) */
+            get id() { return this.factionId; }
 
             /** @returns {object|null} Raw faction data */
             get data() {
@@ -4524,31 +4522,25 @@
             /** @param {string} val */
             set name(val) { let d = this.data; if (d) d.name = val; }
 
-            /** @returns {number|null} */
-            get daimyoUid() { let d = this.data; return d ? d.daimyoUid : null; }
-            /** @param {number} val */
-            set daimyoUid(val) { let d = this.data; if (d) d.daimyoUid = val; }
-
-            /** @returns {number|null} Parent/overlord faction ID */
-            get parentFactionId() { let d = this.data; return d ? d.parentFactionId : null; }
-            /** @param {number|null} val */
-            set parentFactionId(val) { let d = this.data; if (d) d.parentFactionId = val; }
-
             // --- Navigational Accessors ---
 
             /** @returns {Officer|null} Daimyo of this faction */
             get daimyo() {
-                let uid = this.daimyoUid;
-                if (!uid) return null;
-                let o = world.officers.byId(uid);
+                let d = this.data;
+                if (!d || !d.daimyoUid) return null;
+                let o = world.officers.byId(d.daimyoUid);
                 return (o && o.status === 'alive') ? o : null;
             }
+            /** @param {Officer|null} val */
+            set daimyo(val) { let d = this.data; if (d) d.daimyoUid = val ? val.id : null; }
 
-            /** @returns {number|null} Overlord faction ID, or null */
+            /** @returns {Clan|null} Overlord faction, or null */
             get overlord() {
-                let pid = this.parentFactionId;
-                return pid != null ? pid : null;
+                let d = this.data;
+                return (d && d.parentFactionId != null) ? new Clan(d.parentFactionId) : null;
             }
+            /** @param {Clan|null} val */
+            set overlord(val) { let d = this.data; if (d) d.parentFactionId = val ? val.id : null; }
 
             /** @returns {boolean} True if this faction is a vassal */
             get isVassal() {
@@ -4557,17 +4549,17 @@
 
             /** @returns {Array<Officer>} All alive officers */
             get officers() {
-                return world.officers.byFaction(this.factionId);
+                return world.officers.byFaction(this.id);
             }
 
             /** @returns {Array<Province>} Provinces owned by this faction */
             get provinces() {
-                return world.provinces.byFaction(this.factionId);
+                return world.provinces.byFaction(this.id);
             }
 
             /** @returns {Array<Clan>} Direct vassal factions */
             get vassals() {
-                return world.clans.vassalsOf(this.factionId);
+                return world.clans.vassalsOf(this.id);
             }
 
             // --- Private helpers ---
@@ -4589,25 +4581,25 @@
 
             _getLoyalty(officer) {
                 if (!officer.data) return 0;
-                let daimyo = new Clan(officer.factionId).daimyo;
-                if (!officer.masterUid || officer.isDaimyo) {
-                    return daimyo ? this._getRelation(officer.uid, daimyo.uid) : 100;
+                let daimyo = officer.clan?.daimyo;
+                if (!officer.master || officer.isDaimyo) {
+                    return daimyo ? this._getRelation(officer.id, daimyo.id) : 100;
                 }
-                let daimyoRel = daimyo ? this._getRelation(officer.uid, daimyo.uid) : 50;
-                if (daimyo && officer.masterUid === daimyo.uid) return daimyoRel;
-                let masterRel = this._getRelation(officer.uid, officer.masterUid);
+                let daimyoRel = daimyo ? this._getRelation(officer.id, daimyo.id) : 50;
+                if (daimyo && officer.master.id === daimyo.id) return daimyoRel;
+                let masterRel = this._getRelation(officer.id, officer.master.id);
                 return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
 
-            _removeAlliance(fid1, fid2) {
+            _removeAlliance(clan1, clan2) {
                 if (state.alliances) {
                     state.alliances = state.alliances.filter(a =>
-                        !((a.f1 == fid1 && a.f2 == fid2) || (a.f1 == fid2 && a.f2 == fid1))
+                        !((a.f1 == clan1.id && a.f2 == clan2.id) || (a.f1 == clan2.id && a.f2 == clan1.id))
                     );
                 }
                 world.provinces.all.forEach(p => {
-                    if (p.clanId == fid1) p.allies = p.allies.filter(id => id != fid2);
-                    if (p.clanId == fid2) p.allies = p.allies.filter(id => id != fid1);
+                    if (p.clanId == clan1.id) p.allies = p.allies.filter(id => id != clan2.id);
+                    if (p.clanId == clan2.id) p.allies = p.allies.filter(id => id != clan1.id);
                 });
             }
 
@@ -4618,12 +4610,12 @@
                 let current = this;
                 let visited = new Set();
                 while (current && current.data) {
-                    let pid = current.parentFactionId;
-                    if (pid == null) return false;
-                    if (pid == overlordId) return true;
-                    if (visited.has(pid)) return false;
-                    visited.add(pid);
-                    current = new Clan(pid);
+                    let parent = current.overlord;
+                    if (!parent) return false;
+                    if (parent.id == overlordId) return true;
+                    if (visited.has(parent.id)) return false;
+                    visited.add(parent.id);
+                    current = parent;
                 }
                 return false;
             }
@@ -4634,22 +4626,21 @@
              * Perform daimyo succession (voluntary abdication).
              * @returns {boolean} True if succession succeeded
              */
-            succeedDaimyo(newDaimyoUid) {
+            succeedDaimyo(newDaimyoOfficer) {
                 if (!this.data) return false;
                 let oldDaimyo = this.daimyo;
-                let newDaimyoOfficer = world.officers.byId(newDaimyoUid);
-                if (!oldDaimyo || !newDaimyoOfficer || oldDaimyo.uid === newDaimyoOfficer.uid) return false;
+                if (!oldDaimyo || !newDaimyoOfficer || oldDaimyo.id === newDaimyoOfficer.id) return false;
 
                 oldDaimyo.isDaimyo = false;
                 newDaimyoOfficer.isDaimyo = true;
-                newDaimyoOfficer.masterUid = null;
+                newDaimyoOfficer.master = null;
 
-                this.daimyoUid = newDaimyoOfficer.uid;
+                this.daimyo = newDaimyoOfficer;
                 this.name = newDaimyoOfficer.name + '家';
 
-                oldDaimyo.masterUid = newDaimyoOfficer.uid;
-                this.officers.filter(o => o.masterUid === oldDaimyo.uid && o.uid !== newDaimyoOfficer.uid).forEach(o => {
-                    o.masterUid = newDaimyoOfficer.uid;
+                oldDaimyo.master = newDaimyoOfficer;
+                this.officers.filter(o => o.master?.id === oldDaimyo.id && o.id !== newDaimyoOfficer.id).forEach(o => {
+                    o.master = newDaimyoOfficer;
                 });
 
                 return true;
@@ -4663,10 +4654,10 @@
             electSuccessor() {
                 if (!this.data) return null;
 
-                let deadDaimyo = world.officers.byId(this.daimyoUid);
+                let deadDaimyo = this.daimyo || world.officers.byId(this.data.daimyoUid);
                 if (!deadDaimyo || !deadDaimyo.data) return null;
 
-                let candidates = this.officers.filter(o => o.uid !== deadDaimyo.uid);
+                let candidates = this.officers.filter(o => o.id !== deadDaimyo.id);
                 if (candidates.length === 0) return null;
 
                 // --- Find best successor with family priority ---
@@ -4675,7 +4666,7 @@
                 let sortByStat = (arr) => arr.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
 
                 // 1. Children of dead daimyo
-                let children = candidates.filter(o => o.parentId === deadDaimyo.uid);
+                let children = candidates.filter(o => o.parentId === deadDaimyo.id);
                 if (children.length > 0) {
                     sortByStat(children);
                     successor = children[0];
@@ -4697,7 +4688,7 @@
                     let grandchildren = candidates.filter(o => {
                         if (!o.parentId) return false;
                         let parent = world.officers.byId(o.parentId);
-                        return parent && parent.parentId === deadDaimyo.uid;
+                        return parent && parent.parentId === deadDaimyo.id;
                     });
                     if (grandchildren.length > 0) {
                         sortByStat(grandchildren);
@@ -4714,7 +4705,7 @@
                 }
 
                 // --- Apply succession ---
-                this.succeedDaimyo(successor.uid);
+                this.succeedDaimyo(successor);
 
                 let result = { successor, isFamily, rebels: [], independents: [] };
 
@@ -4722,28 +4713,28 @@
                 if (!isFamily) {
                     // 1. Family claimants may rebel
                     let familyClaimants = this.officers.filter(o =>
-                        o.uid !== successor.uid && o.parentId === deadDaimyo.uid && o.age >= 15
+                        o.id !== successor.id && o.parentId === deadDaimyo.id && o.age >= 15
                     );
 
                     familyClaimants.forEach(claimant => {
                         let loyalty = this._getLoyalty(claimant);
                         let rebelChance = (60 - loyalty) + (claimant.cha - 40) * 0.3;
                         if (rebelChance > 0 && Math.random() * 100 < rebelChance) {
-                            let newFid = this._defectOfficer(claimant, deadDaimyo.name);
-                            if (newFid) result.rebels.push({ officer: claimant, newFactionId: newFid, reason: 'family' });
+                            let newClan = this._defectOfficer(claimant, deadDaimyo.name);
+                            if (newClan) result.rebels.push({ officer: claimant, newClan, reason: 'family' });
                         }
                     });
 
                     // 2. Low-loyalty members may defect
                     this.officers.filter(o =>
-                        o.uid !== successor.uid &&
-                        !familyClaimants.some(fc => fc.uid === o.uid)
+                        o.id !== successor.id &&
+                        !familyClaimants.some(fc => fc.id === o.id)
                     ).forEach(member => {
                         let loyalty = this._getLoyalty(member);
                         let defectChance = (30 - loyalty) * 1.5;
                         if (defectChance > 0 && Math.random() * 100 < defectChance) {
-                            let newFid = this._defectOfficer(member, null);
-                            if (newFid) result.rebels.push({ officer: member, newFactionId: newFid, reason: 'loyalty' });
+                            let newClan = this._defectOfficer(member, null);
+                            if (newClan) result.rebels.push({ officer: member, newClan, reason: 'loyalty' });
                         }
                     });
 
@@ -4753,13 +4744,13 @@
                         let vassalDaimyo = vassal.daimyo;
                         if (!vassalDaimyo) return;
 
-                        let relation = this._getRelation(vassalDaimyo.uid, successor.uid);
+                        let relation = this._getRelation(vassalDaimyo.id, successor.id);
                         let independenceChance = (40 - relation) * 2;
                         if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
-                            vassal.parentFactionId = null;
-                            this._removeAlliance(vassal.factionId, this.factionId);
-                            this._modRelation(vassalDaimyo.uid, successor.uid, -30);
-                            result.independents.push(vassal.factionId);
+                            vassal.overlord = null;
+                            this._removeAlliance(vassal, this);
+                            this._modRelation(vassalDaimyo.id, successor.id, -30);
+                            result.independents.push(vassal);
                         }
                     });
                 }
@@ -4769,7 +4760,7 @@
 
             /**
              * Internal: defect an officer into a new independent faction.
-             * @returns {number|null} New faction ID
+             * @returns {Clan|null} New clan
              */
             _defectOfficer(officer, inheritedName) {
                 if (!officer.data) return null;
@@ -4777,23 +4768,22 @@
                     ? inheritedName + '家(正統)'
                     : officer.name + '軍';
 
-                let newClan = world.clans.create(officer.uid, factionName);
-                let newFid = newClan.factionId;
+                let newClan = world.clans.create(officer.id, factionName);
 
                 let followers = this.officers.filter(o =>
-                    o.masterUid === officer.uid && o.uid !== officer.uid
+                    o.master?.id === officer.id && o.id !== officer.id
                 );
 
                 officer.isDaimyo = true;
-                officer.factionId = newFid;
-                officer.masterUid = null;
+                officer.clan = newClan;
+                officer.master = null;
 
                 followers.forEach(f => {
-                    f.factionId = newFid;
-                    f.masterUid = officer.uid;
+                    f.clan = newClan;
+                    f.master = officer;
                 });
 
-                return newFid;
+                return newClan;
             }
 
             /**
@@ -4802,8 +4792,8 @@
             releaseVassals() {
                 this.vassals.forEach(vassal => {
                     if (!vassal.data) return;
-                    vassal.parentFactionId = null;
-                    this._removeAlliance(vassal.factionId, this.factionId);
+                    vassal.overlord = null;
+                    this._removeAlliance(vassal, this);
                     log(`${vassal.name} は宗主滅亡により独立しました。`, 'info');
                 });
             }
@@ -4813,7 +4803,7 @@
              */
             dissolve() {
                 this.releaseVassals();
-                world.clans.delete(this.factionId);
+                world.clans.delete(this.id);
             }
         }
 
