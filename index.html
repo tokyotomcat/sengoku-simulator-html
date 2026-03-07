@@ -4105,6 +4105,28 @@
         }
 
         function setBushoFaction(busho, newFactionId) {
+            let oldFactionId = busho.factionId;
+            // If this busho was a daimyo, trigger succession in old faction
+            if (busho.isDaimyo && oldFactionId != null && oldFactionId !== newFactionId) {
+                busho.isDaimyo = false;
+                // Reassign subordinates in old faction
+                let candidates = allBushos.filter(b =>
+                    b.factionId === oldFactionId && b.status === 'alive' && b.uid !== busho.uid
+                );
+                if (candidates.length > 0) {
+                    candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                    let successor = candidates[0];
+                    successor.isDaimyo = true;
+                    successor.masterUid = null;
+                    if (state.factions[oldFactionId]) {
+                        state.factions[oldFactionId].daimyoUid = successor.uid;
+                    }
+                    candidates.forEach(c => {
+                        if (c.uid !== successor.uid) c.masterUid = successor.uid;
+                    });
+                    log(`⚔️ ${busho.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
+                }
+            }
             busho.factionId = newFactionId;
             // Reset masterUid to new faction's daimyo
             let newDaimyo = getDaimyo(newFactionId);
@@ -6849,57 +6871,38 @@
 
         // Helper to check for Daimyo Fall Consequences
         function checkDaimyoFallConsequences(fallenFactionId, conquerorFactionId) {
+            // Successor election is already handled by setBushoStatus.
+            // This function handles the consequences: rally or total collapse.
             let remainingBushos = allBushos.filter(b => b.factionId === fallenFactionId && b.status === 'alive' && b.isDiscovered);
+            let currentDaimyo = getDaimyo(fallenFactionId);
 
-            if (remainingBushos.length > 0) {
-                // Sort by total stats (war + int + cha) to find the most capable successor
-                remainingBushos.sort((a, b) => (b.war + b.int + b.cha) - (a.war + a.int + a.cha));
-                let successor = remainingBushos[0];
-
-                successor.isDaimyo = true;
-                remainingBushos.forEach(b => { if (b !== successor) b.isDaimyo = false; });
-
-                // Update faction registry
-                if (state.factions[fallenFactionId]) {
-                    state.factions[fallenFactionId].daimyoUid = successor.uid;
-                    state.factions[fallenFactionId].name = successor.name + "家";
-                }
-
-                log(`主君を失った旧勢力は、${successor.name}を新たな大名として推戴しました！`, 'history');
-
-                if (PLAYER_ID === fallenFactionId) {
-                    log(`あなたは今日から ${successor.name} としてプレイを続行します。`, 'history');
-                }
-
-                // Rally: check if faction still has territory
+            if (remainingBushos.length > 0 && currentDaimyo) {
+                // Faction survived with a new daimyo — check territory
                 let hasTerritory = mapData.some(p => p.factionId === fallenFactionId);
                 if (!hasTerritory) {
                     // Faction lost all territory — rally to daimyo's location or allied territory
-                    let daimyoLoc = successor.location;
+                    let daimyoLoc = currentDaimyo.location;
                     let rallyPoint = daimyoLoc;
 
-                    // If daimyo's current location is not friendly, find allied territory
                     let daimyoProv = mapData.find(p => p.id === daimyoLoc);
                     if (!daimyoProv || (daimyoProv.factionId !== fallenFactionId)) {
-                        // Find an allied province to rally to
                         let factionProv = mapData.find(mp => mp.factionId === fallenFactionId);
                         let allies = factionProv ? factionProv.allies : (state.factions[fallenFactionId] ? state.factions[fallenFactionId].allies || [] : []);
                         let alliedProv = mapData.find(p => allies.includes(p.factionId));
                         if (alliedProv) {
                             rallyPoint = alliedProv.id;
                         } else if (daimyoProv) {
-                            rallyPoint = daimyoProv.id; // Stay where they are
+                            rallyPoint = daimyoProv.id;
                         }
                     }
 
-                    // Move all remaining busho to rally point
                     remainingBushos.forEach(b => {
                         moveBusho(b, rallyPoint);
                     });
 
                     log(`${getFactionName(fallenFactionId)} は全領土を失いましたが、残党は${mapData.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
                 }
-            } else {
+            } else if (remainingBushos.length === 0) {
                 // Total collapse - transfer provinces and bushos to conqueror
                 mapData.filter(p => p.factionId === fallenFactionId).forEach(p => {
                     p.factionId = conquerorFactionId;
@@ -6908,9 +6911,7 @@
                 allBushos.filter(b => b.factionId === fallenFactionId && b.status === 'alive').forEach(b => {
                     setBushoFaction(b, conquerorFactionId);
                 });
-                // Release vassals before removing faction
                 cleanupFactionVassals(fallenFactionId);
-                // Remove defunct faction from registry
                 delete state.factions[fallenFactionId];
             }
         }
@@ -6934,13 +6935,18 @@
                 // 1. Swap Daimyo flags
                 oldDaimyo.isDaimyo = false;
                 newDaimyo.isDaimyo = true;
+                newDaimyo.masterUid = null;
 
-                // 2. Update faction registry (no need to rewrite all factionId references!)
+                // 2. Update faction registry
                 if (state.factions[PLAYER_ID]) {
                     state.factions[PLAYER_ID].daimyoUid = newDaimyo.uid;
                     state.factions[PLAYER_ID].name = newDaimyo.name + "家";
                 }
-                // PLAYER_ID remains the same!
+
+                // 3. Reassign masterUid: old daimyo and all members now serve new daimyo
+                allBushos.filter(b => b.factionId === PLAYER_ID && b.status === 'alive' && b.uid !== newDaimyo.uid).forEach(b => {
+                    b.masterUid = newDaimyo.uid;
+                });
 
                 newDaimyo.acted = true;
                 log(`【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
@@ -6953,8 +6959,7 @@
                 if (p.gold < hireCost) { alert(`資金不足(必要${hireCost})`); return; }
 
                 p.gold -= hireCost;
-                busho.factionId = PLAYER_ID;
-                busho.lordId = getDaimyo(PLAYER_ID) ? getDaimyo(PLAYER_ID).uid : null;
+                setBushoFaction(busho, PLAYER_ID);
                 busho.acted = true;
                 log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
             }
@@ -7974,14 +7979,12 @@
 
                     if (isLast) {
                         targetP.factionId = toFaction;
-                        targetBusho.isDaimyo = false;
-                        setBushoFaction(targetBusho, toFaction);
+                        setBushoFaction(targetBusho, toFaction); // handles isDaimyo succession
                         let newDaimyo = getDaimyo(toFaction);
                         if (newDaimyo) modRelation(targetBusho.uid, newDaimyo.uid, 60);
                     } else {
-                        setBushoFaction(targetBusho, toFaction);
+                        setBushoFaction(targetBusho, toFaction); // handles isDaimyo succession
                         moveBusho(targetBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
-                        targetBusho.isDaimyo = false;
                         let newDaimyo = getDaimyo(toFaction);
                         if (newDaimyo) modRelation(targetBusho.uid, newDaimyo.uid, 60);
                     }
@@ -8282,12 +8285,10 @@
 
                     if (isLast && targetP) {
                         targetP.factionId = toFaction;
-                        senderBusho.isDaimyo = false;
-                        setBushoFaction(senderBusho, toFaction);
+                        setBushoFaction(senderBusho, toFaction); // handles isDaimyo succession
                     } else if (targetP) {
-                        setBushoFaction(senderBusho, toFaction);
+                        setBushoFaction(senderBusho, toFaction); // handles isDaimyo succession
                         moveBusho(senderBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
-                        senderBusho.isDaimyo = false;
                     }
 
                     let newDaimyo = getDaimyo(toFaction);
@@ -8512,27 +8513,30 @@
         }
 
         function ensureDaimyoExists() {
-            // Check each faction in the registry
+            // Fallback check: if setBushoStatus didn't fire (e.g. edge cases), ensure each faction has a daimyo
             for (let fid in state.factions) {
                 let faction = state.factions[fid];
                 let daimyo = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
 
                 if (!daimyo) {
-                    // Daimyo is dead; promote best candidate
                     let factionBushos = allBushos.filter(b => b.factionId === parseInt(fid) && b.status === 'alive');
                     if (factionBushos.length === 0) continue;
 
-                    factionBushos.sort((a, b) => (b.cha + b.amb) - (a.cha + a.amb));
+                    // Use same criteria as setBushoStatus: cha + int
+                    factionBushos.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
                     let newDaimyo = factionBushos[0];
                     newDaimyo.isDaimyo = true;
+                    newDaimyo.masterUid = null;
 
-                    // Update faction registry
                     faction.daimyoUid = newDaimyo.uid;
                     faction.name = newDaimyo.name + "家";
 
-                    if (parseInt(fid) === PLAYER_ID || PLAYER_ID === -1) {
-                        log(`【継承】${faction.name}: 当主不在のため、${newDaimyo.name} が新たな当主となりました！`, 'info');
-                    }
+                    // Reassign all members' masterUid to new daimyo
+                    factionBushos.forEach(b => {
+                        if (b.uid !== newDaimyo.uid) {
+                            b.masterUid = newDaimyo.uid;
+                        }
+                    });
                 }
             }
         }
@@ -8764,6 +8768,15 @@
 
             // Determine Roles
             let newRebelFactionId = createFaction(governor.uid, governor.name + "軍");
+
+            // Fix loyalist masterUid: if their master joined the rebellion, reassign to daimyo
+            let rebelUids = new Set(rebels.map(r => r.uid));
+            let daimyo = getDaimyo(p.factionId);
+            loyalists.forEach(loy => {
+                if (loy.masterUid && rebelUids.has(loy.masterUid)) {
+                    loy.masterUid = daimyo ? daimyo.uid : null;
+                }
+            });
 
             if (daimyoInCastle) {
                 // A. Loyalists Defend (Daimyo holds Castle)
@@ -9405,12 +9418,18 @@
                         // 1. Swap Daimyo flags
                         oldDaimyo.isDaimyo = false;
                         newDaimyo.isDaimyo = true;
+                        newDaimyo.masterUid = null;
 
-                        // 2. Update faction registry (no need to rewrite all factionId references!)
+                        // 2. Update faction registry
                         if (state.factions[p.factionId]) {
                             state.factions[p.factionId].daimyoUid = newDaimyo.uid;
                             state.factions[p.factionId].name = newDaimyo.name + "家";
                         }
+
+                        // 3. Reassign masterUid chains
+                        allBushos.filter(b => b.factionId === p.factionId && b.status === 'alive' && b.uid !== newDaimyo.uid).forEach(b => {
+                            b.masterUid = newDaimyo.uid;
+                        });
 
                         oldDaimyo.acted = true;
                         log(`[AI] 【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
@@ -11663,8 +11682,6 @@
                                     } else {
                                         // Captured by winnerFactionId
                                         let wasDaimyo = c.isDaimyo;
-                                        c.isDaimyo = false;
-                                        if (wasDaimyo) daimyoFell = true;
 
                                         if (winnerFactionId === PLAYER_ID) {
                                             this.pendingCaptives.push(c);
@@ -11673,11 +11690,12 @@
                                         } else {
                                             let oldBoss = getDaimyo(c.factionId);
                                             if (oldBoss) modRelation(c.uid, oldBoss.uid, -50);
-                                            setBushoFaction(c, winnerFactionId);
+                                            setBushoFaction(c, winnerFactionId); // handles isDaimyo succession
                                             moveBusho(c, this.targetProvince.id);
                                             captured.push(c);
                                             setBushoStatus(c, 'alive');
                                         }
+                                        if (wasDaimyo) daimyoFell = true;
                                     }
                                 }
                             });
@@ -11694,12 +11712,11 @@
                                 let oldBoss = getDaimyo(nc.factionId);
                                 if (oldBoss) modRelation(nc.uid, oldBoss.uid, -30);
                                 let wasDaimyo = nc.isDaimyo;
-                                nc.isDaimyo = false;
-                                if (wasDaimyo) daimyoFell = true;
-                                setBushoFaction(nc, winnerFactionId);
+                                setBushoFaction(nc, winnerFactionId); // handles isDaimyo succession
                                 moveBusho(nc, this.targetProvince.id);
                                 captured.push(nc);
                                 setBushoStatus(nc, 'alive');
+                                if (wasDaimyo) daimyoFell = true;
                             }
                         });
 
@@ -11787,7 +11804,6 @@
                                     if (Math.random() < 0.5) {
                                         // Captured by defender (targetProvince.factionId)
                                         let wasDaimyo = c.isDaimyo;
-                                        c.isDaimyo = false;
 
                                         if (this.targetProvince.factionId === PLAYER_ID) {
                                             this.pendingCaptives.push(c);
@@ -11795,7 +11811,7 @@
                                         } else {
                                             let oldDaimyo = getDaimyo(c.factionId);
                                             if (oldDaimyo) modRelation(c.uid, oldDaimyo.uid, -40);
-                                            setBushoFaction(c, this.targetProvince.factionId);
+                                            setBushoFaction(c, this.targetProvince.factionId); // handles isDaimyo succession
                                             moveBusho(c, this.targetProvince.id);
                                             setBushoStatus(c, 'alive');
                                         }
