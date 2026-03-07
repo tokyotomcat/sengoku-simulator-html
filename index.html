@@ -5196,9 +5196,9 @@
 
                 // Pass 2: Resolve name-based references to UIDs
                 const lookup = {};
-                allBushos.forEach(b => { lookup[b.name] = b.uid; });
+                state.allBushos.forEach(b => { lookup[b.name] = b.uid; });
 
-                allBushos.forEach(b => {
+                state.allBushos.forEach(b => {
                     b.parentId = b.parentName ? lookup[b.parentName] : null;
 
                     if (b.isDaimyo) {
@@ -5213,12 +5213,12 @@
 
                 // Pass 3: Create clans and remap factionIds from daimyo UID to stable clan ID
                 let uidToClanId = {};
-                allBushos.filter(b => b.isDaimyo).forEach(b => {
+                state.allBushos.filter(b => b.isDaimyo).forEach(b => {
                     let officer = new Officer(b.uid);
                     let clan = this.addClan(officer, b.name + "家");
                     uidToClanId[b.uid] = clan.id;
                 });
-                allBushos.forEach(b => {
+                state.allBushos.forEach(b => {
                     if (b.factionId != null && uidToClanId[b.factionId] !== undefined) {
                         b.factionId = uidToClanId[b.factionId];
                     }
@@ -5227,7 +5227,7 @@
                 // Pass 4: Initialize provinces and assign troops
                 Object.entries(PROVINCES).forEach(([id, hist]) => {
                     let provinceId = parseInt(id);
-                    let localDaimyo = allBushos.find(b => b.location === provinceId && b.isDaimyo);
+                    let localDaimyo = state.allBushos.find(b => b.location === provinceId && b.isDaimyo);
 
                     let prov = this.addProvince({
                         name: hist.name,
