@@ -4777,20 +4777,20 @@
         class OfficerRepository {
             // --- Relation Management ---
 
-            /** Get relation value between two officers */
-            getRelation(uid1, uid2) {
-                if (uid1 === uid2) return 100;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+            /** Get relation value from one officer toward another */
+            getRelation(fromUid, toUid) {
+                if (fromUid === toUid) return 100;
+                let k = `${fromUid}-${toUid}`;
                 if (!state.relations) state.relations = {};
                 if (state.relations[k] === undefined) state.relations[k] = 50;
                 return state.relations[k];
             }
 
-            /** Modify relation between two officers */
-            modRelation(uid1, uid2, val) {
-                if (uid1 === uid2) return;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                let cur = this.getRelation(uid1, uid2);
+            /** Modify relation from one officer toward another */
+            modRelation(fromUid, toUid, val) {
+                if (fromUid === toUid) return;
+                let k = `${fromUid}-${toUid}`;
+                let cur = this.getRelation(fromUid, toUid);
                 state.relations[k] = Math.max(0, Math.min(100, cur + val));
             }
 
