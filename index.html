@@ -5166,7 +5166,7 @@
                     year: 1, month: 1, isEndOfMonth: false, gameOver: false,
                     selectingTarget: false, sourceProvinceId: null,
                     activeBushoUid: null, followers: [], turnOrder: [],
-                    mailbox: [], pendingBattles: [],
+                    pendingBattles: [],
                     factions: {}, activeWars: [], spies: {},
                     provinces: [], officers: []
                 });
@@ -6072,6 +6072,26 @@
                     }
                 }
                 delete state.playerInbox;
+
+                // Migration: move state.mailbox items to faction/busho inboxes
+                if (state.mailbox && state.mailbox.length > 0) {
+                    state.mailbox.forEach(mail => {
+                        if (mail.type === 'bribe_req') {
+                            let targetB = allBushos.find(b => b.uid === mail.targetUid);
+                            if (targetB) {
+                                if (!targetB.inbox) targetB.inbox = [];
+                                targetB.inbox.push(mail);
+                            }
+                        } else {
+                            let faction = state.factions[mail.toFactionId];
+                            if (faction) {
+                                if (!faction.inbox) faction.inbox = [];
+                                faction.inbox.push(mail);
+                            }
+                        }
+                    });
+                }
+                delete state.mailbox;
 
                 // Hide start screen, show game
                 document.getElementById('start-screen').style.display = 'none';
@@ -8622,90 +8642,53 @@
             mailObj.openMonth = openMonth;
             mailObj.openIsEndOfMonth = openIsEndOfMonth;
 
-            if (!state.mailbox) state.mailbox = [];
-            state.mailbox.push(mailObj);
+            if (mailObj.type === 'bribe_req') {
+                // Route directly to Busho's personal inbox
+                let targetB = allBushos.find(b => b.uid === mailObj.targetUid);
+                if (targetB) {
+                    if (!targetB.inbox) targetB.inbox = [];
+                    targetB.inbox.push(mailObj);
+                }
+            } else {
+                // Route to faction inbox
+                let faction = state.factions[mailObj.toFactionId];
+                if (faction) {
+                    if (!faction.inbox) faction.inbox = [];
+                    faction.inbox.push(mailObj);
+                }
+            }
+        }
+
+        function isMailReady(mail) {
+            if (state.year > mail.openYear) return true;
+            if (state.year === mail.openYear) {
+                if (state.month > mail.openMonth) return true;
+                if (state.month === mail.openMonth) {
+                    if (state.isEndOfMonth) return true;
+                    if (!mail.openIsEndOfMonth) return true;
+                }
+            }
+            return false;
         }
 
         async function processMailboxAsync() {
-            if (!state.mailbox || state.mailbox.length === 0) {
-                let playerFaction = state.factions[PLAYER_ID];
-                if (playerFaction && playerFaction.inbox && playerFaction.inbox.length > 0) {
-                    await showMailboxListOverlayAsync();
-                }
-                return;
-            }
+            // Process AI faction inboxes
+            for (let fid in state.factions) {
+                if (parseInt(fid) === PLAYER_ID) continue;
+                let faction = state.factions[fid];
+                if (!faction.inbox || faction.inbox.length === 0) continue;
 
-            let mailProcessedThisLoop = true;
-
-            while (mailProcessedThisLoop) {
-                mailProcessedThisLoop = false;
-                let processingMail = [];
-                let remainingMail = [];
-
-                for (let mail of state.mailbox) {
-                    let isReady = false;
-                    if (state.year > mail.openYear) {
-                        isReady = true;
-                    } else if (state.year === mail.openYear) {
-                        if (state.month > mail.openMonth) {
-                            isReady = true;
-                        } else if (state.month === mail.openMonth) {
-                            if (state.isEndOfMonth) {
-                                if (mail.openIsEndOfMonth || !mail.openIsEndOfMonth) isReady = true;
-                            } else {
-                                if (!mail.openIsEndOfMonth) isReady = true;
-                            }
-                        }
-                    }
-
-                    if (isReady) {
-                        processingMail.push(mail);
-                    } else {
-                        remainingMail.push(mail);
-                    }
-                }
-
-                state.mailbox = remainingMail;
-                if (processingMail.length === 0) break;
-
-                mailProcessedThisLoop = true;
-
-                // Route mail to faction inbox or busho inbox
-                for (let mail of processingMail) {
-                    if (mail.type === 'bribe_req') {
-                        // Route directly to Busho's personal inbox
-                        let targetB = allBushos.find(b => b.uid === mail.targetUid);
-                        if (targetB) {
-                            if (!targetB.inbox) targetB.inbox = [];
-                            targetB.inbox.push(mail);
-                        }
-                    } else {
-                        // Route to faction inbox
-                        let faction = state.factions[mail.toFactionId];
-                        if (faction) {
-                            if (!faction.inbox) faction.inbox = [];
-                            faction.inbox.push(mail);
-                        }
-                    }
-                }
-
-                // Process AI faction inboxes immediately
-                for (let fid in state.factions) {
-                    if (parseInt(fid) === PLAYER_ID) continue;
-                    let faction = state.factions[fid];
-                    if (faction.inbox && faction.inbox.length > 0) {
-                        faction.inbox.forEach(mail => evaluateMailboxActionAI(mail));
-                        faction.inbox = [];
-                    }
-                }
+                let ready = faction.inbox.filter(m => isMailReady(m));
+                faction.inbox = faction.inbox.filter(m => !isMailReady(m));
+                ready.forEach(mail => evaluateMailboxActionAI(mail));
             }
 
             // Process all Busho individual mailboxes (e.g. bribes)
             processBushoMailboxes();
 
-            // Show mailbox if player faction has unread messages
+            // Show mailbox if player faction has ready mail
             let playerFaction = state.factions[PLAYER_ID];
-            if (playerFaction && playerFaction.inbox && playerFaction.inbox.length > 0) {
+            if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => isMailReady(m))) {
                 await showMailboxListOverlayAsync();
             }
         }
@@ -8713,12 +8696,13 @@
         function processBushoMailboxes() {
             allBushos.forEach(busho => {
                 if (busho.inbox && busho.inbox.length > 0) {
-                    busho.inbox.forEach(mail => {
+                    let ready = busho.inbox.filter(m => isMailReady(m));
+                    busho.inbox = busho.inbox.filter(m => !isMailReady(m));
+                    ready.forEach(mail => {
                         if (mail.type === 'bribe_req') {
                             evaluateBushoInbox(busho, mail);
                         }
                     });
-                    busho.inbox = [];
                 }
             });
         }
@@ -8903,10 +8887,11 @@
             const btn = document.getElementById('sys-mailbox-btn');
             const badge = document.getElementById('sys-mailbox-badge');
             let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
-            if (playerInbox && playerInbox.length > 0) {
+            let readyCount = playerInbox ? playerInbox.filter(m => isMailReady(m)).length : 0;
+            if (readyCount > 0) {
                 btn.style.display = 'block';
                 badge.style.display = 'flex';
-                badge.innerText = playerInbox.length;
+                badge.innerText = readyCount;
             } else {
                 btn.style.display = 'block'; // Keep button visible even if empty
                 badge.style.display = 'none';
@@ -8940,12 +8925,13 @@
             document.getElementById('mailbox-detail-actions').innerHTML = '';
 
             let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
-            if (!playerInbox || playerInbox.length === 0) {
+            let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
+            if (readyMail.length === 0) {
                 container.innerHTML = '<div style="padding: 20px; text-align: center; color: #aaa;">未読の書状はありません</div>';
                 return;
             }
 
-            playerInbox.forEach((mail, index) => {
+            readyMail.forEach((mail, index) => {
                 let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
                 let factionName = getFactionName(mail.fromFactionId);
                 let title = "書状";
@@ -8991,7 +8977,8 @@
 
         function selectMail(index) {
             let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
-            let mail = playerInbox[index];
+            let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
+            let mail = readyMail[index];
             if (!mail) return;
 
             let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
@@ -9063,9 +9050,10 @@
 
         function handleMailAction(index, accept) {
             let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
-            if (!playerInbox || !playerInbox[index]) return;
+            let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
+            if (!readyMail[index]) return;
 
-            let mail = playerInbox[index];
+            let mail = readyMail[index];
 
             let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
             let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
@@ -9195,8 +9183,9 @@
                 }
             }
 
-            // Remove the processed mail from the inbox
-            playerInbox.splice(index, 1);
+            // Remove the processed mail from the faction inbox
+            let actualIndex = playerInbox.indexOf(mail);
+            if (actualIndex !== -1) playerInbox.splice(actualIndex, 1);
 
             // Update UI visually
             updateMailboxBadge();
