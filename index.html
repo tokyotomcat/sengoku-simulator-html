@@ -4250,23 +4250,6 @@
                 return lid != null ? new Province(lid) : null;
             }
 
-            // --- Private helpers ---
-
-            _getRelation(uid1, uid2) {
-                if (uid1 === uid2) return 100;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                if (!state.relations) state.relations = {};
-                if (state.relations[k] === undefined) state.relations[k] = 50;
-                return state.relations[k];
-            }
-
-            _modRelation(uid1, uid2, val) {
-                if (uid1 === uid2) return;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                let cur = this._getRelation(uid1, uid2);
-                state.relations[k] = Math.max(0, Math.min(100, cur + val));
-            }
-
             // --- Read Operations ---
 
             /** @returns {number} Loyalty value (weighted master + daimyo relation) */
@@ -4274,11 +4257,11 @@
                 if (!this.data) return 0;
                 let daimyo = this.clan ? this.clan.daimyo : null;
                 if (!this.master || this.isDaimyo) {
-                    return daimyo ? this._getRelation(this.id, daimyo.id) : 100;
+                    return daimyo ? world.officers.getRelation(this.id, daimyo.id) : 100;
                 }
-                let daimyoRel = daimyo ? this._getRelation(this.id, daimyo.id) : 50;
+                let daimyoRel = daimyo ? world.officers.getRelation(this.id, daimyo.id) : 50;
                 if (daimyo && this.master.id === daimyo.id) return daimyoRel;
-                let masterRel = this._getRelation(this.id, this.master.id);
+                let masterRel = world.officers.getRelation(this.id, this.master.id);
                 return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
 
@@ -4302,7 +4285,7 @@
 
             /** @returns {number} Relation with another busho */
             getRelation(otherUid) {
-                return this._getRelation(this.id, otherUid);
+                return world.officers.getRelation(this.id, otherUid);
             }
 
             /** @returns {boolean} True if this busho is a descendant of the given master */
@@ -4417,7 +4400,7 @@
 
             /** Modify relation with another busho */
             modRelation(otherUid, amount) {
-                this._modRelation(this.id, otherUid, amount);
+                world.officers.modRelation(this.id, otherUid, amount);
             }
         }
 
@@ -4563,30 +4546,15 @@
 
             // --- Private helpers ---
 
-            _getRelation(uid1, uid2) {
-                if (uid1 === uid2) return 100;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                if (!state.relations) state.relations = {};
-                if (state.relations[k] === undefined) state.relations[k] = 50;
-                return state.relations[k];
-            }
-
-            _modRelation(uid1, uid2, val) {
-                if (uid1 === uid2) return;
-                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
-                let cur = this._getRelation(uid1, uid2);
-                state.relations[k] = Math.max(0, Math.min(100, cur + val));
-            }
-
             _getLoyalty(officer) {
                 if (!officer.data) return 0;
                 let daimyo = officer.clan?.daimyo;
                 if (!officer.master || officer.isDaimyo) {
-                    return daimyo ? this._getRelation(officer.id, daimyo.id) : 100;
+                    return daimyo ? world.officers.getRelation(officer.id, daimyo.id) : 100;
                 }
-                let daimyoRel = daimyo ? this._getRelation(officer.id, daimyo.id) : 50;
+                let daimyoRel = daimyo ? world.officers.getRelation(officer.id, daimyo.id) : 50;
                 if (daimyo && officer.master.id === daimyo.id) return daimyoRel;
-                let masterRel = this._getRelation(officer.id, officer.master.id);
+                let masterRel = world.officers.getRelation(officer.id, officer.master.id);
                 return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
 
@@ -4743,12 +4711,12 @@
                         let vassalDaimyo = vassal.daimyo;
                         if (!vassalDaimyo) return;
 
-                        let relation = this._getRelation(vassalDaimyo.id, successor.id);
+                        let relation = world.officers.getRelation(vassalDaimyo.id, successor.id);
                         let independenceChance = (40 - relation) * 2;
                         if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
                             vassal.overlord = null;
                             this._removeAlliance(vassal, this);
-                            this._modRelation(vassalDaimyo.id, successor.id, -30);
+                            world.officers.modRelation(vassalDaimyo.id, successor.id, -30);
                             result.independents.push(vassal);
                         }
                     });
@@ -4807,6 +4775,25 @@
         }
 
         class OfficerRepository {
+            // --- Relation Management ---
+
+            /** Get relation value between two officers */
+            getRelation(uid1, uid2) {
+                if (uid1 === uid2) return 100;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                if (!state.relations) state.relations = {};
+                if (state.relations[k] === undefined) state.relations[k] = 50;
+                return state.relations[k];
+            }
+
+            /** Modify relation between two officers */
+            modRelation(uid1, uid2, val) {
+                if (uid1 === uid2) return;
+                let k = (uid1 < uid2) ? `${uid1}-${uid2}` : `${uid2}-${uid1}`;
+                let cur = this.getRelation(uid1, uid2);
+                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+            }
+
             // --- Public API ---
 
             /** @returns {Array<Officer>} All busho (all statuses) */
