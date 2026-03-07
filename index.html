@@ -4249,12 +4249,12 @@
             get loyalty() {
                 let d = this.data;
                 if (!d) return 0;
-                let lord = this.faction ? this.faction.lord : null;
+                let daimyo = this.faction ? this.faction.daimyo : null;
                 if (!d.masterUid || d.isDaimyo) {
-                    return lord ? this._getRelation(d.uid, lord.uid) : 100;
+                    return daimyo ? this._getRelation(d.uid, daimyo.uid) : 100;
                 }
-                let daimyoRel = lord ? this._getRelation(d.uid, lord.uid) : 50;
-                if (lord && d.masterUid === lord.uid) return daimyoRel;
+                let daimyoRel = daimyo ? this._getRelation(d.uid, daimyo.uid) : 50;
+                if (daimyo && d.masterUid === daimyo.uid) return daimyoRel;
                 let masterRel = this._getRelation(d.uid, d.masterUid);
                 return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
@@ -4535,12 +4535,12 @@
             get name() {
                 let d = this.data;
                 if (d) return d.name;
-                let lord = this.lord;
-                return lord ? lord.data.name + '家' : '独立勢力';
+                let daimyo = this.daimyo;
+                return daimyo ? daimyo.data.name + '家' : '独立勢力';
             }
 
-            /** @returns {Busho|null} Lord (Daimyo) of this faction */
-            get lord() {
+            /** @returns {Busho|null} Daimyo of this faction */
+            get daimyo() {
                 let raw = this._getDaimyo(this.factionId);
                 return raw ? new Busho(raw.uid) : null;
             }
