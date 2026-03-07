@@ -4252,17 +4252,18 @@
                 return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
             }
 
-            /** @returns {Array} Direct subordinates (alive busho objects) */
+            /** @returns {Array<Officer>} Direct subordinates (alive) */
             get subordinates() {
-                return world.officers._filterRaw(b => b.masterUid === this.uid && b.status === 'alive');
+                return world.officers._filterRaw(b => b.masterUid === this.uid && b.status === 'alive')
+                    .map(b => new Officer(b.uid));
             }
 
-            /** @returns {Array} All descendants (recursive, alive) */
+            /** @returns {Array<Officer>} All descendants (recursive, alive) */
             get descendants() {
                 let result = [];
                 let collect = (uid) => {
                     world.officers._filterRaw(b => b.masterUid === uid && b.status === 'alive').forEach(sub => {
-                        result.push(sub);
+                        result.push(new Officer(sub.uid));
                         collect(sub.uid);
                     });
                 };
@@ -4452,9 +4453,10 @@
             /** @returns {Array<Province>} Adjacent provinces */
             get adjacents() { return this.adjacentIds.map(id => new Province(id)); }
 
-            /** @returns {Array} All commanders in this province */
+            /** @returns {Array<Officer>} All commanders in this province */
             get commanders() {
-                return world.officers._filterRaw(c => c.location === this.id && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
+                return world.officers._filterRaw(c => c.location === this.id && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
+                    .map(c => new Officer(c.uid));
             }
 
             /**
@@ -4463,7 +4465,8 @@
              * @returns {Array}
              */
             clanCommanders(factionId) {
-                return world.officers._filterRaw(c => c.location === this.id && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
+                return world.officers._filterRaw(c => c.location === this.id && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered)
+                    .map(c => new Officer(c.uid));
             }
 
             /** @returns {boolean} Is this a frontier (adjacent to enemy) */
@@ -4542,16 +4545,22 @@
                 return this.overlord != null;
             }
 
-            /** @returns {Array} All alive officers (busho data objects) */
+            /** @returns {Array<Officer>} All alive officers as Officer instances */
             get officers() {
+                return this._officersRaw.map(b => new Officer(b.uid));
+            }
+
+            /** @returns {Array} Internal: raw alive officer data objects for mutation */
+            get _officersRaw() {
                 return world.officers._filterRaw(b =>
                     b.factionId === this.factionId && b.status === 'alive'
                 );
             }
 
-            /** @returns {Array} Provinces owned by this faction */
+            /** @returns {Array<Province>} Provinces owned by this faction */
             get provinces() {
-                return world.provinces._filterRaw(p => p.factionId === this.factionId);
+                return world.provinces._filterRaw(p => p.factionId === this.factionId)
+                    .map(p => new Province(p.id));
             }
 
             /** @returns {Array<number>} Direct vassal faction IDs */
@@ -4602,7 +4611,7 @@
                 d.name = newDaimyo.name + '家';
 
                 oldDaimyo.masterUid = newDaimyo.uid;
-                this.officers.filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
+                this._officersRaw.filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
                     b.masterUid = newDaimyo.uid;
                 });
 
@@ -4622,7 +4631,7 @@
                 let deadDaimyo = world.officers._findRaw(d.daimyoUid);
                 if (!deadDaimyo) return null;
 
-                let candidates = this.officers.filter(b => b.uid !== deadDaimyo.uid);
+                let candidates = this._officersRaw.filter(b => b.uid !== deadDaimyo.uid);
                 if (candidates.length === 0) return null;
 
                 // --- Find best successor with family priority ---
@@ -4676,7 +4685,7 @@
                 // --- Non-family: defection checks ---
                 if (!isFamily) {
                     // 1. Family claimants: dead daimyo's children may rebel
-                    let familyClaimants = this.officers.filter(b =>
+                    let familyClaimants = this._officersRaw.filter(b =>
                         b.uid !== successor.uid &&
                         b.parentId === deadDaimyo.uid &&
                         b.age >= 15
@@ -4692,7 +4701,7 @@
                     });
 
                     // 2. Low-loyalty members may defect
-                    this.officers.filter(b =>
+                    this._officersRaw.filter(b =>
                         b.uid !== successor.uid &&
                         !familyClaimants.some(fc => fc.uid === b.uid)
                     ).forEach(member => {
@@ -4921,9 +4930,9 @@
 
             // --- Public API ---
 
-            /** @returns {Array} All provinces (mapData objects) */
+            /** @returns {Array<Province>} All provinces */
             get all() {
-                return mapData;
+                return mapData.map((p, i) => new Province(i)).filter(p => p.data);
             }
 
             /** @returns {number} Total number of provinces */
@@ -4934,19 +4943,19 @@
             /**
              * Get a province by ID
              * @param {number} id
-             * @returns {object|null}
+             * @returns {Province|null}
              */
             byId(id) {
-                return mapData[id] || null;
+                return mapData[id] ? new Province(id) : null;
             }
 
             /**
              * Get provinces owned by a faction
              * @param {number} factionId
-             * @returns {Array}
+             * @returns {Array<Province>}
              */
             byFaction(factionId) {
-                return mapData.filter(p => p.factionId === factionId);
+                return mapData.filter(p => p.factionId === factionId).map(p => new Province(p.id));
             }
 
             /**
@@ -4961,21 +4970,21 @@
             /**
              * Get adjacent province objects
              * @param {number} provinceId
-             * @returns {Array}
+             * @returns {Array<Province>}
              */
             adjacents(provinceId) {
-                return this.adjacentIds(provinceId).map(id => mapData[id]).filter(Boolean);
+                return this.adjacentIds(provinceId).map(id => new Province(id)).filter(p => p.data);
             }
 
             /**
              * Get frontier provinces (adjacent to enemy territory)
              * @param {number} factionId
-             * @returns {Array}
+             * @returns {Array<Province>}
              */
             frontiers(factionId) {
-                return this.byFaction(factionId).filter(p =>
+                return mapData.filter(p => p.factionId === factionId &&
                     this.adjacentIds(p.id).some(nid => mapData[nid] && mapData[nid].factionId !== factionId)
-                );
+                ).map(p => new Province(p.id));
             }
 
             /**
