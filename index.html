@@ -8333,6 +8333,7 @@
                                 // Inherit parent's location and lord/faction
                                 c.location = parent.location;
                                 c.factionId = parent.factionId; // Inherit faction ID from parent
+                                c.masterUid = parent.uid; // Direct subordinate of parent
                                 assignedFactionId = c.factionId;
                                 c.isDiscovered = true;
                                 // New busho starts with no soldiers
@@ -9454,9 +9455,7 @@
                     let ronin = bestAction.data;
                     let hireCost = ronin.war + ronin.int + ronin.cha;
                     p.gold -= hireCost;
-                    ronin.factionId = p.factionId;
-                    let hireDaimyo = getDaimyo(p.factionId);
-                    ronin.lordId = hireDaimyo ? hireDaimyo.uid : null;
+                    setBushoFaction(ronin, p.factionId);
                     actor.acted = true;
                     log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(hireCost)}貫で召抱えました`, 'success');
                     updateUI();
@@ -10916,7 +10915,8 @@
 
                         if (Math.random() * 100 < chance) {
                             this.log(`🎉 ${adv.name}(${getFactionName(adv.factionId)})の調略成功！ ${target.busho.name} が寝返り！`);
-                            target.factionId = adv.factionId;
+                            setBushoFaction(target.busho, adv.factionId);
+                            target.factionId = target.busho.factionId;
                         } else {
                             this.log(`${adv.name}(${getFactionName(adv.factionId)})の調略失敗...`);
                         }
@@ -11124,8 +11124,8 @@
                             this.log(`${u.busho.name}: ${target.busho.name} の引き抜きに成功！`);
 
                             // Flip Side
-                            target.factionId = u.factionId;
-                            target.busho.factionId = u.busho.factionId;
+                            setBushoFaction(target.busho, u.busho.factionId);
+                            target.factionId = target.busho.factionId;
 
                             // Set Relation
                             let newBoss = getDaimyo(target.busho.factionId);
@@ -12023,7 +12023,8 @@
                 if (Math.random() * 100 < chance) {
                     // Success! Target defects to advisor's faction
                     this.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
-                    target.factionId = advisor.factionId;
+                    setBushoFaction(target.busho, advisor.factionId);
+                    target.factionId = target.busho.factionId;
                     if (!this.fastForward) this.renderUnits();
                 } else {
                     this.log(`❌ ${advisor.name}の ${target.busho.name} への調略は失敗...`);
@@ -12374,8 +12375,8 @@
 
                     if ((Math.random() * 100) < chance) {
                         this.log(`[AI] ${unit.busho.name}: ${target.busho.name} の引き抜きに成功！`, 'danger');
-                        target.factionId = unit.factionId;
-                        target.busho.factionId = unit.busho.factionId;
+                        setBushoFaction(target.busho, unit.busho.factionId);
+                        target.factionId = target.busho.factionId;
                         let newBoss = getDaimyo(target.busho.factionId);
                         if (newBoss) modRelation(target.busho.uid, newBoss.uid, 50);
                         target.acted = true;
@@ -12714,7 +12715,7 @@
             let movedSubs = [];
             function collectDescendants(uid) {
                 allBushos.filter(b => b.masterUid === uid && b.factionId === PLAYER_ID && b.status === 'alive').forEach(sub => {
-                    sub.factionId = newFactionId;
+                    setBushoFaction(sub, newFactionId);
                     movedSubs.push(sub.name);
                     collectDescendants(sub.uid);
                 });
