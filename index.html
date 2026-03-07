@@ -4424,6 +4424,54 @@
             }
 
             /**
+             * Auto-elect the best successor for the current daimyo (e.g. on death).
+             * Priority: children > siblings > highest cha+int.
+             * Does NOT mutate state — use succeedDaimyo() to apply the result.
+             * @returns {{ successor: object, isFamily: boolean }|null}
+             */
+            electSuccessor() {
+                let d = this.data;
+                if (!d) return null;
+
+                let deadDaimyo = allBushos.find(b => b.uid === d.daimyoUid);
+                if (!deadDaimyo) return null;
+
+                let candidates = this.members.filter(b => b.uid !== deadDaimyo.uid);
+                if (candidates.length === 0) return null;
+
+                // 1. Children of dead daimyo (parentId === daimyo.uid)
+                let children = candidates.filter(b => b.parentId === deadDaimyo.uid);
+                if (children.length > 0) {
+                    children.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                    return { successor: children[0], isFamily: true };
+                }
+
+                // 2. Siblings (same parentId, if parentId exists)
+                if (deadDaimyo.parentId) {
+                    let siblings = candidates.filter(b => b.parentId === deadDaimyo.parentId);
+                    if (siblings.length > 0) {
+                        siblings.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                        return { successor: siblings[0], isFamily: true };
+                    }
+                }
+
+                // 3. Grandchildren (parentId's parentId === daimyo.uid)
+                let grandchildren = candidates.filter(b => {
+                    if (!b.parentId) return false;
+                    let parent = allBushos.find(p => p.uid === b.parentId);
+                    return parent && parent.parentId === deadDaimyo.uid;
+                });
+                if (grandchildren.length > 0) {
+                    grandchildren.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                    return { successor: grandchildren[0], isFamily: true };
+                }
+
+                // 4. No family — highest cha+int (non-family succession)
+                candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                return { successor: candidates[0], isFamily: false };
+            }
+
+            /**
              * Release all vassals of this faction (call before deleting).
              * Sets parentFactionId to null, removes alliances.
              */
