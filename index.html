@@ -4820,11 +4820,80 @@
             }
         }
 
+        class BushoRepository {
+            /** @returns {Array<Busho>} All busho (all statuses) */
+            get all() {
+                return allBushos.map(b => new Busho(b.uid));
+            }
+
+            /** @returns {Array<Busho>} All alive busho */
+            get alive() {
+                return allBushos.filter(b => b.status === 'alive').map(b => new Busho(b.uid));
+            }
+
+            /** @returns {number} Total number of busho */
+            get count() {
+                return allBushos.length;
+            }
+
+            /**
+             * Find a busho by uid
+             * @param {number} uid
+             * @returns {Busho|null}
+             */
+            byId(uid) {
+                let raw = allBushos.find(b => b.uid === uid);
+                return raw ? new Busho(raw.uid) : null;
+            }
+
+            /**
+             * Get alive busho belonging to a faction
+             * @param {number} factionId
+             * @returns {Array<Busho>}
+             */
+            byFaction(factionId) {
+                return allBushos.filter(b => b.factionId === factionId && b.status === 'alive')
+                    .map(b => new Busho(b.uid));
+            }
+
+            /**
+             * Get alive busho in a province
+             * @param {number} provinceId
+             * @returns {Array<Busho>}
+             */
+            byProvince(provinceId) {
+                return allBushos.filter(b => b.location === provinceId && b.status === 'alive')
+                    .map(b => new Busho(b.uid));
+            }
+
+            /** @returns {Array<Busho>} All daimyo */
+            get daimyos() {
+                return allBushos.filter(b => b.isDaimyo && b.status === 'alive')
+                    .map(b => new Busho(b.uid));
+            }
+
+            /** @returns {Array<Busho>} Ronin (alive, no faction or factionId === 0) */
+            get ronin() {
+                return allBushos.filter(b => b.status === 'alive' && (!b.factionId || b.factionId === 0))
+                    .map(b => new Busho(b.uid));
+            }
+
+            /** @returns {Array<Busho>} Dead busho */
+            get dead() {
+                return allBushos.filter(b => b.status === 'dead')
+                    .map(b => new Busho(b.uid));
+            }
+        }
+
         class World {
             constructor() {
+                this._bushos = new BushoRepository();
                 this._factions = new FactionRepository();
                 this._provinces = new ProvinceRepository();
             }
+
+            /** @returns {BushoRepository} Busho repository */
+            get bushos() { return this._bushos; }
 
             /** @returns {FactionRepository} Faction repository */
             get factions() { return this._factions; }
