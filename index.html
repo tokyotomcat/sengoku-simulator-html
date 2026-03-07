@@ -5153,6 +5153,48 @@
 
             /** @returns {number} Current month */
             get month() { return state.month || 0; }
+
+            // --- Methods ---
+
+            /** Reset world state */
+            init() {
+                mapData = [];
+                allBushos = [];
+                state.factions = {};
+                state.relations = {};
+            }
+
+            /**
+             * Add a province to the world
+             * @param {object} data - Province data object
+             * @returns {Province}
+             */
+            addProvince(data) {
+                data.id = mapData.length;
+                mapData.push(data);
+                return new Province(data.id);
+            }
+
+            /**
+             * Add a clan to the world
+             * @param {Officer} daimyoOfficer - Daimyo officer
+             * @param {string} name - Faction name
+             * @returns {Clan}
+             */
+            addClan(daimyoOfficer, name) {
+                return this.clans.create(daimyoOfficer.id, name);
+            }
+
+            /**
+             * Add an officer to the world
+             * @param {object} data - Officer POJO data
+             * @returns {Officer}
+             */
+            addOfficer(data) {
+                if (!data.uid) data.uid = 'b' + Math.random().toString(36).substr(2, 9);
+                allBushos.push(data);
+                return new Officer(data.uid);
+            }
         }
 
         class Province {
