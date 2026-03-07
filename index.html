@@ -4628,7 +4628,22 @@
             }
         }
 
-        class FactionsOps {
+        class World {
+            constructor() {
+                this._factions = new FactionsCollection();
+            }
+
+            /** @returns {FactionsCollection} Faction collection accessor */
+            get factions() { return this._factions; }
+
+            /** @returns {number} Current turn number */
+            get turn() { return state.turn || 0; }
+
+            /** @returns {number} Current year */
+            get year() { return state.year || 0; }
+        }
+
+        class FactionsCollection {
             /** @returns {Array<FactionOps>} All registered factions */
             get all() {
                 return Object.keys(state.factions).map(fid => new FactionOps(parseInt(fid)));
@@ -4699,7 +4714,7 @@
         // Factory helpers for convenient access
         function bushoOps(uid) { return new BushoOps(uid); }
         function factionOps(factionId) { return new FactionOps(factionId); }
-        const factions = new FactionsOps();
+        const world = new World();
 
         // ========== End Wrapper Classes ==========
 
