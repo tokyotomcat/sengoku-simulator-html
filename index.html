@@ -4780,18 +4780,17 @@
             /** Get relation value from one officer toward another */
             getRelation(fromUid, toUid) {
                 if (fromUid === toUid) return 100;
-                let k = `${fromUid}-${toUid}`;
                 if (!state.relations) state.relations = {};
-                if (state.relations[k] === undefined) state.relations[k] = 50;
-                return state.relations[k];
+                if (!state.relations[fromUid]) state.relations[fromUid] = {};
+                if (state.relations[fromUid][toUid] === undefined) state.relations[fromUid][toUid] = 50;
+                return state.relations[fromUid][toUid];
             }
 
             /** Modify relation from one officer toward another */
             modRelation(fromUid, toUid, val) {
                 if (fromUid === toUid) return;
-                let k = `${fromUid}-${toUid}`;
                 let cur = this.getRelation(fromUid, toUid);
-                state.relations[k] = Math.max(0, Math.min(100, cur + val));
+                state.relations[fromUid][toUid] = Math.max(0, Math.min(100, cur + val));
             }
 
             // --- Public API ---
