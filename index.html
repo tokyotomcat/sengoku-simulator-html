@@ -4356,26 +4356,24 @@
             die() {
                 if (!this.data) return null;
 
-                let myClan = this.clan;
                 let wasDaimyo = this.isDaimyo;
-                let myMaster = this.master;
                 this.status = 'dead';
                 this.location = null;
 
                 if (wasDaimyo) {
                     this.isDaimyo = false;
-                    let result = myClan.electSuccessor();
+                    let result = this.clan.electSuccessor();
 
                     if (!result) {
-                        let factionName = myClan.name || '独立勢力';
-                        myClan.dissolve();
+                        let factionName = this.clan.name || '独立勢力';
+                        this.clan.dissolve();
                         log(`💀 ${this.name}の死により、${factionName}は滅亡しました。`, 'warning');
                     }
 
                     return result;
                 } else {
                     this.subordinates.forEach(o => {
-                        o.master = myMaster;
+                        o.master = this.master;
                     });
 
                     return null;
