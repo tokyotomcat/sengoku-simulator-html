@@ -5160,8 +5160,14 @@
             init() {
                 mapData = [];
                 allBushos = [];
-                state.factions = {};
-                state.relations = {};
+                Object.keys(state).forEach(k => delete state[k]);
+                Object.assign(state, {
+                    year: 1, month: 1, isEndOfMonth: false, gameOver: false,
+                    selectingTarget: false, sourceProvinceId: null,
+                    activeBushoUid: null, followers: [], turnOrder: [],
+                    relations: {}, mailbox: [], pendingBattles: [],
+                    playerInbox: [], factions: {}, activeWars: [], spies: {}
+                });
 
                 const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
                 const rand = (base, range) => base + Math.floor(Math.random() * range);
@@ -5284,7 +5290,10 @@
              * @returns {Clan}
              */
             addClan(daimyoOfficer, name) {
-                return this.clans.create(daimyoOfficer.id, name);
+                let keys = Object.keys(state.factions).map(Number);
+                let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
+                state.factions[id] = { id, daimyoUid: daimyoOfficer.id, name, parentFactionId: null };
+                return new Clan(id);
             }
 
             /**
@@ -5963,7 +5972,7 @@
             // Standard start allows viewing map first.
         }
 
-        let state = { year: 1, month: 1, isEndOfMonth: false, gameOver: false, selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], turnOrder: [], relations: {}, mailbox: [], pendingBattles: [], playerInbox: [], factions: {}, activeWars: [], spies: {} };
+        let state = {};
         function createFaction(daimyoUid, name) {
             let keys = Object.keys(state.factions).map(Number);
             let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
