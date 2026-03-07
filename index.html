@@ -4220,7 +4220,7 @@
             }
 
             /** @returns {Province|null} Province where this busho is located */
-            get province() {
+            get location() {
                 let d = this.data;
                 if (!d || d.location == null) return null;
                 return new Province(d.location);
