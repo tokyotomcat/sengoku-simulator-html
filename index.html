@@ -4365,6 +4365,69 @@
             }
         }
 
+        class Province {
+            constructor(id) {
+                this.id = id;
+            }
+
+            /** @returns {object|null} Runtime province data from mapData */
+            get data() { return mapData[this.id] || null; }
+
+            /** @returns {object|null} Static province data from PROVINCES */
+            get static() { return PROVINCES[this.id] || null; }
+
+            /** @returns {string} Province name */
+            get name() { let d = this.data; return d ? d.name : ''; }
+
+            /** @returns {number|null} Owning faction ID */
+            get factionId() { let d = this.data; return d ? d.factionId : null; }
+
+            /** @returns {Faction|null} Owning faction */
+            get faction() { let fid = this.factionId; return fid != null ? new Faction(fid) : null; }
+
+            /** @returns {string} Terrain type */
+            get terrain() { let d = this.data; return d ? d.terrain : ''; }
+
+            /** @returns {number} Castle defense */
+            get defense() { let d = this.data; return d ? d.defense : 0; }
+
+            /** @returns {number} Gold */
+            get gold() { let d = this.data; return d ? d.gold : 0; }
+
+            /** @returns {number} Rice */
+            get rice() { let d = this.data; return d ? d.rice : 0; }
+
+            /** @returns {number} Population */
+            get population() { let d = this.data; return d ? d.population : 0; }
+
+            /** @returns {number} Commerce value */
+            get commerce() { let d = this.data; return d ? d.commerce : 0; }
+
+            /** @returns {number} Civil loyalty */
+            get civilLoyalty() { let d = this.data; return d ? d.civil_loyalty : 0; }
+
+            /** @returns {Array<number>} Adjacent province IDs */
+            get adjacentIds() { let s = this.static; return s ? s.adj : []; }
+
+            /** @returns {Array<Province>} Adjacent provinces */
+            get adjacents() { return this.adjacentIds.map(id => new Province(id)); }
+
+            /** @returns {Array} All commanders in this province */
+            get commanders() { return getCommanders(this.id); }
+
+            /**
+             * Get commanders of a specific faction
+             * @param {number} factionId
+             * @returns {Array}
+             */
+            factionCommanders(factionId) { return getFactionCommanders(this.id, factionId); }
+
+            /** @returns {boolean} Is this a frontier (adjacent to enemy) */
+            isFrontier(factionId) {
+                return this.adjacentIds.some(nid => mapData[nid] && mapData[nid].factionId !== factionId);
+            }
+        }
+
         class Faction {
             constructor(factionId) {
                 this.factionId = factionId;
