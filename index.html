@@ -5282,8 +5282,8 @@
              * @returns {Province}
              */
             addProvince(data) {
-                data.id = mapData.length;
-                mapData.push(data);
+                data.id = state.mapData.length;
+                state.mapData.push(data);
                 return new Province(data.id);
             }
 
@@ -5307,7 +5307,7 @@
              */
             addOfficer(data) {
                 if (!data.uid) data.uid = 'b' + Math.random().toString(36).substr(2, 9);
-                allBushos.push(data);
+                state.allBushos.push(data);
                 return new Officer(data.uid);
             }
         }
