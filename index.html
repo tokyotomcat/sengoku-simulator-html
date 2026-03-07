@@ -4628,9 +4628,78 @@
             }
         }
 
+        class FactionsOps {
+            /** @returns {Array<FactionOps>} All registered factions */
+            get all() {
+                return Object.keys(state.factions).map(fid => new FactionOps(parseInt(fid)));
+            }
+
+            /** @returns {number} Total number of factions */
+            get count() {
+                return Object.keys(state.factions).length;
+            }
+
+            /** @returns {FactionOps} Player faction */
+            get player() {
+                return new FactionOps(PLAYER_ID);
+            }
+
+            /** @returns {Array<FactionOps>} Independent factions (no overlord) */
+            get independents() {
+                return this.all.filter(f => {
+                    let d = f.data;
+                    return d && d.parentFactionId == null;
+                });
+            }
+
+            /** @returns {Array<FactionOps>} All vassal factions */
+            get vassalFactions() {
+                return this.all.filter(f => {
+                    let d = f.data;
+                    return d && d.parentFactionId != null;
+                });
+            }
+
+            /**
+             * Get factions that are vassals of a specific overlord
+             * @param {number} overlordId
+             * @returns {Array<FactionOps>}
+             */
+            vassalsOf(overlordId) {
+                return this.all.filter(f => {
+                    let d = f.data;
+                    return d && d.parentFactionId == overlordId;
+                });
+            }
+
+            /**
+             * Find a faction by its daimyo's uid
+             * @param {number} daimyoUid
+             * @returns {FactionOps|null}
+             */
+            byDaimyo(daimyoUid) {
+                for (let fid in state.factions) {
+                    if (state.factions[fid].daimyoUid === daimyoUid) {
+                        return new FactionOps(parseInt(fid));
+                    }
+                }
+                return null;
+            }
+
+            /**
+             * Find a faction by id
+             * @param {number} factionId
+             * @returns {FactionOps}
+             */
+            byId(factionId) {
+                return new FactionOps(factionId);
+            }
+        }
+
         // Factory helpers for convenient access
         function bushoOps(uid) { return new BushoOps(uid); }
         function factionOps(factionId) { return new FactionOps(factionId); }
+        const factions = new FactionsOps();
 
         // ========== End Wrapper Classes ==========
 
