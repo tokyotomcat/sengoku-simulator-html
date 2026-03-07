@@ -4284,15 +4284,47 @@
             }
 
             /**
-             * Set busho status (alive/dead/captured). Handles:
-             * - Subordinate reassignment on death/capture
-             * - Daimyo succession on death
-             * - Faction collapse if no successor
+             * Handle busho death. Manages hierarchy cleanup:
+             * - Daimyo: uses electSuccessor (family priority + defection checks)
+             * - Non-daimyo: reassigns direct subordinates to dead busho's master
+             * @returns {{ successor, isFamily, rebels, independents }|null}
              */
-            setStatus(status) {
+            die() {
                 let d = this.data;
-                if (!d) return;
-                setBushoStatus(d, status);
+                if (!d) return null;
+
+                let factionId = d.factionId;
+                d.status = 'dead';
+                d.location = null;
+
+                if (d.isDaimyo) {
+                    // Daimyo death: use electSuccessor for full succession + defection
+                    d.isDaimyo = false;
+
+                    // Reassign direct subordinates to no-one temporarily
+                    // (electSuccessor → succeedDaimyo will handle final assignment)
+                    let fops = factionOps(factionId);
+                    let result = fops.electSuccessor();
+
+                    if (!result) {
+                        // No successor — faction collapses
+                        let factionName = getFactionName(factionId);
+                        fops.dissolve();
+                        log(`💀 ${d.name}の死により、${factionName}は滅亡しました。`, 'warning');
+                    }
+
+                    return result;
+                } else {
+                    // Non-daimyo death: subordinates move up to dead busho's master
+                    let masterUid = d.masterUid;
+                    allBushos.filter(b =>
+                        b.masterUid === d.uid && b.status === 'alive'
+                    ).forEach(sub => {
+                        sub.masterUid = masterUid;
+                    });
+
+                    return null;
+                }
             }
 
             /**
