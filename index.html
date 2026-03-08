@@ -6503,6 +6503,442 @@
 
         const reportView = new ReportView();
 
+        class TurnController {
+            processSeasonalEvents() {
+                let m = world.month;
+                let isSpring = (m >= 3 && m <= 5);
+                let isSummer = (m >= 6 && m <= 8);
+                let isAutumn = (m >= 9 && m <= 11);
+                let isWinter = (m === 12 || m === 1 || m === 2);
+
+                // 1. Typhoon (Summer/Autumn)
+                if (isSummer || isAutumn) {
+                    if (Math.random() < 0.07) {
+                        let target = mapData[Math.floor(Math.random() * mapData.length)];
+                        let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
+                        let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
+                        let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
+                        target.rice -= lossRice;
+                        target.population = Math.max(0, target.population - lossPop);
+                        target.power = Math.max(0, target.power - 5);
+                        target.commerce = Math.max(0, target.commerce - 5);
+                        if (mitigation > 0.3) {
+                            log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${target.kawayoke})により被害を軽減しました。(米 - ${lossRice}, 人 - ${lossPop})`, 'warning');
+                        } else {
+                            log(`【天災】台風が${target.name} を直撃！ (米 - ${lossRice}, 人 - ${lossPop})`, 'danger');
+                        }
+                    }
+                }
+
+                // 2. Epidemic (Winter)
+                if (isWinter) {
+                    if (Math.random() < 0.05) {
+                        let target = mapData[Math.floor(Math.random() * mapData.length)];
+                        let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
+                        let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
+                        if (mitigation > 0.3) {
+                            log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
+                        } else {
+                            log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
+                        }
+                        target.population = Math.max(0, target.population - lossPop);
+                        getFactionCommanders(target.id, target.factionId).forEach(c => {
+                            let loss = Math.floor(c.soldiers * 0.1);
+                            if (loss > 0) {
+                                c.soldiers -= loss;
+                                let ratio = loss / (c.soldiers + loss);
+                                c.troops.inf = Math.floor(c.troops.inf * (1 - ratio));
+                                c.troops.cav = Math.floor(c.troops.cav * (1 - ratio));
+                                c.troops.gun = Math.floor(c.troops.gun * (1 - ratio));
+                            }
+                        });
+                    }
+                }
+
+                // 3. Bumper Harvest (Autumn)
+                if (isAutumn) {
+                    if (Math.random() < 0.07) {
+                        log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
+                        mapData.forEach(p => {
+                            p.rice += Math.floor(p.power * 0.5);
+                            let gainPop = Math.floor(p.population * 0.05);
+                            p.population += gainPop;
+                        });
+                    }
+                }
+
+                // 4. Tea Ceremony (Spring)
+                if (isSpring) {
+                    if (Math.random() < 0.03) {
+                        log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
+                        mapData.forEach(p => getFactionCommanders(p.id, p.factionId).forEach(c => {
+                            let d = getDaimyo(p.factionId);
+                            if (d) modRelation(c.uid, d.uid, 5);
+                            c.morale = Math.min(100, (c.morale || 50) + 3);
+                        }));
+                    }
+                }
+
+                // 5. Riots (Autumn/Winter)
+                if (isAutumn || isWinter) {
+                    mapData.forEach(p => {
+                        if (p.civil_loyalty < 40 && Math.random() < 0.1) {
+                            let mobCount = Math.floor(p.population * 0.1);
+                            let unitCount = 3 + Math.floor(Math.random() * 3);
+                            let soldiersPerUnit = Math.floor(mobCount / unitCount);
+                            let ikkiUnits = [];
+                            for (let i = 0; i < unitCount; i++) {
+                                ikkiUnits.push({
+                                    name: "一揆勢",
+                                    war: 30 + Math.floor(Math.random() * 20),
+                                    int: 10, cha: 10,
+                                    troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
+                                    soldiers: soldiersPerUnit,
+                                    maxSoldiers: soldiersPerUnit,
+                                    factionId: -2,
+                                    isDaimyo: false
+                                });
+                            }
+                            let stealRice = Math.floor(p.rice * 0.5);
+                            let stealGold = Math.floor(p.gold * 0.5);
+                            p.rice -= stealRice;
+                            p.gold -= stealGold;
+                            log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
+                            if (!battleSystem.active) {
+                                battleSystem.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
+                            }
+                        }
+                    });
+                }
+            }
+
+            async runDelegatedActions() {
+                let playerProvinces = mapData.filter(p => p.factionId === PLAYER_ID);
+                for (let p of playerProvinces) {
+                    let delegated = getFactionCommanders(p.id, PLAYER_ID).filter(c => c.isDelegated);
+                    if (delegated.length > 0) {
+                        let policy = (p.policy === 'manual' || !p.policy) ? 'neutral' : p.policy;
+                        const policyNames = { neutral: '方針なし', manual: '方針なし', agri: '開墾優先', comm: '商業優先', military: '軍事優先', attack: '攻略目標' };
+                        log(`[委任] ${p.name} (${policyNames[policy] || policy}) の独自判断を実行中...`, 'info');
+                        await executeActionAI(p, delegated, policy);
+                    }
+                }
+            }
+
+            async endTurn() {
+                if (world.gameOver) return;
+                await processMailboxAsync();
+                if (PLAYER_ID !== -1) { await runDelegatedActions(); }
+
+                // Spy Maintenance
+                if (world.spies) {
+                    const spyKeys = Object.keys(world.spies);
+                    for (let pid of spyKeys) {
+                        const spy = world.spies[pid];
+                        if (spy.factionId !== PLAYER_ID) continue;
+                        const targetP = mapData[pid] || mapData.find(pp => pp.id == pid);
+                        const playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                        let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
+                        if (!payingProv) payingProv = playerProvs[0];
+                        if (!payingProv || payingProv.gold < spy.cost) {
+                            delete world.spies[pid];
+                            log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
+                            continue;
+                        }
+                        payingProv.gold -= spy.cost;
+                        spy.turnsActive++;
+                        if (Math.random() < 0.05) {
+                            delete world.spies[pid];
+                            log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
+                        }
+                    }
+                }
+
+                // AI Enemy Spy Maintenance
+                if (world.enemySpies) {
+                    const enemySpyKeys = Object.keys(world.enemySpies);
+                    for (let pid of enemySpyKeys) {
+                        const spy = world.enemySpies[pid];
+                        const targetP = mapData.find(pp => pp.id == pid);
+                        const aiProvs = mapData.filter(pp => pp.factionId === spy.factionId);
+                        let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
+                        if (!payingProv) payingProv = aiProvs[0];
+                        if (!payingProv || payingProv.gold < (spy.cost || 5)) {
+                            delete world.enemySpies[pid];
+                            continue;
+                        }
+                        payingProv.gold -= (spy.cost || 5);
+                        spy.turnsActive++;
+                        if (targetP && targetP.factionId !== spy.factionId) {
+                            targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
+                        }
+                        if (Math.random() < 0.05) {
+                            delete world.enemySpies[pid];
+                            if (targetP && targetP.factionId === PLAYER_ID) {
+                                log(`⚠️ ${targetP.name}で${getFactionName(spy.factionId)}の密偵が発覚！追放しました`, 'warning');
+                            }
+                        }
+                    }
+                }
+
+                // Troop Loyalty Auto-Variation
+                mapData.forEach(p => {
+                    const pCmdrs = getFactionCommanders(p.id, p.factionId);
+                    let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
+                    let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
+                    if (turnsToHarvest === 0) turnsToHarvest = 12;
+                    let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
+                    pCmdrs.forEach(c => {
+                        if (c.soldiers <= 0) return;
+                        if ((c.morale || 50) < 80) { c.morale = Math.min(80, (c.morale || 50) + 1); }
+                        if (p.rice < safeRice) { c.morale = Math.max(0, (c.morale || 50) - 3); }
+                        if ((world.month === 9 || world.month === 10) && (c.troops.peasant || 0) > 0) {
+                            let loyalty = c.morale || 50;
+                            let retentionRate = Math.min(0.5, loyalty / 200);
+                            let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
+                            if (departing > 0) {
+                                c.troops.peasant -= departing;
+                                c.soldiers -= departing;
+                                p.population += departing * 100;
+                                if (p.factionId === PLAYER_ID) {
+                                    log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
+                                }
+                            }
+                        }
+                    });
+                });
+
+                // Vassal Tribute Processing
+                for (let fid in world.factions) {
+                    let faction = world.factions[fid];
+                    if (!faction.parentFactionId) continue;
+                    let overlordId = faction.parentFactionId;
+                    let vassalProvs = mapData.filter(p => p.factionId == fid);
+                    let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
+                    let tribute = Math.floor(totalGold * 0.1);
+                    if (tribute < 1) continue;
+                    let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
+                    if (!richest || richest.gold < tribute) continue;
+                    let overlordDaimyo = getDaimyo(parseInt(overlordId));
+                    let overlordProv = null;
+                    if (overlordDaimyo) {
+                        overlordProv = mapData.find(p => p.factionId == overlordId && getCommanders(p.id).some(c => c.uid === overlordDaimyo.uid));
+                    }
+                    if (!overlordProv) overlordProv = mapData.find(p => p.factionId == overlordId);
+                    if (!overlordProv) continue;
+                    richest.gold -= tribute;
+                    overlordProv.gold += tribute;
+                    if (parseInt(overlordId) === PLAYER_ID) {
+                        log(`💰 ${faction.name}より貢物: 金${strKan(tribute)}貫 (${overlordProv.name}に納付)`, 'success');
+                    } else if (parseInt(fid) === PLAYER_ID) {
+                        log(`💰 ${getFactionName(parseInt(overlordId))}へ貢物: 金${strKan(tribute)}貫`, 'warning');
+                    }
+                }
+
+                // Vassal Independence Check
+                for (let fid in world.factions) {
+                    let faction = world.factions[fid];
+                    if (!faction.parentFactionId) continue;
+                    let overlordId = faction.parentFactionId;
+                    let vassalDaimyo = getDaimyo(parseInt(fid));
+                    let overlordDaimyo = getDaimyo(parseInt(overlordId));
+                    if (!vassalDaimyo || !overlordDaimyo) continue;
+                    let relation = getRelation(vassalDaimyo.uid, overlordDaimyo.uid);
+                    let vassalPower = 0, overlordPower = 0;
+                    mapData.forEach(p => {
+                        if (p.factionId == fid) vassalPower += getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                        if (p.factionId == overlordId) overlordPower += getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                    });
+                    let independenceChance = 0;
+                    if (relation < 30) {
+                        independenceChance = (30 - relation) * 0.1;
+                        if (vassalPower > overlordPower) independenceChance += 5;
+                        if (vassalPower > overlordPower * 2) independenceChance += 10;
+                    }
+                    if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
+                        faction.parentFactionId = null;
+                        if (world.alliances) {
+                            world.alliances = world.alliances.filter(a => {
+                                if ((a.f1 == fid && a.f2 == overlordId) || (a.f1 == overlordId && a.f2 == fid)) {
+                                    if (a.duration >= 9000) return false;
+                                }
+                                return true;
+                            });
+                            mapData.forEach(p => {
+                                if (p.factionId == fid) p.allies = p.allies.filter(id => id != overlordId);
+                                if (p.factionId == overlordId) p.allies = p.allies.filter(id => id != fid);
+                            });
+                        }
+                        modRelation(vassalDaimyo.uid, overlordDaimyo.uid, -30);
+                        if (parseInt(overlordId) === PLAYER_ID) {
+                            log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
+                        } else if (parseInt(fid) === PLAYER_ID) {
+                            log(`🎉【独立】当家は${getFactionName(parseInt(overlordId))}からの臣従を破棄し、独立しました！`, 'success');
+                        } else {
+                            log(`【独立】${faction.name}が${getFactionName(parseInt(overlordId))}からの臣従を破棄しました。`, 'info');
+                        }
+                    }
+                }
+
+                // Prepare Turn Order
+                let allFactions = [...new Set(mapData.map(p => p.factionId))];
+                world.turnOrder = allFactions.sort(() => Math.random() - 0.5);
+                await aiTurn();
+            }
+
+            async nextTurn() {
+                ensureDaimyoExists();
+                processSeasonalEvents();
+                world.month++;
+                if (world.month > 12) {
+                    world.month = 1;
+                    world.year++;
+                    log(`=== ${world.year} 年目 ===`, 'battle');
+                    allBushos.forEach(c => {
+                        if (c.status === 'alive') {
+                            let wasUnderage = c.age < 15;
+                            c.age++;
+                            if (wasUnderage && c.age >= 15) {
+                                let logPrefix = "";
+                                let assignedFactionId = null;
+                                let parent = c.parentId ? allBushos.find(b => b.uid === c.parentId) : null;
+                                if (parent && parent.status === 'alive') {
+                                    c.location = parent.location;
+                                    c.factionId = parent.factionId;
+                                    c.masterUid = parent.uid;
+                                    assignedFactionId = c.factionId;
+                                    c.isDiscovered = true;
+                                    c.soldiers = 0;
+                                    c.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
+                                    logPrefix = `【元服】${parent.name}の子、${c.name} が元服し、`;
+                                } else {
+                                    let prov = mapData.find(p => p.id === c.location);
+                                    assignedFactionId = null;
+                                    c.factionId = null;
+                                    c.isDiscovered = false;
+                                    c.soldiers = 0;
+                                    c.troops.inf = 0;
+                                    c.troops.cav = 0;
+                                    c.troops.gun = 0;
+                                    logPrefix = `【元服】${c.name} が元服し、`;
+                                }
+                                let daimyoForLord = getDaimyo(assignedFactionId);
+                                c.lordId = daimyoForLord ? daimyoForLord.uid : null;
+                                if (assignedFactionId === PLAYER_ID) {
+                                    log(`${logPrefix}当家に仕官しました！`, 'history');
+                                } else if (assignedFactionId) {
+                                    let dName = getFactionName(assignedFactionId);
+                                    log(`${logPrefix}${dName}に仕官しました。`, 'history');
+                                } else {
+                                    log(`${logPrefix}在野に下りました（未発見）。`, 'history');
+                                }
+                            }
+                        }
+                    });
+                }
+
+                await resolvePendingBattles();
+                await processMailboxAsync();
+
+                // Reset Action Flags
+                mapData.forEach(p => {
+                    let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
+                    getCommanders(p.id).forEach(c => {
+                        let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                        if (!isUnderAttack && !isMarching) {
+                            c.acted = false;
+                            c.wartimeActed = false;
+                        }
+                    });
+                });
+
+                // Ronin Wandering AI
+                allBushos.forEach(c => {
+                    if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
+                        if (Math.random() < 0.2) {
+                            const adj = PROVINCES[c.location];
+                            if (adj && adj.length > 0) {
+                                const targetProv = adj[Math.floor(Math.random() * adj.length)];
+                                const oldProvName = mapData.find(p => p.id === c.location)?.name || '何処か';
+                                const newProvName = mapData.find(p => p.id === targetProv)?.name || '何処か';
+                                c.location = targetProv;
+                                log(`【放浪】浪人・${c.name}が${oldProvName}から${newProvName}へ移動しました。`, 'info');
+                            }
+                        }
+                    }
+                });
+
+                mapData.forEach(p => {
+                    let pCommanders = getFactionCommanders(p.id, p.factionId);
+                    let totalSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
+                    let reqRice = 0, reqGold = 0;
+                    pCommanders.forEach(c => {
+                        if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
+                        reqRice += (c.troops.inf * 3) / 12;
+                        reqGold += (c.troops.inf * 0.25) / 12;
+                        reqRice += (c.troops.gun * 4) / 12;
+                        reqGold += (c.troops.gun * 1.5) / 12;
+                        reqRice += (c.troops.cav * 9) / 12;
+                        reqGold += (c.troops.cav * 0.5) / 12;
+                        reqRice += ((c.troops.bow || 0) * 4) / 12;
+                        reqGold += ((c.troops.bow || 0) * 1.0) / 12;
+                    });
+                    let consumedRice = Math.ceil(reqRice);
+                    p.rice -= consumedRice;
+                    p.gold -= reqGold;
+                    if (p.gold < 0) p.gold = 0;
+                    if (p.rice < 0) {
+                        pCommanders.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * 0.8)));
+                        p.rice = 0;
+                    }
+                    if (world.month === 9) {
+                        let baseHarvest = p.power;
+                        let rate = (p.taxRateRice || 40) / 100;
+                        let revenue = Math.floor(baseHarvest * rate);
+                        p.rice += revenue;
+                        let taxRate = p.taxRateRice || 40;
+                        let loyChange = Math.floor((40 - taxRate) / 2);
+                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
+                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
+                        if (p.factionId === PLAYER_ID) log(`【秋収穫(9月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                    }
+                    if (world.month === 3) {
+                        let baseTax = Math.floor(p.commerce * 10 + (p.power * 0.005));
+                        let rate = (p.taxRateGold || 40) / 100;
+                        let revenue = Math.floor(baseTax * rate);
+                        p.gold += revenue;
+                        let taxRate = p.taxRateGold || 40;
+                        let loyChange = Math.floor((40 - taxRate) / 2);
+                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
+                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
+                        if (p.rice === 0) {
+                            let loss = Math.floor(p.population * 0.05);
+                            p.population = Math.max(1000, p.population - loss);
+                            if (p.factionId === PLAYER_ID) log(`【飢饉】${p.name}で飢えが発生...人口 - ${loss} `, 'danger');
+                        }
+                        if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                    }
+                    calculatePopulationGrowth(p);
+                });
+
+                if (PLAYER_ID !== -1) {
+                    const pCount = mapData.filter(p => p.factionId === PLAYER_ID).length;
+                    if (pCount === 0) { world.gameOver = true; alert("ゲームオーバー"); }
+                    else if (pCount === mapData.length) { world.gameOver = true; alert("天下統一！"); }
+                } else {
+                    const uniqueFactionIds = new Set(mapData.map(p => p.factionId));
+                    if (uniqueFactionIds.size === 1) {
+                        world.gameOver = true;
+                        let winner = getFactionName([...uniqueFactionIds][0]);
+                        alert(`天下統一！ 勝者: ${winner} `);
+                    }
+                }
+                updateUI();
+            }
+        }
+
+        const turnController = new TurnController();
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -8631,220 +9067,8 @@
             updateUI();
         }
 
-        async function endTurn() {
-
-            if (world.gameOver) return;
-            await processMailboxAsync(); // Month-end mail
-
-            // Wait for Player's Delegated Actions
-            if (PLAYER_ID !== -1) {
-                await runDelegatedActions();
-            }
-
-            // Spy Maintenance
-            if (world.spies) {
-                const spyKeys = Object.keys(world.spies);
-                for (let pid of spyKeys) {
-                    const spy = world.spies[pid];
-                    if (spy.factionId !== PLAYER_ID) continue;
-                    const targetP = mapData[pid] || mapData.find(pp => pp.id == pid);
-
-                    // Find a player province to deduct cost from (closest to target)
-                    const playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
-                    let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
-                    if (!payingProv) payingProv = playerProvs[0]; // fallback
-
-                    if (!payingProv || payingProv.gold < spy.cost) {
-                        // Not enough gold — recall spy
-                        delete world.spies[pid];
-                        log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
-                        continue;
-                    }
-
-                    payingProv.gold -= spy.cost;
-                    spy.turnsActive++;
-
-                    // 5% detection chance
-                    if (Math.random() < 0.05) {
-                        delete world.spies[pid];
-                        log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
-                    }
-                }
-            }
-
-            // AI Enemy Spy Maintenance (symmetric with player spy maintenance)
-            if (world.enemySpies) {
-                const enemySpyKeys = Object.keys(world.enemySpies);
-                for (let pid of enemySpyKeys) {
-                    const spy = world.enemySpies[pid];
-                    const targetP = mapData.find(pp => pp.id == pid);
-
-                    // Find an AI province of the spy's faction to deduct cost
-                    const aiProvs = mapData.filter(pp => pp.factionId === spy.factionId);
-                    let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
-                    if (!payingProv) payingProv = aiProvs[0];
-
-                    if (!payingProv || payingProv.gold < (spy.cost || 5)) {
-                        // AI can't afford — auto-recall
-                        delete world.enemySpies[pid];
-                        continue;
-                    }
-
-                    payingProv.gold -= (spy.cost || 5);
-                    spy.turnsActive++;
-
-                    // Effect: reduce civil_loyalty in target province
-                    if (targetP && targetP.factionId !== spy.factionId) {
-                        targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
-                    }
-
-                    // 5% detection chance (same as player spies)
-                    if (Math.random() < 0.05) {
-                        delete world.enemySpies[pid];
-                        if (targetP && targetP.factionId === PLAYER_ID) {
-                            log(`⚠️ ${targetP.name}で${getFactionName(spy.factionId)}の密偵が発覚！追放しました`, 'warning');
-                        }
-                    }
-                }
-            }
-
-            // Troop Loyalty Auto-Variation
-            mapData.forEach(p => {
-                const pCmdrs = getFactionCommanders(p.id, p.factionId);
-                let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
-                let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
-                if (turnsToHarvest === 0) turnsToHarvest = 12;
-                let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
-
-                pCmdrs.forEach(c => {
-                    if (c.soldiers <= 0) return;
-                    // Long-term service: +1/turn (cap 80 from natural growth)
-                    if ((c.morale || 50) < 80) {
-                        c.morale = Math.min(80, (c.morale || 50) + 1);
-                    }
-                    // Food shortage: -3
-                    if (p.rice < safeRice) {
-                        c.morale = Math.max(0, (c.morale || 50) - 3);
-                    }
-
-                    // Seasonal Peasant Departure (9-10月: harvest season)
-                    if ((world.month === 9 || world.month === 10) && (c.troops.peasant || 0) > 0) {
-                        let loyalty = c.morale || 50;
-                        let retentionRate = Math.min(0.5, loyalty / 200); // 兵忠100→50% stay, 兵忠0→0% stay
-                        let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
-                        if (departing > 0) {
-                            c.troops.peasant -= departing;
-                            c.soldiers -= departing;
-                            p.population += departing * 100; // Return to population
-                            if (p.factionId === PLAYER_ID) {
-                                log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
-                            }
-                        }
-                    }
-                });
-            });
-
-            // Vassal Tribute Processing
-            for (let fid in world.factions) {
-                let faction = world.factions[fid];
-                if (!faction.parentFactionId) continue;
-                let overlordId = faction.parentFactionId;
-
-                // Calculate tribute: 10% of vassal's total gold across all provinces
-                let vassalProvs = mapData.filter(p => p.factionId == fid);
-                let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
-                let tribute = Math.floor(totalGold * 0.1);
-                if (tribute < 1) continue;
-
-                // Find richest vassal province to deduct from
-                let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
-                if (!richest || richest.gold < tribute) continue;
-
-                // Find overlord's capital (daimyo's province) to receive
-                let overlordDaimyo = getDaimyo(parseInt(overlordId));
-                let overlordProv = null;
-                if (overlordDaimyo) {
-                    overlordProv = mapData.find(p => p.factionId == overlordId && getCommanders(p.id).some(c => c.uid === overlordDaimyo.uid));
-                }
-                if (!overlordProv) overlordProv = mapData.find(p => p.factionId == overlordId);
-                if (!overlordProv) continue;
-
-                richest.gold -= tribute;
-                overlordProv.gold += tribute;
-
-                if (parseInt(overlordId) === PLAYER_ID) {
-                    log(`💰 ${faction.name}より貢物: 金${strKan(tribute)}貫 (${overlordProv.name}に納付)`, 'success');
-                } else if (parseInt(fid) === PLAYER_ID) {
-                    log(`💰 ${getFactionName(parseInt(overlordId))}へ貢物: 金${strKan(tribute)}貫`, 'warning');
-                }
-            }
-
-            // Vassal Independence Check
-            for (let fid in world.factions) {
-                let faction = world.factions[fid];
-                if (!faction.parentFactionId) continue;
-                let overlordId = faction.parentFactionId;
-
-                let vassalDaimyo = getDaimyo(parseInt(fid));
-                let overlordDaimyo = getDaimyo(parseInt(overlordId));
-                if (!vassalDaimyo || !overlordDaimyo) continue;
-
-                // Check relation between vassal daimyo and overlord daimyo
-                let relation = getRelation(vassalDaimyo.uid, overlordDaimyo.uid);
-
-                // Calculate power ratio
-                let vassalPower = 0, overlordPower = 0;
-                mapData.forEach(p => {
-                    if (p.factionId == fid) vassalPower += getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
-                    if (p.factionId == overlordId) overlordPower += getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
-                });
-
-                // Independence chance: low relation + strong vassal = likely independence
-                // Base: 2% per turn if relation < 30, boosted if vassal is stronger
-                let independenceChance = 0;
-                if (relation < 30) {
-                    independenceChance = (30 - relation) * 0.1; // Max 3% at relation 0
-                    if (vassalPower > overlordPower) independenceChance += 5;
-                    if (vassalPower > overlordPower * 2) independenceChance += 10;
-                }
-
-                if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
-                    // Vassal declares independence!
-                    faction.parentFactionId = null;
-
-                    // Remove alliance
-                    if (world.alliances) {
-                        world.alliances = world.alliances.filter(a => {
-                            if ((a.f1 == fid && a.f2 == overlordId) || (a.f1 == overlordId && a.f2 == fid)) {
-                                if (a.duration >= 9000) return false; // Remove vassal alliance
-                            }
-                            return true;
-                        });
-                        // Remove from province allies
-                        mapData.forEach(p => {
-                            if (p.factionId == fid) p.allies = p.allies.filter(id => id != overlordId);
-                            if (p.factionId == overlordId) p.allies = p.allies.filter(id => id != fid);
-                        });
-                    }
-
-                    // Decrease relation
-                    modRelation(vassalDaimyo.uid, overlordDaimyo.uid, -30);
-
-                    if (parseInt(overlordId) === PLAYER_ID) {
-                        log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
-                    } else if (parseInt(fid) === PLAYER_ID) {
-                        log(`🎉【独立】当家は${getFactionName(parseInt(overlordId))}からの臣従を破棄し、独立しました！`, 'success');
-                    } else {
-                        log(`【独立】${faction.name}が${getFactionName(parseInt(overlordId))}からの臣従を破棄しました。`, 'info');
-                    }
-                }
-            }
-
-            // Prepare Turn Order
-            let allFactions = [...new Set(mapData.map(p => p.factionId))];
-            world.turnOrder = allFactions.sort(() => Math.random() - 0.5);
-            await aiTurn();
-        }
+        // Legacy wrapper → TurnController.endTurn
+        async function endTurn() { return turnController.endTurn(); }
 
         async function processMailboxAsync() {
             // Process AI faction inboxes
@@ -9344,210 +9568,8 @@
             renderMailboxList();
         }
 
-        async function nextTurn() {
-
-            ensureDaimyoExists();
-            processSeasonalEvents();
-            world.month++;
-            if (world.month > 12) {
-                world.month = 1;
-                world.year++;
-                log(`=== ${world.year} 年目 ===`, 'battle');
-
-                // Process aging and gempuku
-                allBushos.forEach(c => {
-                    if (c.status === 'alive') {
-                        let wasUnderage = c.age < 15;
-                        c.age++;
-                        if (wasUnderage && c.age >= 15) {
-                            let logPrefix = "";
-                            let assignedFactionId = null;
-                            let parent = c.parentId ? allBushos.find(b => b.uid === c.parentId) : null;
-
-                            if (parent && parent.status === 'alive') {
-                                // Inherit parent's location and lord/faction
-                                c.location = parent.location;
-                                c.factionId = parent.factionId; // Inherit faction ID from parent
-                                c.masterUid = parent.uid; // Direct subordinate of parent
-                                assignedFactionId = c.factionId;
-                                c.isDiscovered = true;
-                                // New busho starts with no soldiers
-                                c.soldiers = 0;
-                                c.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
-                                logPrefix = `【元服】${parent.name}の子、${c.name} が元服し、`;
-                            } else {
-                                // If adult parent is dead or unknown, they become an undiscovered free officer
-                                let prov = mapData.find(p => p.id === c.location);
-                                assignedFactionId = null;
-                                c.factionId = null;
-                                c.isDiscovered = false;
-
-                                // Strip soldiers from newly independent/unowned bushos
-                                c.soldiers = 0;
-                                c.troops.inf = 0;
-                                c.troops.cav = 0;
-                                c.troops.gun = 0;
-
-                                logPrefix = `【元服】${c.name} が元服し、`;
-                            }
-
-                            let daimyoForLord = getDaimyo(assignedFactionId);
-                            c.lordId = daimyoForLord ? daimyoForLord.uid : null; // Set lord to faction's daimyo UID
-
-                            if (assignedFactionId === PLAYER_ID) {
-                                log(`${logPrefix}当家に仕官しました！`, 'history');
-                            } else if (assignedFactionId) {
-                                let dName = getFactionName(assignedFactionId);
-                                log(`${logPrefix}${dName}に仕官しました。`, 'history');
-                            } else {
-                                log(`${logPrefix}在野に下りました（未発見）。`, 'history');
-                            }
-                        }
-                    }
-                });
-            }
-
-            // Resolve any pending battles at the start of the new month
-            await resolvePendingBattles();
-
-            // Process mailbox with the newly incremented month
-            await processMailboxAsync();
-
-            // Reset Action Flags for new turn (skip bushos in provinces under attack or marching)
-            mapData.forEach(p => {
-                let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
-                getCommanders(p.id).forEach(c => {
-                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
-                    if (!isUnderAttack && !isMarching) {
-                        c.acted = false;
-                        // inBattle is dynamically derived - no flag to reset
-                        c.wartimeActed = false;
-                    }
-                });
-            });
-
-            // --- RONIN WANDERING AI ---
-            // Make unowned bushos (Ronin) move randomly between adjacent provinces
-            allBushos.forEach(c => {
-                if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
-                    // 20% chance to wander each month
-                    if (Math.random() < 0.2) {
-                        const adj = PROVINCES[c.location];
-                        if (adj && adj.length > 0) {
-                            const targetProv = adj[Math.floor(Math.random() * adj.length)];
-                            const oldProvName = mapData.find(p => p.id === c.location)?.name || '何処か';
-                            const newProvName = mapData.find(p => p.id === targetProv)?.name || '何処か';
-                            c.location = targetProv;
-                            log(`【放浪】浪人・${c.name}が${oldProvName}から${newProvName}へ移動しました。`, 'info');
-                        }
-                    }
-                }
-            });
-
-            mapData.forEach(p => {
-                let pCommanders = getFactionCommanders(p.id, p.factionId);
-                let totalSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
-
-                // Calculate detailed monthly upkeep per troop type
-                let reqRice = 0;
-                let reqGold = 0;
-
-                pCommanders.forEach(c => {
-                    // Yearly: Inf (3 Rice, 0.25 Gold), Gun (4 Rice, 1.5 Gold), Cav (9 Rice, 0.5 Gold)
-                    if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; } // Failsafe
-
-                    reqRice += (c.troops.inf * 3) / 12;
-                    reqGold += (c.troops.inf * 0.25) / 12;
-
-                    reqRice += (c.troops.gun * 4) / 12;
-                    reqGold += (c.troops.gun * 1.5) / 12;
-
-                    reqRice += (c.troops.cav * 9) / 12;
-                    reqGold += (c.troops.cav * 0.5) / 12;
-
-                    reqRice += ((c.troops.bow || 0) * 4) / 12;
-                    reqGold += ((c.troops.bow || 0) * 1.0) / 12;
-                });
-
-                // Round Koku UP to ensure even small garrisons eat something, but round Kan to nearest Mon (3 decimals handled by strKan, so keep float here)
-                let consumedRice = Math.ceil(reqRice);
-
-                p.rice -= consumedRice;
-                p.gold -= reqGold;
-                if (p.gold < 0) p.gold = 0;
-
-                if (p.rice < 0) {
-                    pCommanders.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * 0.8)));
-                    p.rice = 0;
-                }
-
-                // Autumn Harvest (September - Month 9)
-                if (world.month === 9) {
-                    // Base Yield is Kokudaka (p.power)
-                    let baseHarvest = p.power;
-
-                    // Apply Tax Rate (Baseline 40%)
-                    let rate = (p.taxRateRice || 40) / 100;
-                    let revenue = Math.floor(baseHarvest * rate);
-
-                    p.rice += revenue;
-
-                    // Loyalty Impact
-                    let taxRate = p.taxRateRice || 40;
-                    let loyChange = Math.floor((40 - taxRate) / 2);
-                    if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
-                    p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
-
-                    if (p.factionId === PLAYER_ID) log(`【秋収穫(9月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
-                }
-
-                // Spring Tax (March - Month 3)
-                if (world.month === 3) {
-                    // Spring Gold is scaled off commerce and half-power (roughly) in Kan
-                    // 1 Kan = 1000 Mon. 
-                    let baseTax = Math.floor(p.commerce * 10 + (p.power * 0.005));
-
-                    // Apply Tax Rate (Baseline 40%)
-                    let rate = (p.taxRateGold || 40) / 100;
-                    let revenue = Math.floor(baseTax * rate);
-
-                    p.gold += revenue;
-
-                    // Loyalty Impact
-                    let taxRate = p.taxRateGold || 40;
-                    let loyChange = Math.floor((40 - taxRate) / 2);
-                    if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
-                    p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
-
-                    // Starvation check
-                    if (p.rice === 0) {
-                        let loss = Math.floor(p.population * 0.05);
-                        p.population = Math.max(1000, p.population - loss);
-                        if (p.factionId === PLAYER_ID) log(`【飢饉】${p.name}で飢えが発生...人口 - ${loss} `, 'danger');
-                    }
-
-                    if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
-                }
-
-                // Dynamic Population Update (Every Season)
-                calculatePopulationGrowth(p);
-            });
-            if (PLAYER_ID !== -1) {
-                const pCount = mapData.filter(p => p.factionId === PLAYER_ID).length;
-                if (pCount === 0) { world.gameOver = true; alert("ゲームオーバー"); }
-                else if (pCount === mapData.length) { world.gameOver = true; alert("天下統一！"); }
-            } else {
-                // Spectator Check: Game Over if one faction owns all
-                const uniqueFactionIds = new Set(mapData.map(p => p.factionId));
-                if (uniqueFactionIds.size === 1) {
-                    world.gameOver = true;
-                    let winner = getFactionName([...uniqueFactionIds][0]);
-                    alert(`天下統一！ 勝者: ${winner} `);
-                }
-            }
-            updateUI();
-        }
-
+        // Legacy wrapper → TurnController.nextTurn
+        async function nextTurn() { return turnController.nextTurn(); }
         // Legacy wrapper → World.ensureDaimyoExists
         function ensureDaimyoExists() { world.ensureDaimyoExists(); }
 
@@ -9844,21 +9866,8 @@
         }
 
         // 委任・AIターン
-        async function runDelegatedActions() {
-            let playerProvinces = mapData.filter(p => p.factionId === PLAYER_ID);
-            for (let p of playerProvinces) {
-                let delegated = getFactionCommanders(p.id, PLAYER_ID).filter(c => c.isDelegated);
-                if (delegated.length > 0) {
-                    // If delegation is active, execute AI for these commanders
-                    // Use province policy, or 'neutral' if manual
-                    let policy = (p.policy === 'manual' || !p.policy) ? 'neutral' : p.policy;
-                    const policyNames = { neutral: '方針なし', manual: '方針なし', agri: '開墾優先', comm: '商業優先', military: '軍事優先', attack: '攻略目標' };
-                    log(`[委任] ${p.name} (${policyNames[policy] || policy}) の独自判断を実行中...`, 'info');
-                    await executeActionAI(p, delegated, policy);
-
-                }
-            }
-        }
+        // Legacy wrapper → TurnController.runDelegatedActions
+        async function runDelegatedActions() { return turnController.runDelegatedActions(); }
 
         // AI Turn Logic (Async)
         // Shared AI Logic for Factions and Delegated Commanders
@@ -10830,123 +10839,8 @@
             new Province(p.id).calculatePopulationGrowth();
         }
 
-        function processSeasonalEvents() {
-            let m = world.month;
-            // Spring: 3-5, Summer: 6-8, Autumn: 9-11, Winter: 12-2
-            let isSpring = (m >= 3 && m <= 5);
-            let isSummer = (m >= 6 && m <= 8);
-            let isAutumn = (m >= 9 && m <= 11);
-            let isWinter = (m === 12 || m === 1 || m === 2);
-
-            // 1. Typhoon (Summer/Autumn)
-            if (isSummer || isAutumn) {
-                if (Math.random() < 0.07) {
-                    let target = mapData[Math.floor(Math.random() * mapData.length)];
-                    let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
-                    let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
-                    let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
-
-                    target.rice -= lossRice;
-                    target.population = Math.max(0, target.population - lossPop);
-                    target.power = Math.max(0, target.power - 5);
-                    target.commerce = Math.max(0, target.commerce - 5);
-
-                    if (mitigation > 0.3) {
-                        log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${target.kawayoke})により被害を軽減しました。(米 - ${lossRice}, 人 - ${lossPop})`, 'warning');
-                    } else {
-                        log(`【天災】台風が${target.name} を直撃！ (米 - ${lossRice}, 人 - ${lossPop})`, 'danger');
-                    }
-                }
-            }
-
-            // 2. Epidemic (Winter)
-            if (isWinter) {
-                if (Math.random() < 0.05) {
-                    let target = mapData[Math.floor(Math.random() * mapData.length)];
-                    let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
-
-                    let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
-
-                    if (mitigation > 0.3) {
-                        log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
-                    } else {
-                        log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
-                    }
-                    target.population = Math.max(0, target.population - lossPop);
-
-                    getFactionCommanders(target.id, target.factionId).forEach(c => {
-                        let loss = Math.floor(c.soldiers * 0.1);
-                        if (loss > 0) {
-                            c.soldiers -= loss;
-                            let ratio = loss / (c.soldiers + loss);
-                            c.troops.inf = Math.floor(c.troops.inf * (1 - ratio));
-                            c.troops.cav = Math.floor(c.troops.cav * (1 - ratio));
-                            c.troops.gun = Math.floor(c.troops.gun * (1 - ratio));
-                        }
-                    });
-                }
-            }
-
-            // 3. Bumper Harvest (Autumn)
-            if (isAutumn) {
-                if (Math.random() < 0.07) {
-                    log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
-                    mapData.forEach(p => {
-                        p.rice += Math.floor(p.power * 0.5);
-                        let gainPop = Math.floor(p.population * 0.05);
-                        p.population += gainPop;
-                    });
-                }
-            }
-
-            // 4. Tea Ceremony (Spring)
-            if (isSpring) {
-                if (Math.random() < 0.03) {
-                    log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
-                    mapData.forEach(p => getFactionCommanders(p.id, p.factionId).forEach(c => {
-                        let d = getDaimyo(p.factionId);
-                        if (d) modRelation(c.uid, d.uid, 5);
-                        c.morale = Math.min(100, (c.morale || 50) + 3);
-                    }));
-                }
-            }
-            // 5. Riots (Autumn/Winter)
-            if (isAutumn || isWinter) {
-                mapData.forEach(p => {
-                    if (p.civil_loyalty < 40 && Math.random() < 0.1) {
-                        let mobCount = Math.floor(p.population * 0.1);
-                        let unitCount = 3 + Math.floor(Math.random() * 3);
-                        let soldiersPerUnit = Math.floor(mobCount / unitCount);
-
-                        let ikkiUnits = [];
-                        for (let i = 0; i < unitCount; i++) {
-                            ikkiUnits.push({
-                                name: "一揆勢",
-                                war: 30 + Math.floor(Math.random() * 20),
-                                int: 10,
-                                cha: 10,
-                                troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
-                                soldiers: soldiersPerUnit,
-                                maxSoldiers: soldiersPerUnit,
-                                factionId: -2, // Special ID for Ikki
-                                isDaimyo: false
-                            });
-                        }
-
-                        let stealRice = Math.floor(p.rice * 0.5);
-                        let stealGold = Math.floor(p.gold * 0.5);
-                        p.rice -= stealRice;
-                        p.gold -= stealGold;
-
-                        log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
-
-                        if (!battleSystem.active) {
-                            battleSystem.startBattle(ikkiUnits, p, stealGold, stealRice, p, false /* isCivilWar */, null /* onComplete */, true /* isIkki */);
-                        }
-                    }
-                });
-            }
-        }
+        // Legacy wrapper → TurnController.processSeasonalEvents
+        function processSeasonalEvents() { turnController.processSeasonalEvents(); }
 
 
         // --- Hex Battle System ---
