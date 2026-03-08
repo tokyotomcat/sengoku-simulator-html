@@ -5163,7 +5163,7 @@
             init() {
                 Object.keys(state).forEach(k => delete state[k]);
                 Object.assign(state, {
-                    year: 1, month: 1, isEndOfMonth: false, gameOver: false,
+                    year: 1, month: 1, gameOver: false,
                     selectingTarget: false, sourceProvinceId: null,
                     activeBushoUid: null, followers: [], turnOrder: [],
                     pendingBattles: [],
@@ -6092,6 +6092,9 @@
                     });
                 }
                 delete state.mailbox;
+
+                // Migration: remove obsolete isEndOfMonth
+                delete state.isEndOfMonth;
 
                 // Hide start screen, show game
                 document.getElementById('start-screen').style.display = 'none';
@@ -8408,7 +8411,6 @@
         async function endTurn() {
 
             if (state.gameOver) return;
-            state.isEndOfMonth = true;
             await processMailboxAsync(); // Month-end mail
 
             // Wait for Player's Delegated Actions
@@ -8621,26 +8623,15 @@
             await aiTurn();
         }
 
-        function queueMail(mailObj, delayPhases = 1) {
+        function queueMail(mailObj, delayMonths = 0) {
             let openYear = state.year;
-            let openMonth = state.month;
-            let openIsEndOfMonth = state.isEndOfMonth;
-
-            for (let i = 0; i < delayPhases; i++) {
-                if (!openIsEndOfMonth) {
-                    openIsEndOfMonth = true;
-                } else {
-                    openIsEndOfMonth = false;
-                    openMonth++;
-                    if (openMonth > 12) {
-                        openMonth = 1;
-                        openYear++;
-                    }
-                }
+            let openMonth = state.month + delayMonths;
+            while (openMonth > 12) {
+                openMonth -= 12;
+                openYear++;
             }
             mailObj.openYear = openYear;
             mailObj.openMonth = openMonth;
-            mailObj.openIsEndOfMonth = openIsEndOfMonth;
 
             if (mailObj.type === 'bribe_req') {
                 // Route directly to Busho's personal inbox
@@ -8661,13 +8652,7 @@
 
         function isMailReady(mail) {
             if (state.year > mail.openYear) return true;
-            if (state.year === mail.openYear) {
-                if (state.month > mail.openMonth) return true;
-                if (state.month === mail.openMonth) {
-                    if (state.isEndOfMonth) return true;
-                    if (!mail.openIsEndOfMonth) return true;
-                }
-            }
+            if (state.year === mail.openYear && state.month >= mail.openMonth) return true;
             return false;
         }
 
@@ -9193,7 +9178,6 @@
         }
 
         async function nextTurn() {
-            state.isEndOfMonth = false;
 
             ensureDaimyoExists();
             processSeasonalEvents();
