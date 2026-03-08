@@ -5094,12 +5094,53 @@
         const officerService = new OfficerService();
 
 
+
+        // === Game State (serializable data layer) ===
+        let _world = {
+            year: 1, month: 1, gameOver: false,
+            turnOrder: [],
+            pendingBattles: [],
+            factions: {}, activeWars: [], spies: {},
+            alliances: [],
+            enemySpies: {},
+            provinces: [], officers: []
+        };
+
         class World {
             constructor() {
                 this._bushos = new OfficerRepository();
                 this._factions = new ClanRepository();
                 this._provinces = new ProvinceRepository();
             }
+
+            // --- Data accessor (all game state lives in _world) ---
+            get data() { return _world; }
+
+            // --- Convenience getters/setters for game state ---
+            get year() { return _world.year; }
+            set year(v) { _world.year = v; }
+            get month() { return _world.month; }
+            set month(v) { _world.month = v; }
+            get gameOver() { return _world.gameOver; }
+            set gameOver(v) { _world.gameOver = v; }
+            get turnOrder() { return _world.turnOrder; }
+            set turnOrder(v) { _world.turnOrder = v; }
+            get pendingBattles() { return _world.pendingBattles; }
+            set pendingBattles(v) { _world.pendingBattles = v; }
+            get factions() { return _world.factions; }
+            set factions(v) { _world.factions = v; }
+            get activeWars() { return _world.activeWars; }
+            set activeWars(v) { _world.activeWars = v; }
+            get spies() { return _world.spies; }
+            set spies(v) { _world.spies = v; }
+            get alliances() { return _world.alliances; }
+            set alliances(v) { _world.alliances = v; }
+            get enemySpies() { return _world.enemySpies; }
+            set enemySpies(v) { _world.enemySpies = v; }
+            get provinces() { return _world.provinces; }
+            set provinces(v) { _world.provinces = v; }
+            get officers() { return _world.officers; }
+            set officers(v) { _world.officers = v; }
 
             /** @returns {OfficerRepository} Officer repository */
             get officerRepo() { return this._bushos; }
@@ -5114,21 +5155,20 @@
 
             /** Initialize world from historical data */
             init() {
-                // Clear any existing game properties
-                ['year', 'month', 'gameOver', 'turnOrder', 'pendingBattles', 'factions', 'activeWars', 'spies', 'provinces', 'officers'].forEach(k => delete this[k]);
-                Object.assign(this, {
+                // Reset game state
+                _world = {
                     year: 1, month: 1, gameOver: false,
                     turnOrder: [],
                     pendingBattles: [],
                     factions: {}, activeWars: [], spies: {},
+                    alliances: [],
+                    enemySpies: {},
                     provinces: [], officers: []
-                });
+                };
                 uiState.selectingTarget = false;
                 uiState.sourceProvinceId = null;
                 uiState.activeBushoUid = null;
                 uiState.followers = [];
-                world.provinces = this.provinces;
-                world.officers = this.officers;
 
                 const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
                 const rand = (base, range) => base + Math.floor(Math.random() * range);
@@ -6136,11 +6176,10 @@
         // --- Save / Load ---
         function saveGame() {
             try {
-                const gameData = { year: world.year, month: world.month, gameOver: world.gameOver, turnOrder: world.turnOrder, pendingBattles: world.pendingBattles, factions: world.factions, activeWars: world.activeWars, spies: world.spies, provinces: world.provinces, officers: world.officers };
                 const saveData = JSON.stringify({
-                    state: gameData,
+                    state: _world,
                     PLAYER_ID: PLAYER_ID,
-                    version: 2
+                    version: 3
                 });
                 localStorage.setItem('gunyu_save', saveData);
                 const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
@@ -6190,10 +6229,7 @@
                 uiState.selectingTarget = false;
                 uiState.activeBushoUid = null;
                 uiState.followers = [];
-                delete world.selectingTarget;
-                delete world.sourceProvinceId;
-                delete world.activeBushoUid;
-                delete world.followers;
+                // UI properties are in uiState, not in _world
 
                 // Migration: add masterUid if missing
                 world.officers.forEach(b => {
