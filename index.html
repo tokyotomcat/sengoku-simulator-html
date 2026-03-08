@@ -5315,6 +5315,44 @@
                 if (this.year === mail.openYear && this.month >= mail.openMonth) return true;
                 return false;
             }
+
+            /** Initialize relations between officers and their faction daimyos */
+            initializeRelations() {
+                mapData.forEach(p => {
+                    let daimyo = getDaimyo(p.factionId);
+                    if (daimyo) {
+                        getCommanders(p.id).forEach(c => {
+                            if (c.uid === daimyo.uid) return;
+                            let val = 50 + Math.floor(Math.random() * 40);
+                            modRelation(c.uid, daimyo.uid, val - 50);
+                            if (!c.masterUid) c.masterUid = daimyo.uid;
+                        });
+                    }
+                });
+            }
+
+            /** Ensure every faction has a valid daimyo (fallback check) */
+            ensureDaimyoExists() {
+                for (let fid in this.factions) {
+                    let faction = this.factions[fid];
+                    let daimyo = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
+                    if (!daimyo) {
+                        let factionBushos = allBushos.filter(b => b.factionId === parseInt(fid) && b.status === 'alive');
+                        if (factionBushos.length === 0) continue;
+                        factionBushos.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
+                        let newDaimyo = factionBushos[0];
+                        newDaimyo.isDaimyo = true;
+                        newDaimyo.masterUid = null;
+                        faction.daimyoUid = newDaimyo.uid;
+                        faction.name = newDaimyo.name + '家';
+                        factionBushos.forEach(b => {
+                            if (b.uid !== newDaimyo.uid && (b.masterUid == null || !allBushos.some(m => m.uid === b.masterUid && m.status === 'alive' && m.factionId === parseInt(fid)))) {
+                                b.masterUid = newDaimyo.uid;
+                            }
+                        });
+                    }
+                }
+            }
         }
 
         class Province {
@@ -5389,6 +5427,73 @@
                 return this.adjacentIds.some(nid => {
                     let p = new Province(nid);
                     return p.data && p.clanId !== factionId;
+                });
+            }
+
+            /** Change tax rate for rice or gold */
+            changeTaxRate(type, val) {
+                let d = this.data;
+                if (!d) return;
+                if (type === 'rice') d.taxRateRice = parseInt(val);
+                else d.taxRateGold = parseInt(val);
+            }
+
+            /** Change province policy */
+            changePolicy(val) {
+                let d = this.data;
+                if (d) d.policy = val;
+            }
+
+            /** Get terrain-based economic modifier */
+            terrainEconomicMod(type) {
+                let d = this.data;
+                if (!d) return 1.0;
+                let terrain = d.terrain;
+                if (type === 'farm') {
+                    if (terrain === '平地') return 1.2;
+                    if (terrain === '河川') return 1.1;
+                    if (terrain === '山地') return 0.8;
+                    if (terrain === '要害') return 0.9;
+                    return 1.0;
+                } else if (type === 'commerce') {
+                    if (terrain === '河川') return 1.3;
+                    if (terrain === '平地') return 1.0;
+                    if (terrain === '山地') return 0.8;
+                    if (terrain === '要害') return 0.9;
+                    return 1.0;
+                }
+                return 1.0;
+            }
+
+            /** Calculate and apply population growth */
+            calculatePopulationGrowth() {
+                let d = this.data;
+                if (!d) return;
+                let capacity = (d.power * 100) + (d.commerce * 50);
+                let avgTax = (d.taxRateRice + d.taxRateGold) / 2;
+                let taxFactor = 0;
+                if (avgTax <= 40) taxFactor = (40 - avgTax) * 0.0005;
+                if (avgTax >= 60) taxFactor = -(avgTax - 60) * 0.001;
+                let growthRate = 0.02;
+                let saturation = d.population / Math.max(1, capacity);
+                if (saturation > 1.2) growthRate -= 0.05;
+                else if (saturation > 1.0) growthRate -= 0.02;
+                else if (saturation < 0.5) growthRate += 0.02;
+                let totalRate = growthRate + taxFactor;
+                let change = Math.floor(d.population * totalRate);
+                d.population = Math.max(1000, d.population + change);
+            }
+
+            /** Apply hierarchy morale bonuses to commanders in this province */
+            applyHierarchyBonuses() {
+                let cmdrs = getCommanders(this.id);
+                cmdrs.forEach(c => {
+                    if (!c.masterUid || c.isDaimyo) return;
+                    let master = cmdrs.find(m => m.uid === c.masterUid);
+                    if (master && master.uid !== c.uid) {
+                        let bonus = Math.min(5, Math.floor(master.cha / 20));
+                        c.morale = Math.min(100, (c.morale || 50) + bonus);
+                    }
                 });
             }
         }
@@ -5668,6 +5773,42 @@
 
                 return newClan;
             }
+
+            /**
+             * Handle consequences when this faction's daimyo falls in battle.
+             * @param {Clan} conquerorClan - The conquering clan
+             */
+            handleConquest(conquerorClan) {
+                let remainingBushos = allBushos.filter(b => b.factionId === this.id && b.status === 'alive' && b.isDiscovered);
+                let currentDaimyo = getDaimyo(this.id);
+
+                if (remainingBushos.length > 0 && currentDaimyo) {
+                    let hasTerritory = mapData.some(p => p.factionId === this.id);
+                    if (!hasTerritory) {
+                        let daimyoLoc = currentDaimyo.location;
+                        let rallyPoint = daimyoLoc;
+                        let daimyoProv = mapData.find(p => p.id === daimyoLoc);
+                        if (!daimyoProv || (daimyoProv.factionId !== this.id)) {
+                            let factionProv = mapData.find(mp => mp.factionId === this.id);
+                            let allies = factionProv ? factionProv.allies : (this.data ? this.data.allies || [] : []);
+                            let alliedProv = mapData.find(p => allies.includes(p.factionId));
+                            if (alliedProv) rallyPoint = alliedProv.id;
+                            else if (daimyoProv) rallyPoint = daimyoProv.id;
+                        }
+                        remainingBushos.forEach(b => moveBusho(b, rallyPoint));
+                        log(`${this.name} は全領土を失いましたが、残党は${mapData.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
+                    }
+                } else if (remainingBushos.length === 0) {
+                    mapData.filter(p => p.factionId === this.id).forEach(p => {
+                        p.factionId = conquerorClan.id;
+                        log(`支配者を完全に失った${p.name} は、${conquerorClan.name} の支配下に入りました。`, 'info');
+                    });
+                    allBushos.filter(b => b.factionId === this.id && b.status === 'alive').forEach(b => {
+                        setBushoFaction(b, conquerorClan.id);
+                    });
+                    this.dissolve();
+                }
+            }
         }
 
         class Officer {
@@ -5935,23 +6076,8 @@
             grid.appendChild(specDiv);
         }
 
-        function initializeRelations() {
-            mapData.forEach(p => {
-                let daimyo = getDaimyo(p.factionId);
-                if (daimyo) {
-                    getCommanders(p.id).forEach(c => {
-                        if (c.uid === daimyo.uid) return;
-                        // Initial Relation: 50 + rand(40)
-                        let val = 50 + Math.floor(Math.random() * 40);
-                        modRelation(c.uid, daimyo.uid, val - 50);
-                        // Initialize masterUid: all non-daimyo serve daimyo directly
-                        if (!c.masterUid) {
-                            c.masterUid = daimyo.uid;
-                        }
-                    });
-                }
-            });
-        }
+        // Legacy wrapper → World.initializeRelations
+        function initializeRelations() { world.initializeRelations(); }
 
         function startGame(playerProvinceId) {
             if (playerProvinceId === -1) {
@@ -6313,15 +6439,10 @@
 
         // --- Helper Functions for UI ---
         function changeTaxRate(provId, type, val) {
-            const p = mapData.find(pr => pr.id === provId);
-            if (!p) return;
-            if (type === 'rice') {
-                p.taxRateRice = parseInt(val);
-                document.getElementById(`tax-rice-disp-${provId}`).innerText = val + '%';
-            } else {
-                p.taxRateGold = parseInt(val);
-                document.getElementById(`tax-gold-disp-${provId}`).innerText = val + '%';
-            }
+            new Province(provId).changeTaxRate(type, val);
+            let dispId = type === 'rice' ? `tax-rice-disp-${provId}` : `tax-gold-disp-${provId}`;
+            let el = document.getElementById(dispId);
+            if (el) el.innerText = val + '%';
             updateUI();
         }
 
@@ -6330,8 +6451,7 @@
         }
 
         function changePolicy(provId, val) {
-            const p = mapData.find(pr => pr.id === provId);
-            if (p) p.policy = val;
+            new Province(provId).changePolicy(val);
         }
 
         function changeBushoPolicy(provId, bushoUid, val) {
@@ -7713,18 +7833,16 @@
         }
 
 
+        // Legacy wrapper → Province.terrainEconomicMod
         function getTerrainEconomicMod(terrain, type) {
+            // Find province by terrain and delegate (or use static lookup)
             if (type === 'farm') {
-                if (terrain === '平地') return 1.2;
-                if (terrain === '河川') return 1.1;
-                if (terrain === '山地') return 0.8;
-                if (terrain === '要害') return 0.9;
+                if (terrain === '平地') return 1.2; if (terrain === '河川') return 1.1;
+                if (terrain === '山地') return 0.8; if (terrain === '要害') return 0.9;
                 return 1.0;
             } else if (type === 'commerce') {
-                if (terrain === '河川') return 1.3;
-                if (terrain === '平地') return 1.0;
-                if (terrain === '山地') return 0.8;
-                if (terrain === '要害') return 0.9;
+                if (terrain === '河川') return 1.3; if (terrain === '平地') return 1.0;
+                if (terrain === '山地') return 0.8; if (terrain === '要害') return 0.9;
                 return 1.0;
             }
             return 1.0;
@@ -7743,51 +7861,10 @@
             document.getElementById('ms-rice-val').innerText = document.getElementById('ms-rice').value;
         }
 
-        // Helper to check for Daimyo Fall Consequences
+
+        // Legacy wrapper → Clan.handleConquest
         function checkDaimyoFallConsequences(fallenFactionId, conquerorFactionId) {
-            // Successor election is already handled by setBushoStatus.
-            // This function handles the consequences: rally or total collapse.
-            let remainingBushos = allBushos.filter(b => b.factionId === fallenFactionId && b.status === 'alive' && b.isDiscovered);
-            let currentDaimyo = getDaimyo(fallenFactionId);
-
-            if (remainingBushos.length > 0 && currentDaimyo) {
-                // Faction survived with a new daimyo — check territory
-                let hasTerritory = mapData.some(p => p.factionId === fallenFactionId);
-                if (!hasTerritory) {
-                    // Faction lost all territory — rally to daimyo's location or allied territory
-                    let daimyoLoc = currentDaimyo.location;
-                    let rallyPoint = daimyoLoc;
-
-                    let daimyoProv = mapData.find(p => p.id === daimyoLoc);
-                    if (!daimyoProv || (daimyoProv.factionId !== fallenFactionId)) {
-                        let factionProv = mapData.find(mp => mp.factionId === fallenFactionId);
-                        let allies = factionProv ? factionProv.allies : (world.factions[fallenFactionId] ? world.factions[fallenFactionId].allies || [] : []);
-                        let alliedProv = mapData.find(p => allies.includes(p.factionId));
-                        if (alliedProv) {
-                            rallyPoint = alliedProv.id;
-                        } else if (daimyoProv) {
-                            rallyPoint = daimyoProv.id;
-                        }
-                    }
-
-                    remainingBushos.forEach(b => {
-                        moveBusho(b, rallyPoint);
-                    });
-
-                    log(`${getFactionName(fallenFactionId)} は全領土を失いましたが、残党は${mapData.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
-                }
-            } else if (remainingBushos.length === 0) {
-                // Total collapse - transfer provinces and bushos to conqueror
-                mapData.filter(p => p.factionId === fallenFactionId).forEach(p => {
-                    p.factionId = conquerorFactionId;
-                    log(`支配者を完全に失った${p.name} は、${getFactionName(conquerorFactionId)} の支配下に入りました。`, 'info');
-                });
-                allBushos.filter(b => b.factionId === fallenFactionId && b.status === 'alive').forEach(b => {
-                    setBushoFaction(b, conquerorFactionId);
-                });
-                cleanupFactionVassals(fallenFactionId);
-                delete world.factions[fallenFactionId];
-            }
+            new Clan(fallenFactionId).handleConquest(new Clan(conquerorFactionId));
         }
 
         function executeAction() {
@@ -9319,34 +9396,8 @@
             updateUI();
         }
 
-        function ensureDaimyoExists() {
-            // Fallback check: if setBushoStatus didn't fire (e.g. edge cases), ensure each faction has a daimyo
-            for (let fid in world.factions) {
-                let faction = world.factions[fid];
-                let daimyo = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
-
-                if (!daimyo) {
-                    let factionBushos = allBushos.filter(b => b.factionId === parseInt(fid) && b.status === 'alive');
-                    if (factionBushos.length === 0) continue;
-
-                    // Use same criteria as setBushoStatus: cha + int
-                    factionBushos.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
-                    let newDaimyo = factionBushos[0];
-                    newDaimyo.isDaimyo = true;
-                    newDaimyo.masterUid = null;
-
-                    faction.daimyoUid = newDaimyo.uid;
-                    faction.name = newDaimyo.name + "家";
-
-                    // Only reassign busho who had no master or whose master is missing
-                    factionBushos.forEach(b => {
-                        if (b.uid !== newDaimyo.uid && (b.masterUid == null || !allBushos.some(m => m.uid === b.masterUid && m.status === 'alive' && m.factionId === parseInt(fid)))) {
-                            b.masterUid = newDaimyo.uid;
-                        }
-                    });
-                }
-            }
-        }
+        // Legacy wrapper → World.ensureDaimyoExists
+        function ensureDaimyoExists() { world.ensureDaimyoExists(); }
 
         // 忠誠イベント（謀反・寝返り）
         async function checkLoyaltyEvents() {
@@ -10617,58 +10668,14 @@
         function cleanupFactionVassals(fallenFactionId) { new Clan(fallenFactionId).releaseVassals(); }
 
         // Combat Hierarchy Bonus: subordinates fighting with their master get morale boost
+        // Legacy wrapper → Province.applyHierarchyBonuses
         function applyHierarchyBonuses(provinceId) {
-            let cmdrs = getCommanders(provinceId);
-            cmdrs.forEach(c => {
-                if (!c.masterUid || c.isDaimyo) return;
-                let master = cmdrs.find(m => m.uid === c.masterUid);
-                if (master && master.uid !== c.uid) {
-                    // Subordinate fighting with master: +5 morale (cap 100)
-                    let bonus = Math.min(5, Math.floor(master.cha / 20));
-                    c.morale = Math.min(100, (c.morale || 50) + bonus);
-                }
-            });
+            new Province(provinceId).applyHierarchyBonuses();
         }
 
-        // Helper: Calculate Population Growth based on Economy & Tax
+        // Legacy wrapper → Province.calculatePopulationGrowth
         function calculatePopulationGrowth(p) {
-            // Ideal Population Capacity
-            // Rice (Food) supports people. Commerce (Jobs) supports people.
-            let capacity = (p.power * 100) + (p.commerce * 50);
-
-            // Current Saturation
-            // If Pop < Cap, growth is easier. If Pop > Cap, decline.
-
-            // Tax Impact on Growth Rate
-            // Tax: 10-90. 
-            // 40% is Neutral. 
-            // < 40%: Boost (+0.1% per 10% drop).
-            // > 60%: Penalty (-0.2% per 10% raise).
-
-            let avgTax = (p.taxRateRice + p.taxRateGold) / 2;
-            let taxFactor = 0;
-            if (avgTax <= 40) taxFactor = (40 - avgTax) * 0.0005; // Max 40->10 = 30 * 0.0005 = +1.5%
-            if (avgTax >= 60) taxFactor = -(avgTax - 60) * 0.001; // Max 60->90 = 30 * 0.001 = -3.0%
-
-            let growthRate = 0.02; // Base 2% natural growth
-
-            // Apply Capacity Pressure
-            let saturation = p.population / Math.max(1, capacity);
-            if (saturation > 1.2) growthRate -= 0.05; // Overcrowded
-            else if (saturation > 1.0) growthRate -= 0.02; // At limit
-            else if (saturation < 0.5) growthRate += 0.02; // Plenty of room
-
-            let totalRate = growthRate + taxFactor;
-
-            // Hard Cap Check (Min 1000)
-            let change = Math.floor(p.population * totalRate);
-
-            // Apply
-            let prev = p.population;
-            p.population = Math.max(1000, p.population + change);
-
-            // Logging significant changes
-            // if (Math.abs(change) > 1000) log(...) // Too spammy maybe?
+            new Province(p.id).calculatePopulationGrowth();
         }
 
         function processSeasonalEvents() {
