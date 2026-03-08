@@ -6393,7 +6393,7 @@
                 // Ensure no duplicates
                 let rootSet = new Set(roots.map(r => r.uid));
 
-                function renderCard(c, depth) {
+                const renderCard = (c, depth) => {
                     const div = document.createElement('div');
                     div.className = 'busho-card';
                     if (c.acted) div.classList.add('acted');
