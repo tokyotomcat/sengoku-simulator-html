@@ -6082,6 +6082,7 @@
                 const p = mapData.find(m => m.id === id);
                 if (!p) return;
                 const c = getCommanders(p.id)[0];
+                if (!c) return;
                 const div = document.createElement('div');
                 div.className = 'faction-card';
                 div.innerHTML = `<div class="faction-name">${c.name}</div><div class="faction-desc">${p.name}<br>武${c.war} 知${c.int} 魅${c.cha}</div>`;
@@ -7965,7 +7966,7 @@
                     if (tribute < 1) continue;
                     let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
                     if (!richest || richest.gold < tribute) continue;
-                    let overlordDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(overlordId).daimyo)));
+                    let overlordDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(overlordId)).daimyo));
                     let overlordProv = null;
                     if (overlordDaimyo) {
                         overlordProv = mapData.find(p => p.factionId == overlordId && getCommanders(p.id).some(c => c.uid === overlordDaimyo.uid));
@@ -7977,7 +7978,7 @@
                     if (parseInt(overlordId) === PLAYER_ID) {
                         log(`💰 ${faction.name}より貢物: 金${strKan(tribute)}貫 (${overlordProv.name}に納付)`, 'success');
                     } else if (parseInt(fid) === PLAYER_ID) {
-                        log(`💰 ${new Clan(parseInt(overlordId).name)}へ貢物: 金${strKan(tribute)}貫`, 'warning');
+                        log(`💰 ${new Clan(parseInt(overlordId)).name}へ貢物: 金${strKan(tribute)}貫`, 'warning');
                     }
                 }
 
@@ -7986,8 +7987,8 @@
                     let faction = world.factions[fid];
                     if (!faction.parentFactionId) continue;
                     let overlordId = faction.parentFactionId;
-                    let vassalDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(fid).daimyo)));
-                    let overlordDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(overlordId).daimyo)));
+                    let vassalDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(fid)).daimyo));
+                    let overlordDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(overlordId)).daimyo));
                     if (!vassalDaimyo || !overlordDaimyo) continue;
                     let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
                     let vassalPower = 0, overlordPower = 0;
@@ -8019,9 +8020,9 @@
                         if (parseInt(overlordId) === PLAYER_ID) {
                             log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
                         } else if (parseInt(fid) === PLAYER_ID) {
-                            log(`🎉【独立】当家は${new Clan(parseInt(overlordId).name)}からの臣従を破棄し、独立しました！`, 'success');
+                            log(`🎉【独立】当家は${new Clan(parseInt(overlordId)).name}からの臣従を破棄し、独立しました！`, 'success');
                         } else {
-                            log(`【独立】${faction.name}が${new Clan(parseInt(overlordId).name)}からの臣従を破棄しました。`, 'info');
+                            log(`【独立】${faction.name}が${new Clan(parseInt(overlordId)).name}からの臣従を破棄しました。`, 'info');
                         }
                     }
                 }
@@ -11123,6 +11124,7 @@
         function toggleDelegation() {
             const p = uiState.currentProvince;
             const c = allBushos.find(b => b.uid === uiState.activeBushoUid);
+            if (!c) return;
             c.isDelegated = !c.isDelegated;
             const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
             if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
