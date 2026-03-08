@@ -4775,31 +4775,10 @@
             return allBushos.filter(c => c.status === 'alive' && c.age >= 15 && c.isDiscovered);
         }
 
-        function moveBusho(busho, targetProvinceId) { busho.location = targetProvinceId; }
+        function moveBusho(busho, targetProvinceId) { officerService.move(busho, targetProvinceId); }
+        function setBushoFaction(busho, newFactionId) { officerService.changeFaction(busho, newFactionId); }
 
-        function setBushoFaction(busho, newFactionId) {
-            new Officer(busho.uid).changeClan(new Clan(newFactionId));
-        }
-
-        function setBushoStatus(busho, status) {
-            if (status === 'alive') { busho.status = 'alive'; return; }
-            // For death/capture, delegate to Officer.die() if daimyo, else handle simply
-            let officer = new Officer(busho.uid);
-            if (status === 'dead' && busho.isDaimyo) {
-                officer.die();
-            } else {
-                busho.status = status;
-                if (status === 'dead' || status === 'captured') {
-                    busho.location = null;
-                    // Reassign subordinates
-                    let daimyo = getDaimyo(busho.factionId);
-                    let daimyoUid = (daimyo && daimyo.uid !== busho.uid) ? daimyo.uid : null;
-                    allBushos.filter(b => b.masterUid === busho.uid && b.status === 'alive').forEach(sub => {
-                        sub.masterUid = daimyoUid;
-                    });
-                }
-            }
-        }
+        function setBushoStatus(busho, status) { officerService.changeStatus(busho, status); }
 
         function getSubordinates(bushoUid) {
             return world.officerRepo.subordinates(bushoUid).map(o => o.data);
@@ -5080,6 +5059,40 @@
                 return false;
             }
         }
+
+        class OfficerService {
+            /** Move a busho to a target province */
+            move(busho, targetProvinceId) {
+                busho.location = targetProvinceId;
+            }
+
+            /** Change a busho's faction */
+            changeFaction(busho, newFactionId) {
+                new Officer(busho.uid).changeClan(new Clan(newFactionId));
+            }
+
+            /** Change a busho's status (alive/dead/captured) */
+            changeStatus(busho, status) {
+                if (status === 'alive') { busho.status = 'alive'; return; }
+                let officer = new Officer(busho.uid);
+                if (status === 'dead' && busho.isDaimyo) {
+                    officer.die();
+                } else {
+                    busho.status = status;
+                    if (status === 'dead' || status === 'captured') {
+                        busho.location = null;
+                        let daimyo = getDaimyo(busho.factionId);
+                        let daimyoUid = (daimyo && daimyo.uid !== busho.uid) ? daimyo.uid : null;
+                        allBushos.filter(b => b.masterUid === busho.uid && b.status === 'alive').forEach(sub => {
+                            sub.masterUid = daimyoUid;
+                        });
+                    }
+                }
+            }
+        }
+
+        const officerService = new OfficerService();
+
 
         class World {
             constructor() {
