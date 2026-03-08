@@ -6330,6 +6330,434 @@
                 }
                 el.innerHTML = html;
             }
+
+            diplomacyAction(type, targetProvinceId) {
+                const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                if (!targetP) return;
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                if (!busho) return;
+
+                // Find the province where the active busho is located
+                const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
+
+                diploType = type;
+                diploSource = { province: sourceP, agent: busho };
+
+                if (type === 'alliance') {
+                    let targetDaimyo = getDaimyo(targetP.factionId);
+                    if (!targetDaimyo) { alert("大名が見つかりません"); return; }
+                    diploTarget = { province: targetP, busho: targetDaimyo };
+                    renderAgentDiplomacyPanel();
+                } else {
+                    // For gift/bribe, need to select target busho in that faction
+                    diploTarget = { province: targetP, busho: null };
+                    selectDiplomacyFaction(targetP.factionId);
+                }
+            }
+
+            renderBushoList(p) {
+                const section = document.getElementById('sidebar-busho-section');
+                const list = document.getElementById('sidebar-busho-list');
+                const count = document.getElementById('sidebar-busho-count');
+                if (!section || !list) return;
+
+                const cmdrs = getCommanders(p.id);
+                count.innerText = cmdrs.length;
+                section.style.display = 'block';
+                list.innerHTML = '';
+
+                // Build tree: find roots (daimyo or those whose master is not in this province)
+                let daimyo = cmdrs.find(c => c.isDaimyo);
+                let roots = daimyo ? [daimyo] : cmdrs.filter(c => !c.masterUid || !cmdrs.find(m => m.uid === c.masterUid));
+                // Ensure no duplicates
+                let rootSet = new Set(roots.map(r => r.uid));
+
+                function renderCard(c, depth) {
+                    const div = document.createElement('div');
+                    div.className = 'busho-card';
+                    if (c.acted) div.classList.add('acted');
+                    if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
+                    if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
+
+                    let badges = '';
+                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                    if (c.isDaimyo) badges += '👑';
+                    if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
+                    else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
+                    else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
+
+                    let loyColor = (getLoyalty(c) || 0) >= 80 ? '#2ecc71' : (getLoyalty(c) || 0) >= 50 ? '#f39c12' : '#e74c3c';
+                    let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
+
+                    div.innerHTML = `
+                        <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
+                        <div class="busho-stats">
+                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${getLoyalty(c)}</span>
+                        </div>
+                    `;
+                    div.onclick = () => this.selectBusho(c.uid, p);
+                    list.appendChild(div);
+
+                    // Render children (subordinates in this province)
+                    let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                    children.forEach(child => renderCard(child, depth + 1));
+                }
+
+                roots.forEach(r => renderCard(r, 0));
+
+                // Render any orphans not connected to tree roots
+                let rendered = new Set();
+                function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+                roots.forEach(collectRendered);
+                cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
+
+                // Show vassal factions summary if viewing own province
+                if (p.factionId === PLAYER_ID) {
+                    let vassals = getVassalFactions(PLAYER_ID);
+                    if (vassals.length > 0) {
+                        let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
+                        vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
+                        vassals.forEach(vfid => {
+                            let vName = getFactionName(vfid);
+                            let vDaimyo = getDaimyo(vfid);
+                            let vProvCount = mapData.filter(pp => pp.factionId === vfid).length;
+                            let vSoldiers = 0;
+                            mapData.filter(pp => pp.factionId === vfid).forEach(pp => {
+                                vSoldiers += getCommanders(pp.id).reduce((s, c) => s + c.soldiers, 0);
+                            });
+                            vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
+                            vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${vName}</span>`;
+                            vassalHtml += `<span style="color:#888; margin-left:4px;">${vDaimyo ? vDaimyo.name : '?'}</span>`;
+                            vassalHtml += `<span style="color:#666; float:right;">領${vProvCount} 兵${vSoldiers}</span>`;
+                            vassalHtml += `</div>`;
+                        });
+                        vassalHtml += `</div>`;
+                        list.innerHTML += vassalHtml;
+                    }
+                }
+            }
+
+            selectBusho(uid, p) {
+                uiState.activeBushoUid = uid;
+                this.renderBushoList(p);
+                const busho = allBushos.find(b => b.uid === uid);
+                if (!busho) return;
+
+                // Show busho detail panel
+                this.renderBushoDetail(busho);
+
+                // Show command section
+                const cmdSec = document.getElementById('sidebar-cmd-section');
+                cmdSec.style.display = 'block';
+
+                // Clear action area
+                const actArea = document.getElementById('sidebar-action-area');
+                actArea.style.display = 'none';
+                actArea.innerHTML = '';
+
+                // Default to domestic tab
+                this.switchTab('domestic');
+            }
+
+            renderBushoDetail(busho) {
+                const el = document.getElementById('sidebar-busho-detail');
+                if (!el || !busho) { if (el) el.style.display = 'none'; return; }
+                el.style.display = 'block';
+
+                const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
+                const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
+
+                el.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
+                        <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
+                        <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
+                        ${(busho.troops.peasant || 0) > 0 ? `<span>👨‍🌾農 ${busho.troops.peasant}</span>` : ''}
+                        <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
+                        <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
+                        <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
+                        <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
+                    </div>
+                    ${busho.tactic ? `<div style="margin-top:2px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
+                `;
+            }
+
+            switchTab(tabId) {
+                sidebarCurrentTab = tabId;
+                const p = uiState.currentProvince;
+                const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
+
+                // Update tab buttons
+                const domBtn = document.getElementById('stab-btn-domestic');
+                const milBtn = document.getElementById('stab-btn-military');
+                const dipBtn = document.getElementById('stab-btn-diplomacy');
+                [domBtn, milBtn, dipBtn].forEach(btn => {
+                    if (!btn) return;
+                    const isActive = btn.id === `stab-btn-${tabId}`;
+                    btn.style.color = isActive ? '#d4af37' : '#888';
+                    btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
+                });
+
+                const container = document.getElementById('sidebar-cmd-area');
+                if (!container || !busho || !p) return;
+
+                const isOwn = (p.factionId === PLAYER_ID);
+                if (!isOwn) { container.innerHTML = ''; return; }
+
+                let bushoInBattle = isBushoInBattle(busho);
+                if ((busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
+                    container.innerHTML = '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
+                    return;
+                }
+                if (busho.factionId == null) {
+                    container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="prepCommand('hire')">🤝 召抱</button></div>`;
+                    return;
+                }
+
+                const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
+                let cmds = [];
+                if (tabId === 'domestic') {
+                    cmds = [
+                        { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
+                        { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
+                        { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
+                        { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
+                        { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
+                        { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
+                        { id: 'assign', label: '配属', icon: '📋', cost: '-' },
+                        { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
+                    ];
+                } else if (tabId === 'military') {
+                    cmds = [
+                        { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60' : '金30' },
+                        { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
+                        { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
+                        { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
+                        { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
+                        { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
+                        { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
+                        { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
+                    ];
+                } else if (tabId === 'diplomacy') {
+                    let html = '<div class="cmd-grid">';
+                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('gift')">
+                        <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('bribe')">
+                        <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('alliance')">
+                        <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('vassalize')">
+                        <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    if (getVassalFactions(PLAYER_ID).length > 0) {
+                        html += `<div class="cmd-btn" onclick="prepLandGrant()">
+                            <span class="cmd-icon">🏯</span><span class="cmd-label">知行</span><span class="cmd-cost">-</span>
+                        </div>`;
+                        html += `<div class="cmd-btn" onclick="prepConfiscate()">
+                            <span class="cmd-icon">⚡</span><span class="cmd-label">没収</span><span class="cmd-cost">-</span>
+                        </div>`;
+                        html += `<div class="cmd-btn" onclick="prepFactionDemote()">
+                            <span class="cmd-icon">📥</span><span class="cmd-label">取立</span><span class="cmd-cost">-</span>
+                        </div>`;
+                    }
+                    html += '</div>';
+                    container.innerHTML = html;
+                    return;
+                }
+
+                let html = '<div class="cmd-grid">';
+                cmds.forEach(c => {
+                    let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
+                    let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
+                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
+                        <span class="cmd-icon">${c.icon}</span>
+                        <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
+                        <span class="cmd-cost">${c.cost}</span>
+                    </div>`;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+            }
+
+            updateProvince(p) {
+                const el = document.getElementById('sidebar-province-info');
+                if (!el) return;
+                const isOwn = p.factionId === PLAYER_ID;
+                const intel = world.getIntelLevel(p.id);
+                const cmdrs = getCommanders(p.id);
+                const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
+                const fName = world.factions[p.factionId] ? world.factions[p.factionId].name : '?';
+                const hasSpy = world.spies && world.spies[p.id];
+                el.style.display = 'block';
+
+                // Province name header with vassal info
+                let vassalTag = '';
+                if (!isOwn && isVassalOf(p.factionId, PLAYER_ID)) {
+                    vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
+                } else if (!isOwn && isVassalOf(PLAYER_ID, p.factionId)) {
+                    vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
+                } else if (!isOwn && getOverlord(p.factionId)) {
+                    let overlordName = getFactionName(getOverlord(p.factionId));
+                    vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordName}臣下)</span>`;
+                }
+                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
+                if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
+                html += `</div>`;
+
+                if (intel >= 3) {
+                    // Full info (own province or spy stationed)
+                    const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
+                    html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
+                <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
+                <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
+                <span>🛡防 <b>${p.defense || 0}</b></span>
+                <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
+                <span>👥民 <b style="color:#3498db">${p.population}</b></span>
+                <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
+                <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
+                <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
+                <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
+                <span>🔫砲 <b>${p.guns || 0}</b></span>
+                <span>🐴馬 <b>${p.horses || 0}</b></span>
+                <span>🏹弓 <b>${p.bows || 0}</b></span>
+            </div>`;
+                } else if (intel >= 1) {
+                    // Rumor level (adjacent) - rough estimates
+                    const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
+                    const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
+                    const bushoRank = cmdrs.length > 10 ? '多' : cmdrs.length > 5 ? '中' : '少';
+                    html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
+                        <div>📊国力: <b style="color:#d4af37">${powerRank}</b>　⚔兵力: <b style="color:#e74c3c">${soldierRank}</b></div>
+                        <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
+                        <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
+                    </div>`;
+                } else {
+                    // Unknown - no info
+                    html += `<div style="color:#555; font-size:0.85em; padding:4px 0; text-align:center;">
+                        🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
+                    </div>`;
+                }
+
+                el.innerHTML = html;
+            }
+
+            provinceClick(p) {
+                if (world.gameOver) return;
+                uiState.currentProvince = p;
+                uiState.activeBushoUid = null; // Reset selection
+                currentTab = 'generals'; // Reset tab
+                this.updateProvince(p);
+
+                document.getElementById('modal-overlay').style.display = 'flex';
+
+                const modalContent = document.getElementById('modal-content');
+                modalContent.innerHTML = `
+                    <div class="modal-header-bar">
+                        <span class="modal-title">${p.name} ${p.factionId === PLAYER_ID ? '<span style="color:#2ecc71">[自国]</span>' : '<span style="color:#e74c3c">[敵国]</span>'}</span>
+                        <button class="close-btn" onclick="closeModal()">×</button>
+                    </div>
+                    
+                    <!-- Dashboard -->
+                    <div class="modal-dashboard">
+                        <div class="stat-card">
+                            <span class="stat-label">金 (Gold)</span>
+                            <span class="stat-value val-gold" id="dash-gold">${strKan(p.gold)}貫</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">米 (Rice)</span>
+                            <span class="stat-value val-rice" id="dash-rice">${p.rice}石</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">兵 (Soldiers)</span>
+                            <span class="stat-value val-soldier" id="dash-soldiers">${getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0)}</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">石高 (Yield)</span>
+                            <span class="stat-value" id="dash-power" style="color:var(--accent-gold)">${p.power}</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">商業 (Trade)</span>
+                            <span class="stat-value" id="dash-commerce" style="color:#f39c12">${p.commerce}</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">鉄砲在庫</span>
+                            <span class="stat-value" id="dash-guns">${p.guns || 0}</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">騎馬在庫</span>
+                            <span class="stat-value" id="dash-horses">${p.horses || 0}</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">弓矢在庫</span>
+                            <span class="stat-value" id="dash-bows">${p.bows || 0}</span>
+                        </div>
+
+                        <div class="stat-card">
+                            <span class="stat-label">人口 (Pop)</span>
+                            <span class="stat-value" style="color:#3498db">${p.population}</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">民忠 (Loyalty)</span>
+                            <span class="stat-value" style="color:#2ecc71">${p.civil_loyalty}</span>
+                            <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${p.civil_loyalty}%; background:#2ecc71"></div></div>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">防御 (Def)</span>
+                            <span class="stat-value" style="color:#95a5a6">🛡️${p.defense}</span>
+                        </div>
+                        <div class="stat-card">
+                             <span class="stat-label">秘伝 (Tech)</span>
+                             <span class="stat-value" style="color:#8e44ad">📜${p.hiden || 0}</span>
+                        </div>
+                        <div class="stat-card">
+                             <span class="stat-label">川除 (Flood)</span>
+                             <span class="stat-value" style="color:#3498db">🌊${p.kawayoke || 0}</span>
+                        </div>
+                    </div>
+                    <!-- Tax Controls (Moved here) -->
+                    ${p.factionId === PLAYER_ID ? `
+                    <div style="background:#2c3e50; padding:5px 10px; display:flex; gap:15px; font-size:0.85em; border-bottom:1px solid #444;">
+                         <div style="flex:1; display:flex; align-items:center; gap:5px;">
+                            <label>🌾税(Rice): <span id="tax-rice-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateRice}%</span></label>
+                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateRice}" oninput="document.getElementById('tax-rice-disp-${p.id}').innerText=this.value+'%'" onchange="changeTaxRate(${p.id},'rice',this.value)">
+                         </div>
+                         <div style="flex:1; display:flex; align-items:center; gap:5px;">
+                            <label>💰税(Gold): <span id="tax-gold-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateGold}%</span></label>
+                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateGold}" oninput="document.getElementById('tax-gold-disp-${p.id}').innerText=this.value+'%'" onchange="changeTaxRate(${p.id},'gold',this.value)">
+                         </div>
+                    </div>` : ''}
+
+                    <div class="modal-body">
+                        <!-- Left Panel: Busho List -->
+                        <div class="left-panel">
+                            <div class="left-panel-header">所在武将 (${getCommanders(p.id).length})</div>
+                            <div id="busho-list-container"></div>
+                        </div>
+
+                        <!-- Right Panel: Tabs & Content -->
+                        <div class="right-panel">
+                            <div class="tabs">
+                                <button class="tab-btn active" onclick="switchTab('generals')" id="tab-btn-generals">武将詳細</button>
+                                <button class="tab-btn" onclick="switchTab('domestic')" id="tab-btn-domestic">内政/人材</button>
+                                <button class="tab-btn" onclick="switchTab('military')" id="tab-btn-military">軍事/移動</button>
+                            </div>
+                            <div id="tab-content-area" style="flex:1; overflow-y:auto; padding:15px;"></div>
+                        </div>
+                    </div>
+
+                    <!-- Action Panel -->
+                    <div id="action-execution-panel">
+                        <div style="color:#777; font-size:0.9em; text-align:center;">武将とコマンドを選択してください</div>
+                    </div>
+                `;
+
+                renderBushoList();
+                switchTab('generals');
+            }
         }
 
         const sidebarView = new SidebarView();
@@ -6502,6 +6930,638 @@
         }
 
         const reportView = new ReportView();
+
+        class ModalView {
+            renderList() {
+                const container = document.getElementById('busho-list-container');
+                container.innerHTML = '';
+                let pCommanders = getCommanders(uiState.currentProvince.id);
+
+                // Build tree: find daimyo and roots first
+                let daimyo = pCommanders.find(c => c.isDaimyo);
+                let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(p => p.uid === c.masterUid));
+                let nonRoots = pCommanders.filter(c => !roots.includes(c));
+
+                function renderBushoCard(c, depth) {
+                    const div = document.createElement('div');
+                    div.className = 'busho-card';
+                    if (c.acted) div.classList.add('acted');
+                    if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
+                    if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
+
+                    let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
+
+                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+
+                    if (c.factionId == null) {
+                        nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
+                    } else if (isMarching) {
+                        nameDisplay += `<span style="color:#e74c3c; font-size:0.8em; margin-left:5px; font-weight:bold;">[出陣中]</span>`;
+                    } else if (c.isDelegated) {
+                        nameDisplay += `<span style="color:#3498db; font-size:0.8em; margin-left:5px;">[委]</span>`;
+                    }
+
+                    let loyaltyVal = c.isDaimyo ? 100 : (c.morale || 50);
+                    let loyaltyColor = loyaltyVal >= 80 ? '#2ecc71' : loyaltyVal >= 50 ? '#f39c12' : '#e74c3c';
+
+                    div.innerHTML = `
+                        <div class="busho-name">
+                            ${nameDisplay}
+                        </div>
+                        <div class="busho-stats">
+                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb}</span> <span>兵${c.soldiers}</span>
+                        </div>
+                    `;
+                    div.onclick = () => {
+                        this.select(c.uid);
+                    };
+                    container.appendChild(div);
+
+                    // Render children
+                    let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                    children.forEach(child => renderBushoCard(child, depth + 1));
+                }
+
+                roots.forEach(r => renderBushoCard(r, 0));
+
+                // Render any orphans not connected to the tree
+                let rendered = new Set();
+                function collectRendered(c) { rendered.add(c.uid); pCommanders.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+                roots.forEach(collectRendered);
+                pCommanders.filter(c => !rendered.has(c.uid)).forEach(c => renderBushoCard(c, 0));
+            }
+
+            select(uid) {
+                uiState.activeBushoUid = uid;
+                this.renderList(); // Refresh highlighting
+
+                // Re-render current tab content to reflect selection
+                switchTab(currentTab);
+
+                // Clear Action Panel
+                document.getElementById('action-execution-panel').innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
+            }
+
+            switchTab(tabId) {
+                currentTab = tabId;
+                // Update Tab UI
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.getElementById(`tab-btn-${tabId}`).classList.add('active');
+
+                const container = document.getElementById('tab-content-area');
+                container.innerHTML = '';
+
+                const p = uiState.currentProvince;
+                const isOwn = (p.factionId === PLAYER_ID);
+                const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
+
+                if (tabId === 'generals') {
+                    if (!busho) {
+                        container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">左のリストから武将を選択してください</div>';
+                        return;
+                    }
+
+                    const isRonin = (busho.factionId == null);
+
+                    // Detailed Busho View
+                    container.innerHTML = `
+                        <div style="background:#333; padding:15px; border-radius:4px;">
+                            <div style="font-size:1.4em; color:var(--accent-gold); font-weight:bold; margin-bottom:10px;">${busho.name}${isRonin ? ' <span style="font-size:0.6em; color:#9e9e9e;">[浪人]</span>' : ''}</div>
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:1.1em;">
+                                <div>統率 (War): <span style="color:#e74c3c">${busho.war}</span></div>
+                                <div>知略 (Int): <span style="color:#3498db">${busho.int}</span></div>
+                                <div>魅力 (Cha): <span style="color:#2ecc71">${busho.cha}</span></div>
+                                <div>年齢 (Age): <span style="color:#e67e22">${busho.age}</span></div>
+                                <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
+                                ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${getLoyalty(busho)}</span></div>` : ''}
+                                <div>兵忠: ${busho.morale}</div>
+                                ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${getRelationWithPlayer(busho)}</span></div>` : ''}
+                            </div>
+                            <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
+                            <div style="font-size:1.1em; color:#ddd; margin-bottom:5px;">兵力構成 (Total: ${busho.soldiers})</div>
+                            <div style="display:flex; justify-content:space-between;">
+                                <span>🦶 足軽: ${busho.troops.inf} <small style="color:#777">(練${busho.proficiency.inf})</small></span>
+                                <span>🏹 弓兵: ${busho.troops.bow} <small style="color:#777">(練${busho.proficiency.bow})</small></span>
+                                <span>🐎 騎馬: ${busho.troops.cav} <small style="color:#777">(練${busho.proficiency.cav})</small></span>
+                                <span>🔫 鉄砲: ${busho.troops.gun} <small style="color:#777">(練${busho.proficiency.gun})</small></span>
+                            </div>
+                            <div style="margin-top:10px; font-size:0.9em; color:#aaa;">特殊戦術: ⚡${busho.tactic}</div>
+                            
+                            ${(isOwn && !isRonin) ? `
+                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
+                                 <label style="font-size:0.9em; color:#ccc;">AI方針 (Policy):</label>
+                                 <select onchange="changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
+                                    <option value="neutral" ${busho.policy === 'neutral' ? 'selected' : ''}>委任なし (Default)</option>
+                                    <option value="agri" ${busho.policy === 'agri' ? 'selected' : ''}>農業内政 (Farm)</option>
+                                    <option value="comm" ${busho.policy === 'comm' ? 'selected' : ''}>商業内政 (Trade)</option>
+                                    <option value="military" ${busho.policy === 'military' ? 'selected' : ''}>軍備増強 (Military)</option>
+                                    <option value="attack" ${busho.policy === 'attack' ? 'selected' : ''}>攻略目標 (Attack)</option>
+                                 </select>
+                            </div>
+                            <div style="margin-top:20px; text-align:right;">
+                                 <button class="modal-menu-btn" style="width:auto; padding:5px 15px; background:${busho.isDelegated ? '#c0392b' : '#2980b9'}" onclick="toggleDelegation()">
+                                    ${busho.isDelegated ? '委任解除' : '🤖 委任設定'}
+                                 </button>
+                            </div>
+                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
+                                <div style="font-size:0.9em; color:#ccc;">外交/調略 (Diplomacy):</div>
+                                <div style="display:flex; gap:10px; margin-top:5px;">
+                                    <button class="modal-menu-btn" style="background:#e67e22" onclick="prepAgentDiplomacy('gift')">🎁 贈物</button>
+                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="prepAgentDiplomacy('bribe')">🤫 引抜</button>
+                                    <button class="modal-menu-btn" style="background:#2980b9" onclick="prepAgentDiplomacy('alliance')">🤝 同盟</button>
+                                </div>
+                            </div>` : ''}
+                            
+                            ${(isOwn && isRonin) ? `
+                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
+                                <div style="font-size:1.1em; color:#ccc; margin-bottom:10px;">この武将は現在浪人です。</div>
+                                <button class="modal-menu-btn" style="width:100%; padding:10px; background:#27ae60; font-size:1.1em;" onclick="this.prepCommand('hire')">
+                                    🤝 召抱 (Hire)
+                                </button>
+                            </div>` : ''}
+                            
+                            ${(isOwn && !isRonin && (() => { let d = getDaimyo(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
+                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
+                                <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
+                                <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" onclick="this.prepCommand('succession')">
+                                    👑 家督譲渡
+                                </button>
+                            </div>` : ''}
+                        </div>
+                    `;
+
+                    // Enemy Busho Actions
+                    if (!isOwn && !isRonin) {
+                        container.innerHTML += `
+                            <div style="margin-top:15px; background:#333; padding:15px; border-radius:4px;">
+                                <div style="font-size:1.1em; color:#eee; margin-bottom:10px;">他国武将への調略</div>
+                                <div style="display:grid; grid-template-columns:1fr; gap:10px;">
+                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="prepDiplomacy('bribe')">🤫 引抜 (Bribe)</button>
+                                </div>
+                            </div>
+                        `;
+                    }
+                    return;
+                }
+
+                let bushoInBattle = isBushoInBattle(busho);
+                if (!busho || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
+                    container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">行動可能な武将を選択してください</div>';
+                    return;
+                }
+
+                if (busho.factionId == null) {
+                    container.innerHTML = '<div style="padding:20px; color:#e74c3c; text-align:center; font-weight:bold;">浪人は行動できません。召抱が必要です。</div>';
+                    return;
+                }
+
+                if (!isOwn) {
+                    container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">敵国のコマンドは実行できません。</div>';
+                    return;
+                }
+
+                // Render Grid - Domestic, Military, Strategy
+                // Wartime-blocked commands (cannot be executed while inBattle)
+                const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
+                let cmds = [];
+                if (tabId === 'domestic') {
+                    cmds = [
+                        { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
+                        { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
+                        { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
+                        { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
+                        { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
+                    ];
+                } else if (tabId === 'military') {
+                    cmds = [
+                        { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60+人 ※戦時' : '金30+人' },
+                        { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
+                        { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
+                        { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫消費' },
+                        { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
+                        { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
+                        { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
+                        { id: 'move', label: '出陣/移動', icon: '🚩', cost: '兵糧持参' },
+                    ];
+                }
+
+                let html = '<div class="cmd-grid">';
+                cmds.forEach(c => {
+                    let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
+                    let acted = busho.acted && !bushoInBattle;
+                    let battleActed = bushoInBattle && busho.wartimeActed;
+                    let isDisabled = blocked || acted || battleActed;
+                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="this.prepCommand('${c.id}')"`} ${blocked ? 'title="戦争参加中は実行不可"' : ''}>
+                                    <div class="cmd-icon">${c.icon}</div>
+                                    <div class="cmd-label">${c.label}${blocked ? ' 🔒' : ''}</div>
+                                    <div class="cmd-cost">${c.cost}</div>
+                                 </div>`;
+                });
+                html += '</div>';
+
+                container.innerHTML = html;
+            }
+
+            close() {
+                document.getElementById('modal-overlay').style.display = 'none';
+                uiState.selectingTarget = false;
+                updateUI(); // Refresh map visuals
+            }
+
+            prepCommand(cmd) {
+                // Redirect Diplomacy commands to Agent-Centric flow
+                if (cmd === 'gift' || cmd === 'bribe') {
+                    prepAgentDiplomacy(cmd);
+                    return;
+                }
+                uiState.pendingCommand = cmd;
+                const p = uiState.currentProvince;
+                let pCommanders = getCommanders(p.id);
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                // Use sidebar action area if modal is not visible
+                const modalVisible = document.getElementById('modal-overlay').style.display === 'flex';
+                const panel = modalVisible ? document.getElementById('action-execution-panel') : document.getElementById('sidebar-action-area');
+                if (panel && !modalVisible) panel.style.display = 'block';
+
+                // Check if marching (in pendingBattles)
+                let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
+
+                // Check if province is under attack
+                let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
+
+                // Check if busho is in a province that belongs to their faction
+                let isInOwnTerritory = p.factionId === busho.factionId;
+
+                if (isMarching) {
+                    panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【出陣中】</div>
+                        <div style="font-size:0.9em; text-align:center; padding:10px;">
+                            この武将は既に出陣命令を受けており、合戦に備えています。<br>
+                            部隊が帰還するまでは新たな命令を出せません。
+                        </div>`;
+                    return;
+                }
+
+                if (isUnderAttack) {
+                    panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【戦時体制】</div>
+                        <div style="font-size:0.9em; text-align:center; padding:10px;">
+                            この国は敵軍の来襲を受けており、戦時体制のため行動できません。
+                        </div>`;
+                    return;
+                }
+
+                if (!isInOwnTerritory) {
+                    panel.innerHTML = `<div class="action-desc" style="color:#ff9800;">【領外】</div>
+                        <div style="font-size:0.9em; text-align:center; padding:10px;">
+                            この武将は自勢力の領土外にいるため、行動できません。
+                        </div>`;
+                    return;
+                }
+
+                // Common Slider Template
+                const renderSlider = (label, min, max, val, unit, msgFunc) => {
+                    return `
+                        <div class="action-desc" id="action-msg">${label}</div>
+                        <div class="action-controls">
+                            <input type="range" id="amount-slider" min="${min}" max="${max}" value="${val}" oninput="document.getElementById('slider-val').innerText = this.value">
+                            <span style="font-weight:bold; color:var(--accent-gold); width:50px; text-align:right;"><span id="slider-val">${val}</span>${unit}</span>
+                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                        </div>
+                    `;
+                };
+
+                // Move Command Template
+                if (cmd === 'move') {
+                    let followersHtml = '';
+                    pCommanders.forEach((c, idx) => {
+                        if (c.uid !== uiState.activeBushoUid && !c.acted && c.soldiers > 0) {
+                            followersHtml += `<label style="margin-right:10px; display:inline-block; font-size:0.85em; cursor:pointer;"><input type="checkbox" class="move-follower" value="${c.uid}"> ${c.name}(${c.soldiers})</label>`;
+                        }
+                    });
+                    if (!followersHtml) followersHtml = '<span style="color:#777">同行可能者なし</span>';
+
+                    panel.innerHTML = `
+                        <div class="action-desc">出陣設定</div>
+                        <div style="font-size:0.8em; margin-bottom:5px;">同行武将: ${followersHtml}</div>
+                        <div style="display:flex; gap:10px; align-items:center; margin-bottom:5px;">
+                             <span>持参金:</span><input type="number" id="ms-gold" value="0" max="${Math.floor(p.gold)}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
+                             <span>持参米:</span><input type="number" id="ms-rice" value="0" max="${p.rice}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
+                        </div>
+                        <div style="text-align:right;"><button class="confirm-btn" onclick="executeMove()">出陣先選択</button></div>
+                     `;
+                    return;
+                }
+
+                // Defaults
+                let html = '';
+
+                if (cmd === 'succession') {
+                    panel.innerHTML = `
+                        <div class="action-desc" style="color:#e74c3c;">【警告】家督譲渡</div>
+                        <div style="font-size:0.9em; margin-bottom:15px; color:#ddd;">
+                            ${busho.name} に大名の座を譲渡します。<br>
+                            実行後、あなたは ${busho.name} としてプレイを続行し、<br>
+                            現在の当主は一門（家臣）として部下になります。<br>
+                            <br>
+                            ※この操作は取り消せません。
+                        </div>
+                        <div style="text-align:right;">
+                            <button class="confirm-btn" style="background:#c0392b;" onclick="executeAction()">譲渡を実行</button>
+                        </div>
+                    `;
+                    return;
+                }
+
+                if (cmd === 'recruit') {
+                    let currentS = busho.soldiers;
+                    let totalSoldiers = pCommanders.reduce((s, c) => s + c.soldiers, 0);
+                    let cap = p.power * 2;
+                    let room = Math.max(0, cap - totalSoldiers);
+                    let maxByPop = Math.floor(p.population / 100);
+                    room = Math.min(room, maxByPop);
+
+                    if (room <= 0) {
+                        panel.innerHTML = `<div class="action-desc" style="color:#e74c3c">徴兵不可 (上限または人口不足)</div><div style="text-align:right"><button class="confirm-btn" disabled>実行</button></div>`;
+                        return;
+                    }
+                    html = `
+                        <div class="action-desc">徴兵 残枠:${room}</div>
+                        <div style="display:flex; gap:4px; margin-bottom:4px;">
+                            <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="world.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金1/人</button>
+                            <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="world.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金3/人</button>
+                        </div>
+                        <div class="action-controls">
+                            <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
+                            <input type="range" id="amount-slider" min="1" max="${Math.min(50, room)}" step="1" value="${Math.min(10, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
+                            <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
+                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                        </div>`;
+                    world.recruitType = 'ashigaru'; // Default
+                }
+                else if (cmd === 'farm') {
+                    let max = p.gold;
+                    if (max < 10) { html = '<span style="color:#e74c3c">金不足(最小10)</span>'; }
+                    else {
+                        html = `<div class="action-desc">開墾 (金投資) 最大${max}</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-fm').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-fm">20</span></span>
+                                    <button class="confirm-btn" onclick="executeAction()">開墾</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'commerce') {
+                    let max = p.gold;
+                    if (max < 10) { html = '<span style="color:#e74c3c">金不足(最小10)</span>'; }
+                    else {
+                        html = `<div class="action-desc">商業発展 (金投資) 最大${max}</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-cm').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">20</span></span>
+                                    <button class="confirm-btn" onclick="executeAction()">発展</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'train') {
+                    html = `<div class="action-desc">訓練 (金15) 兵忠・練度向上</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                    html += '<input type="hidden" id="amount-slider" value="1">';
+                }
+                else if (cmd === 'fortify') {
+                    html = `<div class="action-desc">普請 (金40) 防御強化</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                    html += '<input type="hidden" id="amount-slider" value="1">';
+                }
+
+                else if (cmd === 'equip') {
+                    html = `
+                        <div class="action-desc">部隊編成 (足軽から転換)</div>
+                        <div style="display:flex; justify-content:center; gap:10px; margin-bottom:10px;">
+                            <button class="b-btn" onclick="setMarketMode('bow', null)">弓兵隊 (要:弓矢)</button>
+                            <button class="b-btn" onclick="setMarketMode('horse', null)">騎馬隊 (要:馬)</button>
+                            <button class="b-btn" onclick="setMarketMode('gun', null)">鉄砲隊 (要:銃)</button>
+                        </div>
+                        <div id="equip-slider-area" style="text-align:center;">
+                            <!-- Dynamic Slider -->
+                            <span style="color:#aaa; font-size:0.9em;">編成する兵種を選択してください</span>
+                        </div>
+                    `;
+                }
+                else if (cmd === 'market') {
+                    html = `
+                        <div class="action-desc">相場取引 (米売買)</div>
+                        <div style="display:flex; justify-content:center; gap:10px; margin-bottom:10px;">
+                            <button class="b-btn" onclick="setMarketMode('sell', null)">売却 (米->金)</button>
+                            <button class="b-btn" onclick="setMarketMode('buy', null)">購入 (金->米)</button>
+                        </div>
+                        <div id="equip-slider-area" style="text-align:center;">
+                             <span style="color:#aaa; font-size:0.9em;">取引タイプを選択してください</span>
+                        </div>
+                    `;
+                }
+                else if (cmd === 'bribe') {
+                    html = `<div class="action-desc">引抜工作 (金500) - 最適な担当者が自動実行</div>
+                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                            <input type="hidden" id="amount-slider" value="1">`;
+                }
+                else if (cmd === 'buy_gun') {
+                    let max = Math.floor(p.gold / 8);
+                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(鉄砲1=金8)</span>'; }
+                    else {
+                        html = `<div class="action-desc">鉄砲購入 (金8/1) 最大${max}丁</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bg').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-bg">1</span></span>
+                                    <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'buy_bow') {
+                    let max = Math.floor(p.gold / 3);
+                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(弓矢1=金3)</span>'; }
+                    else {
+                        html = `<div class="action-desc">弓矢購入 (金3/1) 最大${max}張</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bb').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-bb">1</span></span>
+                                    <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'buy_horse') {
+                    let max = Math.floor(p.gold / 5);
+                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(騎馬1=金5)</span>'; }
+                    else {
+                        html = `<div class="action-desc">騎馬購入 (金5/1) 最大${max}頭</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bh').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-bh">1</span></span>
+                                    <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'disband') {
+                    let max = busho.soldiers;
+                    html = `<div class="action-desc">帰農 (兵士を領民へ戻す) 最大${max}</div>
+                            <div class="action-controls">
+                                <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-db').innerText = this.value">
+                                <span style="font-weight:bold; width:50px;"><span id="slider-val-db">1</span></span>
+                                <button class="confirm-btn" onclick="executeAction()">帰農</button>
+                            </div>`;
+                }
+
+                else if (cmd === 'gift') {
+                    if (!world.giftType) world.giftType = 'gold';
+                    const btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+
+                    let max = 0;
+                    if (world.giftType === 'gold') max = p.gold;
+                    else if (world.giftType === 'rice') max = p.rice;
+                    else if (world.giftType === 'gun') max = p.guns || 0;
+                    else if (world.giftType === 'horse') max = p.horses || 0;
+                    if (max < 1) max = 1;
+
+                    html = `
+                        <div class="action-desc" style="font-size:0.9em;">贈物: 友好度を上げます</div>
+                        <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; this.prepCommand('gift')">金</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; this.prepCommand('gift')">米</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; this.prepCommand('gift')">鉄</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; this.prepCommand('gift')">馬</button>
+                        </div>
+                        <div class="action-desc" style="margin-top:0; font-size:0.8em;">贈る${world.giftType === 'gold' ? '金' : world.giftType === 'rice' ? '米' : world.giftType === 'gun' ? '鉄砲' : '騎馬'}の量</div>
+                        <div class="action-controls">
+                            <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-gift').innerText = this.value">
+                            <span style="font-weight:bold; width:50px;"><span id="slider-val-gift">1</span></span>
+                            <button class="confirm-btn" onclick="executeAction()">相手選択へ</button>
+                        </div>
+                     `;
+                }
+                else if (cmd === 'charity') {
+                    html = `
+                        <div class="action-desc"> 施し: 米を配り民忠を上げます(1米 = 民忠0.2)</div>
+                            <div class="action-controls">
+                                <input type="range" id="amount-slider" min="1" max="${p.rice}" step="1" value="10" oninput="document.getElementById('slider-val-c').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-c">10</span></span>
+                                    <button class="confirm-btn" onclick="executeAction()">実行</button>
+                            </div>`;
+                }
+                else if (cmd === 'reward') {
+                    html = `
+                                <div class="action-desc">恩賞: 金を与え忠誠を上げます(1金 = 忠誠0.2)</div>
+                                    <div class="action-controls">
+                                        <input type="range" id="amount-slider" min="1" max="${Math.floor(p.gold)}" step="1" value="10" oninput="document.getElementById('slider-val-r').innerText = this.value">
+                                            <span style="font-weight:bold; width:50px;"><span id="slider-val-r">10</span></span>
+                                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                                    </div>`;
+                }
+                else if (cmd === 'hire') {
+                    const hireCost = busho.war + busho.int + busho.cha;
+                    if (p.gold < hireCost) {
+                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金 ${strKan(hireCost)}貫)</div><div style="text-align:right"><button class="confirm-btn" disabled>召抱</button></div>`;
+                    } else {
+                        html = `
+                            <div class="action-desc">召抱 (必要: 金 ${strKan(hireCost)}貫)</div>
+                            <input type="hidden" id="amount-slider" value="${hireCost}">
+                            <div style="text-align:right"><button class="confirm-btn" onclick="executeAction()">召抱を実行</button></div>
+                        `;
+                    }
+                }
+                else if (cmd === 'search') {
+                    if (p.gold < 10) {
+                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
+                    } else {
+                        html = `
+                            <div class="action-desc">尋出 (金10)</div>
+                            <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">未発見の武将を探します。（成功率は知略依存）</div>
+                            <input type="hidden" id="amount-slider" value="10">
+                            <div style="text-align:right"><button class="confirm-btn" onclick="executeAction()">実行</button></div>
+                        `;
+                    }
+                }
+                else if (cmd === 'counter_spy') {
+                    if (p.gold < 10) {
+                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>防諜</button></div>`;
+                    } else {
+                        html = `
+                            <div class="action-desc">🛡️ 防諜 (金10)</div>
+                            <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">領内の敵密偵を探索します。（成功率は知略依存）</div>
+                            <div style="text-align:right"><button class="confirm-btn" onclick="executeCounterEspionage(${p.id})">実行</button></div>
+                        `;
+                    }
+                }
+                else if (cmd === 'assign') {
+                    // 配属: change masterUid of selected busho
+                    let daimyo = getDaimyo(p.factionId);
+                    let sameFactionCmds = getFactionCommanders(p.id, p.factionId).filter(c => c.uid !== busho.uid && c.status === 'alive');
+                    let currentMaster = busho.masterUid ? allBushos.find(b => b.uid === busho.masterUid) : null;
+                    let currentMasterName = currentMaster ? currentMaster.name : '(なし)';
+
+                    if (busho.isDaimyo) {
+                        html = `<div class="action-desc" style="color:#e74c3c">大名の配属先は変更できません</div>`;
+                    } else {
+                        html = `<div class="action-desc">📋 配属変更: ${busho.name}</div>`;
+                        html += `<div style="font-size:0.85em; color:#aaa; margin-bottom:8px;">現在の上司: <span style="color:#f39c12">${currentMasterName}</span></div>`;
+                        html += `<div style="max-height:200px; overflow-y:auto;">`;
+
+                        // Option: make direct subordinate of daimyo
+                        if (daimyo && busho.masterUid !== daimyo.uid) {
+                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${daimyo.uid}')">👑 ${daimyo.name}の直臣にする</button></div>`;
+                        }
+
+                        // List same-province busho as possible masters
+                        html += `<div style="font-size:0.75em; color:#888; margin:4px 0 2px;">【同国の武将】</div>`;
+                        sameFactionCmds.filter(c => c.uid !== daimyo?.uid && c.uid !== busho.masterUid).forEach(c => {
+                            let subCount = getSubordinates(c.uid).length;
+                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${c.uid}')">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
+                        });
+
+                        // List busho from other provinces (remote assignment)
+                        let remoteCmds = allBushos.filter(c =>
+                            c.factionId === p.factionId && c.status === 'alive' &&
+                            c.uid !== busho.uid && c.location !== p.id &&
+                            c.uid !== daimyo?.uid && c.uid !== busho.masterUid
+                        );
+                        if (remoteCmds.length > 0) {
+                            html += `<div style="font-size:0.75em; color:#888; margin:6px 0 2px;">【他国の武将】</div>`;
+                            // Group by province
+                            let byProv = {};
+                            remoteCmds.forEach(c => {
+                                let provName = mapData.find(m => m.id === c.location)?.name || '不明';
+                                if (!byProv[provName]) byProv[provName] = [];
+                                byProv[provName].push(c);
+                            });
+                            for (let provName in byProv) {
+                                html += `<div style="font-size:0.7em; color:#666; padding:2px 0;">${provName}:</div>`;
+                                byProv[provName].forEach(c => {
+                                    let subCount = getSubordinates(c.uid).length;
+                                    html += `<div style="padding:2px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.8em;padding:2px 6px;opacity:0.9;" onclick="executeAssign('${c.uid}')">└ ${c.name} (配下${subCount}人)</button></div>`;
+                                });
+                            }
+                        }
+                        html += `</div>`;
+                    }
+                }
+                else if (cmd === 'promote_faction') {
+                    // 独立: promote a busho to a new vassal faction
+                    if (busho.isDaimyo) {
+                        html = `<div class="action-desc" style="color:#e74c3c">大名は既に勢力の当主です</div>`;
+                    } else {
+                        let sameFactionCmds = allBushos.filter(c => c.factionId === PLAYER_ID && c.status === 'alive' && !c.isDaimyo && c.uid !== busho.uid && c.location === p.id);
+                        html = `<div class="action-desc">🏠 独立: ${busho.name}を従属勢力に昇格</div>`;
+                        html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">この武将を当主とする新勢力を作成します。<br>直属の配下も新勢力に移ります。</div>`;
+                        let subCount = getSubordinates(busho.uid).length;
+                        html += `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:5px;">連れていく配下: ${subCount}人</div>`;
+                        html += `<div style="text-align:right"><button class="confirm-btn" onclick="executeFactionPromote('${busho.uid}')">独立させる</button></div>`;
+                    }
+                }
+                else {
+                    html = `<div class="action-desc"> コマンド: ${cmd}</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                }
+
+                panel.innerHTML = html;
+            }
+
+        }
+
+        const modalView = new ModalView();
 
         class TurnController {
             processSeasonalEvents() {
@@ -9724,29 +10784,8 @@ const diplomacyController = new DiplomacyController();
 
 
         // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
-        function sidebarDiplomacyAction(type, targetProvinceId) {
-            const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
-            if (!targetP) return;
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            if (!busho) return;
-
-            // Find the province where the active busho is located
-            const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
-
-            diploType = type;
-            diploSource = { province: sourceP, agent: busho };
-
-            if (type === 'alliance') {
-                let targetDaimyo = getDaimyo(targetP.factionId);
-                if (!targetDaimyo) { alert("大名が見つかりません"); return; }
-                diploTarget = { province: targetP, busho: targetDaimyo };
-                renderAgentDiplomacyPanel();
-            } else {
-                // For gift/bribe, need to select target busho in that faction
-                diploTarget = { province: targetP, busho: null };
-                selectDiplomacyFaction(targetP.factionId);
-            }
-        }
+        // Legacy wrapper → SidebarView.diplomacyAction
+        function sidebarDiplomacyAction(type, targetProvinceId) { sidebarView.diplomacyAction(type, targetProvinceId); }
 
         // Legacy wrapper → SpyController.deploy
         function deploySpy(targetProvinceId) { spyController.deploy(targetProvinceId); }
@@ -9766,411 +10805,25 @@ const diplomacyController = new DiplomacyController();
         // Legacy wrapper → ActionController.assign
         function executeAssign(newMasterUid) { actionController.assign(newMasterUid); }
 
-        function renderSidebarBushoList(p) {
-            const section = document.getElementById('sidebar-busho-section');
-            const list = document.getElementById('sidebar-busho-list');
-            const count = document.getElementById('sidebar-busho-count');
-            if (!section || !list) return;
+        // Legacy wrapper → SidebarView.renderBushoList
+        function renderSidebarBushoList(p) { sidebarView.renderBushoList(p); }
 
-            const cmdrs = getCommanders(p.id);
-            count.innerText = cmdrs.length;
-            section.style.display = 'block';
-            list.innerHTML = '';
+        // Legacy wrapper → SidebarView.selectBusho
+        function sidebarSelectBusho(uid, p) { sidebarView.selectBusho(uid, p); }
 
-            // Build tree: find roots (daimyo or those whose master is not in this province)
-            let daimyo = cmdrs.find(c => c.isDaimyo);
-            let roots = daimyo ? [daimyo] : cmdrs.filter(c => !c.masterUid || !cmdrs.find(m => m.uid === c.masterUid));
-            // Ensure no duplicates
-            let rootSet = new Set(roots.map(r => r.uid));
-
-            function renderCard(c, depth) {
-                const div = document.createElement('div');
-                div.className = 'busho-card';
-                if (c.acted) div.classList.add('acted');
-                if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
-                if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
-
-                let badges = '';
-                let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
-                if (c.isDaimyo) badges += '👑';
-                if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
-                else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
-                else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
-
-                let loyColor = (getLoyalty(c) || 0) >= 80 ? '#2ecc71' : (getLoyalty(c) || 0) >= 50 ? '#f39c12' : '#e74c3c';
-                let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
-
-                div.innerHTML = `
-                    <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
-                    <div class="busho-stats">
-                        <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${getLoyalty(c)}</span>
-                    </div>
-                `;
-                div.onclick = () => sidebarSelectBusho(c.uid, p);
-                list.appendChild(div);
-
-                // Render children (subordinates in this province)
-                let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
-                children.forEach(child => renderCard(child, depth + 1));
-            }
-
-            roots.forEach(r => renderCard(r, 0));
-
-            // Render any orphans not connected to tree roots
-            let rendered = new Set();
-            function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
-            roots.forEach(collectRendered);
-            cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
-
-            // Show vassal factions summary if viewing own province
-            if (p.factionId === PLAYER_ID) {
-                let vassals = getVassalFactions(PLAYER_ID);
-                if (vassals.length > 0) {
-                    let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
-                    vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
-                    vassals.forEach(vfid => {
-                        let vName = getFactionName(vfid);
-                        let vDaimyo = getDaimyo(vfid);
-                        let vProvCount = mapData.filter(pp => pp.factionId === vfid).length;
-                        let vSoldiers = 0;
-                        mapData.filter(pp => pp.factionId === vfid).forEach(pp => {
-                            vSoldiers += getCommanders(pp.id).reduce((s, c) => s + c.soldiers, 0);
-                        });
-                        vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
-                        vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${vName}</span>`;
-                        vassalHtml += `<span style="color:#888; margin-left:4px;">${vDaimyo ? vDaimyo.name : '?'}</span>`;
-                        vassalHtml += `<span style="color:#666; float:right;">領${vProvCount} 兵${vSoldiers}</span>`;
-                        vassalHtml += `</div>`;
-                    });
-                    vassalHtml += `</div>`;
-                    list.innerHTML += vassalHtml;
-                }
-            }
-        }
-
-        function sidebarSelectBusho(uid, p) {
-            uiState.activeBushoUid = uid;
-            renderSidebarBushoList(p);
-            const busho = allBushos.find(b => b.uid === uid);
-            if (!busho) return;
-
-            // Show busho detail panel
-            renderSidebarBushoDetail(busho);
-
-            // Show command section
-            const cmdSec = document.getElementById('sidebar-cmd-section');
-            cmdSec.style.display = 'block';
-
-            // Clear action area
-            const actArea = document.getElementById('sidebar-action-area');
-            actArea.style.display = 'none';
-            actArea.innerHTML = '';
-
-            // Default to domestic tab
-            sidebarSwitchTab('domestic');
-        }
-
-        function renderSidebarBushoDetail(busho) {
-            const el = document.getElementById('sidebar-busho-detail');
-            if (!el || !busho) { if (el) el.style.display = 'none'; return; }
-            el.style.display = 'block';
-
-            const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
-            const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
-
-            el.innerHTML = `
-                <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-                    <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
-                    <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
-                </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
-                    ${(busho.troops.peasant || 0) > 0 ? `<span>👨‍🌾農 ${busho.troops.peasant}</span>` : ''}
-                    <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
-                    <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
-                    <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
-                    <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
-                </div>
-                ${busho.tactic ? `<div style="margin-top:2px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
-            `;
-        }
+        // Legacy wrapper → SidebarView.renderBushoDetail
+        function renderSidebarBushoDetail(busho) { sidebarView.renderBushoDetail(busho); }
 
         let sidebarCurrentTab = 'domestic';
 
-        function sidebarSwitchTab(tabId) {
-            sidebarCurrentTab = tabId;
-            const p = uiState.currentProvince;
-            const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
+        // Legacy wrapper → SidebarView.switchTab
+        function sidebarSwitchTab(tabId) { sidebarView.switchTab(tabId); }
 
-            // Update tab buttons
-            const domBtn = document.getElementById('stab-btn-domestic');
-            const milBtn = document.getElementById('stab-btn-military');
-            const dipBtn = document.getElementById('stab-btn-diplomacy');
-            [domBtn, milBtn, dipBtn].forEach(btn => {
-                if (!btn) return;
-                const isActive = btn.id === `stab-btn-${tabId}`;
-                btn.style.color = isActive ? '#d4af37' : '#888';
-                btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
-            });
+        // Legacy wrapper → SidebarView.updateProvince
+        function updateSidebarProvince(p) { sidebarView.updateProvince(p); }
 
-            const container = document.getElementById('sidebar-cmd-area');
-            if (!container || !busho || !p) return;
-
-            const isOwn = (p.factionId === PLAYER_ID);
-            if (!isOwn) { container.innerHTML = ''; return; }
-
-            let bushoInBattle = isBushoInBattle(busho);
-            if ((busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
-                container.innerHTML = '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
-                return;
-            }
-            if (busho.factionId == null) {
-                container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="prepCommand('hire')">🤝 召抱</button></div>`;
-                return;
-            }
-
-            const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
-            let cmds = [];
-            if (tabId === 'domestic') {
-                cmds = [
-                    { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
-                    { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
-                    { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
-                    { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
-                    { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
-                    { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
-                    { id: 'assign', label: '配属', icon: '📋', cost: '-' },
-                    { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
-                ];
-            } else if (tabId === 'military') {
-                cmds = [
-                    { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60' : '金30' },
-                    { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
-                    { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
-                    { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
-                    { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
-                    { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
-                    { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
-                    { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
-                ];
-            } else if (tabId === 'diplomacy') {
-                let html = '<div class="cmd-grid">';
-                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('gift')">
-                    <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
-                </div>`;
-                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('bribe')">
-                    <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
-                </div>`;
-                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('alliance')">
-                    <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
-                </div>`;
-                html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('vassalize')">
-                    <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">-</span>
-                </div>`;
-                if (getVassalFactions(PLAYER_ID).length > 0) {
-                    html += `<div class="cmd-btn" onclick="prepLandGrant()">
-                        <span class="cmd-icon">🏯</span><span class="cmd-label">知行</span><span class="cmd-cost">-</span>
-                    </div>`;
-                    html += `<div class="cmd-btn" onclick="prepConfiscate()">
-                        <span class="cmd-icon">⚡</span><span class="cmd-label">没収</span><span class="cmd-cost">-</span>
-                    </div>`;
-                    html += `<div class="cmd-btn" onclick="prepFactionDemote()">
-                        <span class="cmd-icon">📥</span><span class="cmd-label">取立</span><span class="cmd-cost">-</span>
-                    </div>`;
-                }
-                html += '</div>';
-                container.innerHTML = html;
-                return;
-            }
-
-            let html = '<div class="cmd-grid">';
-            cmds.forEach(c => {
-                let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
-                let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
-                html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
-                    <span class="cmd-icon">${c.icon}</span>
-                    <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
-                    <span class="cmd-cost">${c.cost}</span>
-                </div>`;
-            });
-            html += '</div>';
-            container.innerHTML = html;
-        }
-
-        function updateSidebarProvince(p) {
-            const el = document.getElementById('sidebar-province-info');
-            if (!el) return;
-            const isOwn = p.factionId === PLAYER_ID;
-            const intel = world.getIntelLevel(p.id);
-            const cmdrs = getCommanders(p.id);
-            const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
-            const fName = world.factions[p.factionId] ? world.factions[p.factionId].name : '?';
-            const hasSpy = world.spies && world.spies[p.id];
-            el.style.display = 'block';
-
-            // Province name header with vassal info
-            let vassalTag = '';
-            if (!isOwn && isVassalOf(p.factionId, PLAYER_ID)) {
-                vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
-            } else if (!isOwn && isVassalOf(PLAYER_ID, p.factionId)) {
-                vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
-            } else if (!isOwn && getOverlord(p.factionId)) {
-                let overlordName = getFactionName(getOverlord(p.factionId));
-                vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordName}臣下)</span>`;
-            }
-            let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
-            if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
-            html += `</div>`;
-
-            if (intel >= 3) {
-                // Full info (own province or spy stationed)
-                const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
-                html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
-            <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
-            <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
-            <span>🛡防 <b>${p.defense || 0}</b></span>
-            <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
-            <span>👥民 <b style="color:#3498db">${p.population}</b></span>
-            <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
-            <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
-            <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
-            <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
-            <span>🔫砲 <b>${p.guns || 0}</b></span>
-            <span>🐴馬 <b>${p.horses || 0}</b></span>
-            <span>🏹弓 <b>${p.bows || 0}</b></span>
-        </div>`;
-            } else if (intel >= 1) {
-                // Rumor level (adjacent) - rough estimates
-                const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
-                const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
-                const bushoRank = cmdrs.length > 10 ? '多' : cmdrs.length > 5 ? '中' : '少';
-                html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
-                    <div>📊国力: <b style="color:#d4af37">${powerRank}</b>　⚔兵力: <b style="color:#e74c3c">${soldierRank}</b></div>
-                    <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
-                    <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
-                </div>`;
-            } else {
-                // Unknown - no info
-                html += `<div style="color:#555; font-size:0.85em; padding:4px 0; text-align:center;">
-                    🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
-                </div>`;
-            }
-
-            el.innerHTML = html;
-        }
-
-        function onProvinceClick(p) {
-            if (world.gameOver) return;
-            uiState.currentProvince = p;
-            uiState.activeBushoUid = null; // Reset selection
-            currentTab = 'generals'; // Reset tab
-            updateSidebarProvince(p);
-
-            document.getElementById('modal-overlay').style.display = 'flex';
-
-            const modalContent = document.getElementById('modal-content');
-            modalContent.innerHTML = `
-                <div class="modal-header-bar">
-                    <span class="modal-title">${p.name} ${p.factionId === PLAYER_ID ? '<span style="color:#2ecc71">[自国]</span>' : '<span style="color:#e74c3c">[敵国]</span>'}</span>
-                    <button class="close-btn" onclick="closeModal()">×</button>
-                </div>
-                
-                <!-- Dashboard -->
-                <div class="modal-dashboard">
-                    <div class="stat-card">
-                        <span class="stat-label">金 (Gold)</span>
-                        <span class="stat-value val-gold" id="dash-gold">${strKan(p.gold)}貫</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">米 (Rice)</span>
-                        <span class="stat-value val-rice" id="dash-rice">${p.rice}石</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">兵 (Soldiers)</span>
-                        <span class="stat-value val-soldier" id="dash-soldiers">${getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0)}</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">石高 (Yield)</span>
-                        <span class="stat-value" id="dash-power" style="color:var(--accent-gold)">${p.power}</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">商業 (Trade)</span>
-                        <span class="stat-value" id="dash-commerce" style="color:#f39c12">${p.commerce}</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">鉄砲在庫</span>
-                        <span class="stat-value" id="dash-guns">${p.guns || 0}</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">騎馬在庫</span>
-                        <span class="stat-value" id="dash-horses">${p.horses || 0}</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">弓矢在庫</span>
-                        <span class="stat-value" id="dash-bows">${p.bows || 0}</span>
-                    </div>
-
-                    <div class="stat-card">
-                        <span class="stat-label">人口 (Pop)</span>
-                        <span class="stat-value" style="color:#3498db">${p.population}</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">民忠 (Loyalty)</span>
-                        <span class="stat-value" style="color:#2ecc71">${p.civil_loyalty}</span>
-                        <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${p.civil_loyalty}%; background:#2ecc71"></div></div>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-label">防御 (Def)</span>
-                        <span class="stat-value" style="color:#95a5a6">🛡️${p.defense}</span>
-                    </div>
-                    <div class="stat-card">
-                         <span class="stat-label">秘伝 (Tech)</span>
-                         <span class="stat-value" style="color:#8e44ad">📜${p.hiden || 0}</span>
-                    </div>
-                    <div class="stat-card">
-                         <span class="stat-label">川除 (Flood)</span>
-                         <span class="stat-value" style="color:#3498db">🌊${p.kawayoke || 0}</span>
-                    </div>
-                </div>
-                <!-- Tax Controls (Moved here) -->
-                ${p.factionId === PLAYER_ID ? `
-                <div style="background:#2c3e50; padding:5px 10px; display:flex; gap:15px; font-size:0.85em; border-bottom:1px solid #444;">
-                     <div style="flex:1; display:flex; align-items:center; gap:5px;">
-                        <label>🌾税(Rice): <span id="tax-rice-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateRice}%</span></label>
-                        <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateRice}" oninput="document.getElementById('tax-rice-disp-${p.id}').innerText=this.value+'%'" onchange="changeTaxRate(${p.id},'rice',this.value)">
-                     </div>
-                     <div style="flex:1; display:flex; align-items:center; gap:5px;">
-                        <label>💰税(Gold): <span id="tax-gold-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateGold}%</span></label>
-                        <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateGold}" oninput="document.getElementById('tax-gold-disp-${p.id}').innerText=this.value+'%'" onchange="changeTaxRate(${p.id},'gold',this.value)">
-                     </div>
-                </div>` : ''}
-
-                <div class="modal-body">
-                    <!-- Left Panel: Busho List -->
-                    <div class="left-panel">
-                        <div class="left-panel-header">所在武将 (${getCommanders(p.id).length})</div>
-                        <div id="busho-list-container"></div>
-                    </div>
-
-                    <!-- Right Panel: Tabs & Content -->
-                    <div class="right-panel">
-                        <div class="tabs">
-                            <button class="tab-btn active" onclick="switchTab('generals')" id="tab-btn-generals">武将詳細</button>
-                            <button class="tab-btn" onclick="switchTab('domestic')" id="tab-btn-domestic">内政/人材</button>
-                            <button class="tab-btn" onclick="switchTab('military')" id="tab-btn-military">軍事/移動</button>
-                        </div>
-                        <div id="tab-content-area" style="flex:1; overflow-y:auto; padding:15px;"></div>
-                    </div>
-                </div>
-
-                <!-- Action Panel -->
-                <div id="action-execution-panel">
-                    <div style="color:#777; font-size:0.9em; text-align:center;">武将とコマンドを選択してください</div>
-                </div>
-            `;
-
-            renderBushoList();
-            switchTab('generals');
-        }
+        // Legacy wrapper → SidebarView.provinceClick
+        function onProvinceClick(p) { sidebarView.provinceClick(p); }
 
         function getTypeIcon(t) {
             if (t === "騎馬") return "🐎";
@@ -10182,633 +10835,21 @@ const diplomacyController = new DiplomacyController();
         // Legacy wrapper → ActionController.reduceTroops
         function reduceTroops(c, loss) { actionController.reduceTroops(c, loss); }
 
-        function renderBushoList() {
-            const container = document.getElementById('busho-list-container');
-            container.innerHTML = '';
-            let pCommanders = getCommanders(uiState.currentProvince.id);
+        // Legacy wrapper → ModalView.renderList
+        function renderBushoList(province) { modalView.renderList(province); }
 
-            // Build tree: find daimyo and roots first
-            let daimyo = pCommanders.find(c => c.isDaimyo);
-            let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(p => p.uid === c.masterUid));
-            let nonRoots = pCommanders.filter(c => !roots.includes(c));
+        // Legacy wrapper → ModalView.select
+        function selectBusho(uid) { modalView.select(uid); }
 
-            function renderBushoCard(c, depth) {
-                const div = document.createElement('div');
-                div.className = 'busho-card';
-                if (c.acted) div.classList.add('acted');
-                if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
-                if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
+        // Legacy wrapper → ModalView.switchTab
+        function switchTab(tabId) { modalView.switchTab(tabId); }
 
-                let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
-
-                let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
-
-                if (c.factionId == null) {
-                    nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
-                } else if (isMarching) {
-                    nameDisplay += `<span style="color:#e74c3c; font-size:0.8em; margin-left:5px; font-weight:bold;">[出陣中]</span>`;
-                } else if (c.isDelegated) {
-                    nameDisplay += `<span style="color:#3498db; font-size:0.8em; margin-left:5px;">[委]</span>`;
-                }
-
-                let loyaltyVal = c.isDaimyo ? 100 : (c.morale || 50);
-                let loyaltyColor = loyaltyVal >= 80 ? '#2ecc71' : loyaltyVal >= 50 ? '#f39c12' : '#e74c3c';
-
-                div.innerHTML = `
-                    <div class="busho-name">
-                        ${nameDisplay}
-                    </div>
-                    <div class="busho-stats">
-                        <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb}</span> <span>兵${c.soldiers}</span>
-                    </div>
-                `;
-                div.onclick = () => {
-                    selectBusho(c.uid);
-                };
-                container.appendChild(div);
-
-                // Render children
-                let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
-                children.forEach(child => renderBushoCard(child, depth + 1));
-            }
-
-            roots.forEach(r => renderBushoCard(r, 0));
-
-            // Render any orphans not connected to the tree
-            let rendered = new Set();
-            function collectRendered(c) { rendered.add(c.uid); pCommanders.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
-            roots.forEach(collectRendered);
-            pCommanders.filter(c => !rendered.has(c.uid)).forEach(c => renderBushoCard(c, 0));
-        }
-
-        function selectBusho(uid) {
-            uiState.activeBushoUid = uid;
-            renderBushoList(); // Refresh highlighting
-
-            // Re-render current tab content to reflect selection
-            switchTab(currentTab);
-
-            // Clear Action Panel
-            document.getElementById('action-execution-panel').innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
-        }
-
-        function switchTab(tabId) {
-            currentTab = tabId;
-            // Update Tab UI
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            document.getElementById(`tab-btn-${tabId}`).classList.add('active');
-
-            const container = document.getElementById('tab-content-area');
-            container.innerHTML = '';
-
-            const p = uiState.currentProvince;
-            const isOwn = (p.factionId === PLAYER_ID);
-            const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
-
-            if (tabId === 'generals') {
-                if (!busho) {
-                    container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">左のリストから武将を選択してください</div>';
-                    return;
-                }
-
-                const isRonin = (busho.factionId == null);
-
-                // Detailed Busho View
-                container.innerHTML = `
-                    <div style="background:#333; padding:15px; border-radius:4px;">
-                        <div style="font-size:1.4em; color:var(--accent-gold); font-weight:bold; margin-bottom:10px;">${busho.name}${isRonin ? ' <span style="font-size:0.6em; color:#9e9e9e;">[浪人]</span>' : ''}</div>
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:1.1em;">
-                            <div>統率 (War): <span style="color:#e74c3c">${busho.war}</span></div>
-                            <div>知略 (Int): <span style="color:#3498db">${busho.int}</span></div>
-                            <div>魅力 (Cha): <span style="color:#2ecc71">${busho.cha}</span></div>
-                            <div>年齢 (Age): <span style="color:#e67e22">${busho.age}</span></div>
-                            <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
-                            ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${getLoyalty(busho)}</span></div>` : ''}
-                            <div>兵忠: ${busho.morale}</div>
-                            ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${getRelationWithPlayer(busho)}</span></div>` : ''}
-                        </div>
-                        <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
-                        <div style="font-size:1.1em; color:#ddd; margin-bottom:5px;">兵力構成 (Total: ${busho.soldiers})</div>
-                        <div style="display:flex; justify-content:space-between;">
-                            <span>🦶 足軽: ${busho.troops.inf} <small style="color:#777">(練${busho.proficiency.inf})</small></span>
-                            <span>🏹 弓兵: ${busho.troops.bow} <small style="color:#777">(練${busho.proficiency.bow})</small></span>
-                            <span>🐎 騎馬: ${busho.troops.cav} <small style="color:#777">(練${busho.proficiency.cav})</small></span>
-                            <span>🔫 鉄砲: ${busho.troops.gun} <small style="color:#777">(練${busho.proficiency.gun})</small></span>
-                        </div>
-                        <div style="margin-top:10px; font-size:0.9em; color:#aaa;">特殊戦術: ⚡${busho.tactic}</div>
-                        
-                        ${(isOwn && !isRonin) ? `
-                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
-                             <label style="font-size:0.9em; color:#ccc;">AI方針 (Policy):</label>
-                             <select onchange="changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
-                                <option value="neutral" ${busho.policy === 'neutral' ? 'selected' : ''}>委任なし (Default)</option>
-                                <option value="agri" ${busho.policy === 'agri' ? 'selected' : ''}>農業内政 (Farm)</option>
-                                <option value="comm" ${busho.policy === 'comm' ? 'selected' : ''}>商業内政 (Trade)</option>
-                                <option value="military" ${busho.policy === 'military' ? 'selected' : ''}>軍備増強 (Military)</option>
-                                <option value="attack" ${busho.policy === 'attack' ? 'selected' : ''}>攻略目標 (Attack)</option>
-                             </select>
-                        </div>
-                        <div style="margin-top:20px; text-align:right;">
-                             <button class="modal-menu-btn" style="width:auto; padding:5px 15px; background:${busho.isDelegated ? '#c0392b' : '#2980b9'}" onclick="toggleDelegation()">
-                                ${busho.isDelegated ? '委任解除' : '🤖 委任設定'}
-                             </button>
-                        </div>
-                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
-                            <div style="font-size:0.9em; color:#ccc;">外交/調略 (Diplomacy):</div>
-                            <div style="display:flex; gap:10px; margin-top:5px;">
-                                <button class="modal-menu-btn" style="background:#e67e22" onclick="prepAgentDiplomacy('gift')">🎁 贈物</button>
-                                <button class="modal-menu-btn" style="background:#8e44ad" onclick="prepAgentDiplomacy('bribe')">🤫 引抜</button>
-                                <button class="modal-menu-btn" style="background:#2980b9" onclick="prepAgentDiplomacy('alliance')">🤝 同盟</button>
-                            </div>
-                        </div>` : ''}
-                        
-                        ${(isOwn && isRonin) ? `
-                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
-                            <div style="font-size:1.1em; color:#ccc; margin-bottom:10px;">この武将は現在浪人です。</div>
-                            <button class="modal-menu-btn" style="width:100%; padding:10px; background:#27ae60; font-size:1.1em;" onclick="prepCommand('hire')">
-                                🤝 召抱 (Hire)
-                            </button>
-                        </div>` : ''}
-                        
-                        ${(isOwn && !isRonin && (() => { let d = getDaimyo(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
-                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
-                            <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
-                            <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" onclick="prepCommand('succession')">
-                                👑 家督譲渡
-                            </button>
-                        </div>` : ''}
-                    </div>
-                `;
-
-                // Enemy Busho Actions
-                if (!isOwn && !isRonin) {
-                    container.innerHTML += `
-                        <div style="margin-top:15px; background:#333; padding:15px; border-radius:4px;">
-                            <div style="font-size:1.1em; color:#eee; margin-bottom:10px;">他国武将への調略</div>
-                            <div style="display:grid; grid-template-columns:1fr; gap:10px;">
-                                <button class="modal-menu-btn" style="background:#8e44ad" onclick="prepDiplomacy('bribe')">🤫 引抜 (Bribe)</button>
-                            </div>
-                        </div>
-                    `;
-                }
-                return;
-            }
-
-            let bushoInBattle = isBushoInBattle(busho);
-            if (!busho || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
-                container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">行動可能な武将を選択してください</div>';
-                return;
-            }
-
-            if (busho.factionId == null) {
-                container.innerHTML = '<div style="padding:20px; color:#e74c3c; text-align:center; font-weight:bold;">浪人は行動できません。召抱が必要です。</div>';
-                return;
-            }
-
-            if (!isOwn) {
-                container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">敵国のコマンドは実行できません。</div>';
-                return;
-            }
-
-            // Render Grid - Domestic, Military, Strategy
-            // Wartime-blocked commands (cannot be executed while inBattle)
-            const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
-            let cmds = [];
-            if (tabId === 'domestic') {
-                cmds = [
-                    { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
-                    { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
-                    { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
-                    { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
-                    { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
-                ];
-            } else if (tabId === 'military') {
-                cmds = [
-                    { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60+人 ※戦時' : '金30+人' },
-                    { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
-                    { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
-                    { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫消費' },
-                    { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
-                    { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
-                    { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
-                    { id: 'move', label: '出陣/移動', icon: '🚩', cost: '兵糧持参' },
-                ];
-            }
-
-            let html = '<div class="cmd-grid">';
-            cmds.forEach(c => {
-                let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
-                let acted = busho.acted && !bushoInBattle;
-                let battleActed = bushoInBattle && busho.wartimeActed;
-                let isDisabled = blocked || acted || battleActed;
-                html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦争参加中は実行不可"' : ''}>
-                                <div class="cmd-icon">${c.icon}</div>
-                                <div class="cmd-label">${c.label}${blocked ? ' 🔒' : ''}</div>
-                                <div class="cmd-cost">${c.cost}</div>
-                             </div>`;
-            });
-            html += '</div>';
-
-            container.innerHTML = html;
-        }
-
-        function closeModal() {
-            document.getElementById('modal-overlay').style.display = 'none';
-            uiState.selectingTarget = false;
-            updateUI(); // Refresh map visuals
-        }
+        // Legacy wrapper → ModalView.close
+        function closeModal() { modalView.close(); }
 
         // Action Panel Controller
-        function prepCommand(cmd) {
-            // Redirect Diplomacy commands to Agent-Centric flow
-            if (cmd === 'gift' || cmd === 'bribe') {
-                prepAgentDiplomacy(cmd);
-                return;
-            }
-            uiState.pendingCommand = cmd;
-            const p = uiState.currentProvince;
-            let pCommanders = getCommanders(p.id);
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            // Use sidebar action area if modal is not visible
-            const modalVisible = document.getElementById('modal-overlay').style.display === 'flex';
-            const panel = modalVisible ? document.getElementById('action-execution-panel') : document.getElementById('sidebar-action-area');
-            if (panel && !modalVisible) panel.style.display = 'block';
-
-            // Check if marching (in pendingBattles)
-            let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
-
-            // Check if province is under attack
-            let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
-
-            // Check if busho is in a province that belongs to their faction
-            let isInOwnTerritory = p.factionId === busho.factionId;
-
-            if (isMarching) {
-                panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【出陣中】</div>
-                    <div style="font-size:0.9em; text-align:center; padding:10px;">
-                        この武将は既に出陣命令を受けており、合戦に備えています。<br>
-                        部隊が帰還するまでは新たな命令を出せません。
-                    </div>`;
-                return;
-            }
-
-            if (isUnderAttack) {
-                panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【戦時体制】</div>
-                    <div style="font-size:0.9em; text-align:center; padding:10px;">
-                        この国は敵軍の来襲を受けており、戦時体制のため行動できません。
-                    </div>`;
-                return;
-            }
-
-            if (!isInOwnTerritory) {
-                panel.innerHTML = `<div class="action-desc" style="color:#ff9800;">【領外】</div>
-                    <div style="font-size:0.9em; text-align:center; padding:10px;">
-                        この武将は自勢力の領土外にいるため、行動できません。
-                    </div>`;
-                return;
-            }
-
-            // Common Slider Template
-            const renderSlider = (label, min, max, val, unit, msgFunc) => {
-                return `
-                    <div class="action-desc" id="action-msg">${label}</div>
-                    <div class="action-controls">
-                        <input type="range" id="amount-slider" min="${min}" max="${max}" value="${val}" oninput="document.getElementById('slider-val').innerText = this.value">
-                        <span style="font-weight:bold; color:var(--accent-gold); width:50px; text-align:right;"><span id="slider-val">${val}</span>${unit}</span>
-                        <button class="confirm-btn" onclick="executeAction()">実行</button>
-                    </div>
-                `;
-            };
-
-            // Move Command Template
-            if (cmd === 'move') {
-                let followersHtml = '';
-                pCommanders.forEach((c, idx) => {
-                    if (c.uid !== uiState.activeBushoUid && !c.acted && c.soldiers > 0) {
-                        followersHtml += `<label style="margin-right:10px; display:inline-block; font-size:0.85em; cursor:pointer;"><input type="checkbox" class="move-follower" value="${c.uid}"> ${c.name}(${c.soldiers})</label>`;
-                    }
-                });
-                if (!followersHtml) followersHtml = '<span style="color:#777">同行可能者なし</span>';
-
-                panel.innerHTML = `
-                    <div class="action-desc">出陣設定</div>
-                    <div style="font-size:0.8em; margin-bottom:5px;">同行武将: ${followersHtml}</div>
-                    <div style="display:flex; gap:10px; align-items:center; margin-bottom:5px;">
-                         <span>持参金:</span><input type="number" id="ms-gold" value="0" max="${Math.floor(p.gold)}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
-                         <span>持参米:</span><input type="number" id="ms-rice" value="0" max="${p.rice}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
-                    </div>
-                    <div style="text-align:right;"><button class="confirm-btn" onclick="executeMove()">出陣先選択</button></div>
-                 `;
-                return;
-            }
-
-            // Defaults
-            let html = '';
-
-            if (cmd === 'succession') {
-                panel.innerHTML = `
-                    <div class="action-desc" style="color:#e74c3c;">【警告】家督譲渡</div>
-                    <div style="font-size:0.9em; margin-bottom:15px; color:#ddd;">
-                        ${busho.name} に大名の座を譲渡します。<br>
-                        実行後、あなたは ${busho.name} としてプレイを続行し、<br>
-                        現在の当主は一門（家臣）として部下になります。<br>
-                        <br>
-                        ※この操作は取り消せません。
-                    </div>
-                    <div style="text-align:right;">
-                        <button class="confirm-btn" style="background:#c0392b;" onclick="executeAction()">譲渡を実行</button>
-                    </div>
-                `;
-                return;
-            }
-
-            if (cmd === 'recruit') {
-                let currentS = busho.soldiers;
-                let totalSoldiers = pCommanders.reduce((s, c) => s + c.soldiers, 0);
-                let cap = p.power * 2;
-                let room = Math.max(0, cap - totalSoldiers);
-                let maxByPop = Math.floor(p.population / 100);
-                room = Math.min(room, maxByPop);
-
-                if (room <= 0) {
-                    panel.innerHTML = `<div class="action-desc" style="color:#e74c3c">徴兵不可 (上限または人口不足)</div><div style="text-align:right"><button class="confirm-btn" disabled>実行</button></div>`;
-                    return;
-                }
-                html = `
-                    <div class="action-desc">徴兵 残枠:${room}</div>
-                    <div style="display:flex; gap:4px; margin-bottom:4px;">
-                        <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="world.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金1/人</button>
-                        <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="world.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金3/人</button>
-                    </div>
-                    <div class="action-controls">
-                        <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
-                        <input type="range" id="amount-slider" min="1" max="${Math.min(50, room)}" step="1" value="${Math.min(10, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
-                        <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
-                        <button class="confirm-btn" onclick="executeAction()">実行</button>
-                    </div>`;
-                world.recruitType = 'ashigaru'; // Default
-            }
-            else if (cmd === 'farm') {
-                let max = p.gold;
-                if (max < 10) { html = '<span style="color:#e74c3c">金不足(最小10)</span>'; }
-                else {
-                    html = `<div class="action-desc">開墾 (金投資) 最大${max}</div>
-                            <div class="action-controls">
-                                <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-fm').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-fm">20</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">開墾</button>
-                            </div>`;
-                }
-            }
-            else if (cmd === 'commerce') {
-                let max = p.gold;
-                if (max < 10) { html = '<span style="color:#e74c3c">金不足(最小10)</span>'; }
-                else {
-                    html = `<div class="action-desc">商業発展 (金投資) 最大${max}</div>
-                            <div class="action-controls">
-                                <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-cm').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">20</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">発展</button>
-                            </div>`;
-                }
-            }
-            else if (cmd === 'train') {
-                html = `<div class="action-desc">訓練 (金15) 兵忠・練度向上</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
-                html += '<input type="hidden" id="amount-slider" value="1">';
-            }
-            else if (cmd === 'fortify') {
-                html = `<div class="action-desc">普請 (金40) 防御強化</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
-                html += '<input type="hidden" id="amount-slider" value="1">';
-            }
-
-            else if (cmd === 'equip') {
-                html = `
-                    <div class="action-desc">部隊編成 (足軽から転換)</div>
-                    <div style="display:flex; justify-content:center; gap:10px; margin-bottom:10px;">
-                        <button class="b-btn" onclick="setMarketMode('bow', null)">弓兵隊 (要:弓矢)</button>
-                        <button class="b-btn" onclick="setMarketMode('horse', null)">騎馬隊 (要:馬)</button>
-                        <button class="b-btn" onclick="setMarketMode('gun', null)">鉄砲隊 (要:銃)</button>
-                    </div>
-                    <div id="equip-slider-area" style="text-align:center;">
-                        <!-- Dynamic Slider -->
-                        <span style="color:#aaa; font-size:0.9em;">編成する兵種を選択してください</span>
-                    </div>
-                `;
-            }
-            else if (cmd === 'market') {
-                html = `
-                    <div class="action-desc">相場取引 (米売買)</div>
-                    <div style="display:flex; justify-content:center; gap:10px; margin-bottom:10px;">
-                        <button class="b-btn" onclick="setMarketMode('sell', null)">売却 (米->金)</button>
-                        <button class="b-btn" onclick="setMarketMode('buy', null)">購入 (金->米)</button>
-                    </div>
-                    <div id="equip-slider-area" style="text-align:center;">
-                         <span style="color:#aaa; font-size:0.9em;">取引タイプを選択してください</span>
-                    </div>
-                `;
-            }
-            else if (cmd === 'bribe') {
-                html = `<div class="action-desc">引抜工作 (金500) - 最適な担当者が自動実行</div>
-                        <button class="confirm-btn" onclick="executeAction()">実行</button>
-                        <input type="hidden" id="amount-slider" value="1">`;
-            }
-            else if (cmd === 'buy_gun') {
-                let max = Math.floor(p.gold / 8);
-                if (max < 1) { html = '<span style="color:#e74c3c">金不足(鉄砲1=金8)</span>'; }
-                else {
-                    html = `<div class="action-desc">鉄砲購入 (金8/1) 最大${max}丁</div>
-                            <div class="action-controls">
-                                <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bg').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-bg">1</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">購入</button>
-                            </div>`;
-                }
-            }
-            else if (cmd === 'buy_bow') {
-                let max = Math.floor(p.gold / 3);
-                if (max < 1) { html = '<span style="color:#e74c3c">金不足(弓矢1=金3)</span>'; }
-                else {
-                    html = `<div class="action-desc">弓矢購入 (金3/1) 最大${max}張</div>
-                            <div class="action-controls">
-                                <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bb').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-bb">1</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">購入</button>
-                            </div>`;
-                }
-            }
-            else if (cmd === 'buy_horse') {
-                let max = Math.floor(p.gold / 5);
-                if (max < 1) { html = '<span style="color:#e74c3c">金不足(騎馬1=金5)</span>'; }
-                else {
-                    html = `<div class="action-desc">騎馬購入 (金5/1) 最大${max}頭</div>
-                            <div class="action-controls">
-                                <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bh').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-bh">1</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">購入</button>
-                            </div>`;
-                }
-            }
-            else if (cmd === 'disband') {
-                let max = busho.soldiers;
-                html = `<div class="action-desc">帰農 (兵士を領民へ戻す) 最大${max}</div>
-                        <div class="action-controls">
-                            <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-db').innerText = this.value">
-                            <span style="font-weight:bold; width:50px;"><span id="slider-val-db">1</span></span>
-                            <button class="confirm-btn" onclick="executeAction()">帰農</button>
-                        </div>`;
-            }
-
-            else if (cmd === 'gift') {
-                if (!world.giftType) world.giftType = 'gold';
-                const btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-
-                let max = 0;
-                if (world.giftType === 'gold') max = p.gold;
-                else if (world.giftType === 'rice') max = p.rice;
-                else if (world.giftType === 'gun') max = p.guns || 0;
-                else if (world.giftType === 'horse') max = p.horses || 0;
-                if (max < 1) max = 1;
-
-                html = `
-                    <div class="action-desc" style="font-size:0.9em;">贈物: 友好度を上げます</div>
-                    <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; prepCommand('gift')">金</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; prepCommand('gift')">米</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; prepCommand('gift')">鉄</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; prepCommand('gift')">馬</button>
-                    </div>
-                    <div class="action-desc" style="margin-top:0; font-size:0.8em;">贈る${world.giftType === 'gold' ? '金' : world.giftType === 'rice' ? '米' : world.giftType === 'gun' ? '鉄砲' : '騎馬'}の量</div>
-                    <div class="action-controls">
-                        <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-gift').innerText = this.value">
-                        <span style="font-weight:bold; width:50px;"><span id="slider-val-gift">1</span></span>
-                        <button class="confirm-btn" onclick="executeAction()">相手選択へ</button>
-                    </div>
-                 `;
-            }
-            else if (cmd === 'charity') {
-                html = `
-                    <div class="action-desc"> 施し: 米を配り民忠を上げます(1米 = 民忠0.2)</div>
-                        <div class="action-controls">
-                            <input type="range" id="amount-slider" min="1" max="${p.rice}" step="1" value="10" oninput="document.getElementById('slider-val-c').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-c">10</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">実行</button>
-                        </div>`;
-            }
-            else if (cmd === 'reward') {
-                html = `
-                            <div class="action-desc">恩賞: 金を与え忠誠を上げます(1金 = 忠誠0.2)</div>
-                                <div class="action-controls">
-                                    <input type="range" id="amount-slider" min="1" max="${Math.floor(p.gold)}" step="1" value="10" oninput="document.getElementById('slider-val-r').innerText = this.value">
-                                        <span style="font-weight:bold; width:50px;"><span id="slider-val-r">10</span></span>
-                                        <button class="confirm-btn" onclick="executeAction()">実行</button>
-                                </div>`;
-            }
-            else if (cmd === 'hire') {
-                const hireCost = busho.war + busho.int + busho.cha;
-                if (p.gold < hireCost) {
-                    html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金 ${strKan(hireCost)}貫)</div><div style="text-align:right"><button class="confirm-btn" disabled>召抱</button></div>`;
-                } else {
-                    html = `
-                        <div class="action-desc">召抱 (必要: 金 ${strKan(hireCost)}貫)</div>
-                        <input type="hidden" id="amount-slider" value="${hireCost}">
-                        <div style="text-align:right"><button class="confirm-btn" onclick="executeAction()">召抱を実行</button></div>
-                    `;
-                }
-            }
-            else if (cmd === 'search') {
-                if (p.gold < 10) {
-                    html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
-                } else {
-                    html = `
-                        <div class="action-desc">尋出 (金10)</div>
-                        <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">未発見の武将を探します。（成功率は知略依存）</div>
-                        <input type="hidden" id="amount-slider" value="10">
-                        <div style="text-align:right"><button class="confirm-btn" onclick="executeAction()">実行</button></div>
-                    `;
-                }
-            }
-            else if (cmd === 'counter_spy') {
-                if (p.gold < 10) {
-                    html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>防諜</button></div>`;
-                } else {
-                    html = `
-                        <div class="action-desc">🛡️ 防諜 (金10)</div>
-                        <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">領内の敵密偵を探索します。（成功率は知略依存）</div>
-                        <div style="text-align:right"><button class="confirm-btn" onclick="executeCounterEspionage(${p.id})">実行</button></div>
-                    `;
-                }
-            }
-            else if (cmd === 'assign') {
-                // 配属: change masterUid of selected busho
-                let daimyo = getDaimyo(p.factionId);
-                let sameFactionCmds = getFactionCommanders(p.id, p.factionId).filter(c => c.uid !== busho.uid && c.status === 'alive');
-                let currentMaster = busho.masterUid ? allBushos.find(b => b.uid === busho.masterUid) : null;
-                let currentMasterName = currentMaster ? currentMaster.name : '(なし)';
-
-                if (busho.isDaimyo) {
-                    html = `<div class="action-desc" style="color:#e74c3c">大名の配属先は変更できません</div>`;
-                } else {
-                    html = `<div class="action-desc">📋 配属変更: ${busho.name}</div>`;
-                    html += `<div style="font-size:0.85em; color:#aaa; margin-bottom:8px;">現在の上司: <span style="color:#f39c12">${currentMasterName}</span></div>`;
-                    html += `<div style="max-height:200px; overflow-y:auto;">`;
-
-                    // Option: make direct subordinate of daimyo
-                    if (daimyo && busho.masterUid !== daimyo.uid) {
-                        html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${daimyo.uid}')">👑 ${daimyo.name}の直臣にする</button></div>`;
-                    }
-
-                    // List same-province busho as possible masters
-                    html += `<div style="font-size:0.75em; color:#888; margin:4px 0 2px;">【同国の武将】</div>`;
-                    sameFactionCmds.filter(c => c.uid !== daimyo?.uid && c.uid !== busho.masterUid).forEach(c => {
-                        let subCount = getSubordinates(c.uid).length;
-                        html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${c.uid}')">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
-                    });
-
-                    // List busho from other provinces (remote assignment)
-                    let remoteCmds = allBushos.filter(c =>
-                        c.factionId === p.factionId && c.status === 'alive' &&
-                        c.uid !== busho.uid && c.location !== p.id &&
-                        c.uid !== daimyo?.uid && c.uid !== busho.masterUid
-                    );
-                    if (remoteCmds.length > 0) {
-                        html += `<div style="font-size:0.75em; color:#888; margin:6px 0 2px;">【他国の武将】</div>`;
-                        // Group by province
-                        let byProv = {};
-                        remoteCmds.forEach(c => {
-                            let provName = mapData.find(m => m.id === c.location)?.name || '不明';
-                            if (!byProv[provName]) byProv[provName] = [];
-                            byProv[provName].push(c);
-                        });
-                        for (let provName in byProv) {
-                            html += `<div style="font-size:0.7em; color:#666; padding:2px 0;">${provName}:</div>`;
-                            byProv[provName].forEach(c => {
-                                let subCount = getSubordinates(c.uid).length;
-                                html += `<div style="padding:2px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.8em;padding:2px 6px;opacity:0.9;" onclick="executeAssign('${c.uid}')">└ ${c.name} (配下${subCount}人)</button></div>`;
-                            });
-                        }
-                    }
-                    html += `</div>`;
-                }
-            }
-            else if (cmd === 'promote_faction') {
-                // 独立: promote a busho to a new vassal faction
-                if (busho.isDaimyo) {
-                    html = `<div class="action-desc" style="color:#e74c3c">大名は既に勢力の当主です</div>`;
-                } else {
-                    let sameFactionCmds = allBushos.filter(c => c.factionId === PLAYER_ID && c.status === 'alive' && !c.isDaimyo && c.uid !== busho.uid && c.location === p.id);
-                    html = `<div class="action-desc">🏠 独立: ${busho.name}を従属勢力に昇格</div>`;
-                    html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">この武将を当主とする新勢力を作成します。<br>直属の配下も新勢力に移ります。</div>`;
-                    let subCount = getSubordinates(busho.uid).length;
-                    html += `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:5px;">連れていく配下: ${subCount}人</div>`;
-                    html += `<div style="text-align:right"><button class="confirm-btn" onclick="executeFactionPromote('${busho.uid}')">独立させる</button></div>`;
-                }
-            }
-            else {
-                html = `<div class="action-desc"> コマンド: ${cmd}</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
-            }
-
-            panel.innerHTML = html;
-        }
+        // Legacy wrapper → ModalView.prepCommand
+        function prepCommand(type, busho) { modalView.prepCommand(type, busho); }
 
         // Helper for Equip/Market to inject slider dynamically
         function setMarketMode(mode, cost) {
