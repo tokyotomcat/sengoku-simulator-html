@@ -4794,12 +4794,12 @@
 
             /** @returns {Array<Province>} All provinces */
             get all() {
-                return mapData.map((p, i) => new Province(i)).filter(p => p.data);
+                return world.provinces.map((p, i) => new Province(i)).filter(p => p.data);
             }
 
             /** @returns {number} Total number of provinces */
             get count() {
-                return mapData.length;
+                return world.provinces.length;
             }
 
             /**
@@ -4808,7 +4808,7 @@
              * @returns {Province|null}
              */
             byId(id) {
-                return mapData[id] ? new Province(id) : null;
+                return world.provinces[id] ? new Province(id) : null;
             }
 
             /**
@@ -4817,7 +4817,7 @@
              * @returns {Array<Province>}
              */
             byFaction(factionId) {
-                return mapData.filter(p => p.factionId === factionId).map(p => new Province(p.id));
+                return world.provinces.filter(p => p.factionId === factionId).map(p => new Province(p.id));
             }
 
             /**
@@ -4844,8 +4844,8 @@
              * @returns {Array<Province>}
              */
             frontiers(factionId) {
-                return mapData.filter(p => p.factionId === factionId &&
-                    this.adjacentIds(p.id).some(nid => mapData[nid] && mapData[nid].factionId !== factionId)
+                return world.provinces.filter(p => p.factionId === factionId &&
+                    this.adjacentIds(p.id).some(nid => world.provinces[nid] && world.provinces[nid].factionId !== factionId)
                 ).map(p => new Province(p.id));
             }
 
@@ -5127,7 +5127,7 @@
                 uiState.sourceProvinceId = null;
                 uiState.activeBushoUid = null;
                 uiState.followers = [];
-                mapData = this.provinces;
+                world.provinces = this.provinces;
                 world.officers = this.officers;
 
                 const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
@@ -5277,11 +5277,11 @@
 
             /** Get intelligence level for a province (0=unknown, 1=adjacent rumor, 3=own/spy) */
             getIntelLevel(provinceId) {
-                const p = mapData[provinceId];
+                const p = world.provinces[provinceId];
                 if (!p) return 0;
                 if (p.factionId === PLAYER_ID) return 3;
                 if (this.spies && this.spies[provinceId]) return 3;
-                const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                const playerProvinces = world.provinces.filter(pp => pp.factionId === PLAYER_ID);
                 for (let pp of playerProvinces) {
                     if (PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(provinceId)) return 1;
                 }
@@ -5341,7 +5341,7 @@
 
             /** Initialize relations between officers and their faction daimyos */
             initializeRelations() {
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     let daimyo = ((_d => _d ? _d.data : null)(new Clan(p.factionId).daimyo));
                     if (daimyo) {
                         getCommanders(p.id).forEach(c => {
@@ -5383,8 +5383,8 @@
                 this.id = id;
             }
 
-            /** @returns {object|null} Runtime province data from mapData */
-            get data() { return mapData[this.id] || null; }
+            /** @returns {object|null} Runtime province data from world.provinces */
+            get data() { return world.provinces[this.id] || null; }
 
             /** @returns {object|null} Static province data from PROVINCES */
             get static() { return PROVINCES[this.id] || null; }
@@ -5806,23 +5806,23 @@
                 let currentDaimyo = ((_d => _d ? _d.data : null)(new Clan(this.id).daimyo));
 
                 if (remainingBushos.length > 0 && currentDaimyo) {
-                    let hasTerritory = mapData.some(p => p.factionId === this.id);
+                    let hasTerritory = world.provinces.some(p => p.factionId === this.id);
                     if (!hasTerritory) {
                         let daimyoLoc = currentDaimyo.location;
                         let rallyPoint = daimyoLoc;
-                        let daimyoProv = mapData.find(p => p.id === daimyoLoc);
+                        let daimyoProv = world.provinces.find(p => p.id === daimyoLoc);
                         if (!daimyoProv || (daimyoProv.factionId !== this.id)) {
-                            let factionProv = mapData.find(mp => mp.factionId === this.id);
+                            let factionProv = world.provinces.find(mp => mp.factionId === this.id);
                             let allies = factionProv ? factionProv.allies : (this.data ? this.data.allies || [] : []);
-                            let alliedProv = mapData.find(p => allies.includes(p.factionId));
+                            let alliedProv = world.provinces.find(p => allies.includes(p.factionId));
                             if (alliedProv) rallyPoint = alliedProv.id;
                             else if (daimyoProv) rallyPoint = daimyoProv.id;
                         }
                         remainingBushos.forEach(b => moveBusho(b, rallyPoint));
-                        log(`${this.name} は全領土を失いましたが、残党は${mapData.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
+                        log(`${this.name} は全領土を失いましたが、残党は${world.provinces.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
                     }
                 } else if (remainingBushos.length === 0) {
-                    mapData.filter(p => p.factionId === this.id).forEach(p => {
+                    world.provinces.filter(p => p.factionId === this.id).forEach(p => {
                         p.factionId = conquerorClan.id;
                         log(`支配者を完全に失った${p.name} は、${conquerorClan.name} の支配下に入りました。`, 'info');
                     });
@@ -6079,7 +6079,7 @@
             // Only show major factions in the selection screen to avoid clutter
             const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
             majorIds.forEach(id => {
-                const p = mapData.find(m => m.id === id);
+                const p = world.provinces.find(m => m.id === id);
                 if (!p) return;
                 const c = getCommanders(p.id)[0];
                 if (!c) return;
@@ -6108,7 +6108,7 @@
                 log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
             } else {
                 // Set PLAYER_ID to the faction ID of the selected province
-                let playerProv = mapData.find(p => p.id === playerProvinceId);
+                let playerProv = world.provinces.find(p => p.id === playerProvinceId);
                 if (playerProv && playerProv.factionId != null) {
                     PLAYER_ID = playerProv.factionId;
                 } else {
@@ -6129,7 +6129,7 @@
         }
 
         let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell' };
-        let mapData = world.provinces || [];
+        // provinces are accessed via world.provinces
         // officers are accessed via world.officers
         let reportLog = [];
 
@@ -6164,14 +6164,14 @@
                 // Restore state onto world instance
                 Object.assign(world, data.state);
 
-                // Migration: old saves (version 1) stored mapData/world.officers separately
+                // Migration: old saves (version 1) stored world.provinces/world.officers separately
                 if (data.version < 2) {
                     world.provinces = data.provinces || [];
                     world.officers = data.officers || [];
                 }
 
                 // Update global aliases
-                mapData = world.provinces;
+                // provinces are already on world.provinces
                 // officers are already on world.officers
 
                 // Restore PLAYER_ID
@@ -6180,8 +6180,8 @@
                 // Reconnect pendingBattles object references (JSON.parse breaks them)
                 if (world.pendingBattles) {
                     world.pendingBattles.forEach(pb => {
-                        pb.targetProvince = mapData.find(p => p.id === pb.targetProvince.id);
-                        pb.sourceProvince = mapData.find(p => p.id === pb.sourceProvince.id);
+                        pb.targetProvince = world.provinces.find(p => p.id === pb.targetProvince.id);
+                        pb.sourceProvince = world.provinces.find(p => p.id === pb.sourceProvince.id);
                         pb.attackers = pb.attackers.map(a => world.officers.find(b => b.uid === a.uid)).filter(Boolean);
                     });
                 }
@@ -6339,7 +6339,7 @@
                 if (world.showSpyList) {
                     html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
                     spyEntries.forEach(([provId, spy]) => {
-                        const p = mapData.find(pp => pp.id == provId);
+                        const p = world.provinces.find(pp => pp.id == provId);
                         const pName = p ? p.name : `国${provId}`;
                         const fName = p ? new Clan(p.factionId).name : '不明';
                         html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
@@ -6353,13 +6353,13 @@
             }
 
             diplomacyAction(type, targetProvinceId) {
-                const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                 if (!targetP) return;
                 const busho = world.officers.find(b => b.uid === uiState.activeBushoUid);
                 if (!busho) return;
 
                 // Find the province where the active busho is located
-                const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
+                const sourceP = world.provinces.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
 
                 diploType = type;
                 diploSource = { province: sourceP, agent: busho };
@@ -6441,9 +6441,9 @@
                         vassals.forEach(vfid => {
                             let vName = new Clan(vfid).name;
                             let vDaimyo = ((_d => _d ? _d.data : null)(new Clan(vfid).daimyo));
-                            let vProvCount = mapData.filter(pp => pp.factionId === vfid).length;
+                            let vProvCount = world.provinces.filter(pp => pp.factionId === vfid).length;
                             let vSoldiers = 0;
-                            mapData.filter(pp => pp.factionId === vfid).forEach(pp => {
+                            world.provinces.filter(pp => pp.factionId === vfid).forEach(pp => {
                                 vSoldiers += getCommanders(pp.id).reduce((s, c) => s + c.soldiers, 0);
                             });
                             vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
@@ -6828,7 +6828,7 @@
             showFactionSelector() {
                 const container = document.getElementById('busho-list-container');
                 let factions = [];
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     if (p.factionId !== PLAYER_ID && !factions.includes(p.factionId)) factions.push(p.factionId);
                 });
                 let html = '<div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">勢力選択:</div>';
@@ -6850,7 +6850,7 @@
                 if (!container) return;
                 container.style.display = 'block';
                 let commanders = [];
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     if (p.factionId === fid) {
                         getCommanders(p.id).forEach(c => { c.provinceName = (new Province(p.id).name || `国${p.id}`); commanders.push(c); });
                     }
@@ -6907,7 +6907,7 @@
                 } else if (diploType === 'vassalize') {
                     let playerPower = 0, targetPower = 0;
                     let targetFid = diploTarget.province.factionId;
-                    mapData.forEach(p => {
+                    world.provinces.forEach(p => {
                         if (p.factionId === PLAYER_ID) playerPower += getFactionCommanders(p.id, PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
                         if (p.factionId === targetFid) targetPower += getFactionCommanders(p.id, targetFid).reduce((s, c) => s + c.soldiers, 0);
                     });
@@ -6989,7 +6989,7 @@
 
                 let tGold = 0, tRice = 0, tSoldiers = 0, acts = 0;
 
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     const div = document.createElement('div');
                     div.className = 'province';
                     div.style.backgroundColor = this.getFactionColor(p.factionId);
@@ -7107,7 +7107,7 @@
                 document.getElementById('season-display').innerText = `${world.year}年目 ${world.month}月`;
 
                 // Riot Check (Visual Warning)
-                if (mapData.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
+                if (world.provinces.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
                     document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
                 }
 
@@ -7711,7 +7711,7 @@
                             // Group by province
                             let byProv = {};
                             remoteCmds.forEach(c => {
-                                let provName = mapData.find(m => m.id === c.location)?.name || '不明';
+                                let provName = world.provinces.find(m => m.id === c.location)?.name || '不明';
                                 if (!byProv[provName]) byProv[provName] = [];
                                 byProv[provName].push(c);
                             });
@@ -7761,7 +7761,7 @@
                 // 1. Typhoon (Summer/Autumn)
                 if (isSummer || isAutumn) {
                     if (Math.random() < 0.07) {
-                        let target = mapData[Math.floor(Math.random() * mapData.length)];
+                        let target = world.provinces[Math.floor(Math.random() * world.provinces.length)];
                         let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
                         let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
                         let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
@@ -7780,7 +7780,7 @@
                 // 2. Epidemic (Winter)
                 if (isWinter) {
                     if (Math.random() < 0.05) {
-                        let target = mapData[Math.floor(Math.random() * mapData.length)];
+                        let target = world.provinces[Math.floor(Math.random() * world.provinces.length)];
                         let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
                         let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
                         if (mitigation > 0.3) {
@@ -7806,7 +7806,7 @@
                 if (isAutumn) {
                     if (Math.random() < 0.07) {
                         log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
-                        mapData.forEach(p => {
+                        world.provinces.forEach(p => {
                             p.rice += Math.floor(p.power * 0.5);
                             let gainPop = Math.floor(p.population * 0.05);
                             p.population += gainPop;
@@ -7818,7 +7818,7 @@
                 if (isSpring) {
                     if (Math.random() < 0.03) {
                         log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
-                        mapData.forEach(p => getFactionCommanders(p.id, p.factionId).forEach(c => {
+                        world.provinces.forEach(p => getFactionCommanders(p.id, p.factionId).forEach(c => {
                             let d = ((_d => _d ? _d.data : null)(new Clan(p.factionId).daimyo));
                             if (d) new Officer(c.uid).modRelation(d.uid, 5);
                             c.morale = Math.min(100, (c.morale || 50) + 3);
@@ -7828,7 +7828,7 @@
 
                 // 5. Riots (Autumn/Winter)
                 if (isAutumn || isWinter) {
-                    mapData.forEach(p => {
+                    world.provinces.forEach(p => {
                         if (p.civil_loyalty < 40 && Math.random() < 0.1) {
                             let mobCount = Math.floor(p.population * 0.1);
                             let unitCount = 3 + Math.floor(Math.random() * 3);
@@ -7860,7 +7860,7 @@
             }
 
             async runDelegatedActions() {
-                let playerProvinces = mapData.filter(p => p.factionId === PLAYER_ID);
+                let playerProvinces = world.provinces.filter(p => p.factionId === PLAYER_ID);
                 for (let p of playerProvinces) {
                     let delegated = getFactionCommanders(p.id, PLAYER_ID).filter(c => c.isDelegated);
                     if (delegated.length > 0) {
@@ -7883,8 +7883,8 @@
                     for (let pid of spyKeys) {
                         const spy = world.spies[pid];
                         if (spy.factionId !== PLAYER_ID) continue;
-                        const targetP = mapData[pid] || mapData.find(pp => pp.id == pid);
-                        const playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                        const targetP = world.provinces[pid] || world.provinces.find(pp => pp.id == pid);
+                        const playerProvs = world.provinces.filter(pp => pp.factionId === PLAYER_ID);
                         let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
                         if (!payingProv) payingProv = playerProvs[0];
                         if (!payingProv || payingProv.gold < spy.cost) {
@@ -7906,8 +7906,8 @@
                     const enemySpyKeys = Object.keys(world.enemySpies);
                     for (let pid of enemySpyKeys) {
                         const spy = world.enemySpies[pid];
-                        const targetP = mapData.find(pp => pp.id == pid);
-                        const aiProvs = mapData.filter(pp => pp.factionId === spy.factionId);
+                        const targetP = world.provinces.find(pp => pp.id == pid);
+                        const aiProvs = world.provinces.filter(pp => pp.factionId === spy.factionId);
                         let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
                         if (!payingProv) payingProv = aiProvs[0];
                         if (!payingProv || payingProv.gold < (spy.cost || 5)) {
@@ -7929,7 +7929,7 @@
                 }
 
                 // Troop Loyalty Auto-Variation
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     const pCmdrs = getFactionCommanders(p.id, p.factionId);
                     let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
                     let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
@@ -7960,7 +7960,7 @@
                     let faction = world.factions[fid];
                     if (!faction.parentFactionId) continue;
                     let overlordId = faction.parentFactionId;
-                    let vassalProvs = mapData.filter(p => p.factionId == fid);
+                    let vassalProvs = world.provinces.filter(p => p.factionId == fid);
                     let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
                     let tribute = Math.floor(totalGold * 0.1);
                     if (tribute < 1) continue;
@@ -7969,9 +7969,9 @@
                     let overlordDaimyo = ((_d => _d ? _d.data : null)(new Clan(parseInt(overlordId)).daimyo));
                     let overlordProv = null;
                     if (overlordDaimyo) {
-                        overlordProv = mapData.find(p => p.factionId == overlordId && getCommanders(p.id).some(c => c.uid === overlordDaimyo.uid));
+                        overlordProv = world.provinces.find(p => p.factionId == overlordId && getCommanders(p.id).some(c => c.uid === overlordDaimyo.uid));
                     }
-                    if (!overlordProv) overlordProv = mapData.find(p => p.factionId == overlordId);
+                    if (!overlordProv) overlordProv = world.provinces.find(p => p.factionId == overlordId);
                     if (!overlordProv) continue;
                     richest.gold -= tribute;
                     overlordProv.gold += tribute;
@@ -7992,7 +7992,7 @@
                     if (!vassalDaimyo || !overlordDaimyo) continue;
                     let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
                     let vassalPower = 0, overlordPower = 0;
-                    mapData.forEach(p => {
+                    world.provinces.forEach(p => {
                         if (p.factionId == fid) vassalPower += getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
                         if (p.factionId == overlordId) overlordPower += getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
                     });
@@ -8011,7 +8011,7 @@
                                 }
                                 return true;
                             });
-                            mapData.forEach(p => {
+                            world.provinces.forEach(p => {
                                 if (p.factionId == fid) p.allies = p.allies.filter(id => id != overlordId);
                                 if (p.factionId == overlordId) p.allies = p.allies.filter(id => id != fid);
                             });
@@ -8028,7 +8028,7 @@
                 }
 
                 // Prepare Turn Order
-                let allFactions = [...new Set(mapData.map(p => p.factionId))];
+                let allFactions = [...new Set(world.provinces.map(p => p.factionId))];
                 world.turnOrder = allFactions.sort(() => Math.random() - 0.5);
                 await aiTurn();
             }
@@ -8059,7 +8059,7 @@
                                     c.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
                                     logPrefix = `【元服】${parent.name}の子、${c.name} が元服し、`;
                                 } else {
-                                    let prov = mapData.find(p => p.id === c.location);
+                                    let prov = world.provinces.find(p => p.id === c.location);
                                     assignedFactionId = null;
                                     c.factionId = null;
                                     c.isDiscovered = false;
@@ -8088,7 +8088,7 @@
                 await processMailboxAsync();
 
                 // Reset Action Flags
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
                     getCommanders(p.id).forEach(c => {
                         let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
@@ -8106,8 +8106,8 @@
                             const adj = PROVINCES[c.location];
                             if (adj && adj.length > 0) {
                                 const targetProv = adj[Math.floor(Math.random() * adj.length)];
-                                const oldProvName = mapData.find(p => p.id === c.location)?.name || '何処か';
-                                const newProvName = mapData.find(p => p.id === targetProv)?.name || '何処か';
+                                const oldProvName = world.provinces.find(p => p.id === c.location)?.name || '何処か';
+                                const newProvName = world.provinces.find(p => p.id === targetProv)?.name || '何処か';
                                 c.location = targetProv;
                                 log(`【放浪】浪人・${c.name}が${oldProvName}から${newProvName}へ移動しました。`, 'info');
                             }
@@ -8115,7 +8115,7 @@
                     }
                 });
 
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     let pCommanders = getFactionCommanders(p.id, p.factionId);
                     let totalSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
                     let reqRice = 0, reqGold = 0;
@@ -8169,11 +8169,11 @@
                 });
 
                 if (PLAYER_ID !== -1) {
-                    const pCount = mapData.filter(p => p.factionId === PLAYER_ID).length;
+                    const pCount = world.provinces.filter(p => p.factionId === PLAYER_ID).length;
                     if (pCount === 0) { world.gameOver = true; alert("ゲームオーバー"); }
-                    else if (pCount === mapData.length) { world.gameOver = true; alert("天下統一！"); }
+                    else if (pCount === world.provinces.length) { world.gameOver = true; alert("天下統一！"); }
                 } else {
-                    const uniqueFactionIds = new Set(mapData.map(p => p.factionId));
+                    const uniqueFactionIds = new Set(world.provinces.map(p => p.factionId));
                     if (uniqueFactionIds.size === 1) {
                         world.gameOver = true;
                         let winner = new Clan([...uniqueFactionIds][0]).name;
@@ -8190,23 +8190,23 @@
             deploy(targetProvinceId) {
                 const busho = world.officers.find(b => b.uid === uiState.activeBushoUid);
                 if (!busho) return;
-                const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
+                const sourceP = world.provinces.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
                 if (!sourceP) return;
                 if (sourceP.gold < 20) { alert('資金が不足しています (必要: 金20)'); return; }
                 sourceP.gold -= 20;
                 if (!world.spies) world.spies = {};
                 world.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
                 busho.acted = true;
-                const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                 log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
-                updateSidebarProvince(targetP || mapData[targetProvinceId]);
+                updateSidebarProvince(targetP || world.provinces[targetProvinceId]);
                 updateUI();
             }
 
             recall(targetProvinceId) {
                 if (world.spies && world.spies[targetProvinceId]) {
                     delete world.spies[targetProvinceId];
-                    const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                    const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                     log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
                     updateSidebarProvince(targetP);
                     updateUI();
@@ -8216,7 +8216,7 @@
             counterEspionage(provinceId) {
                 const busho = world.officers.find(b => b.uid === uiState.activeBushoUid);
                 if (!busho) return;
-                const p = mapData.find(pp => pp.id === provinceId);
+                const p = world.provinces.find(pp => pp.id === provinceId);
                 if (!p || p.factionId !== PLAYER_ID) return;
                 if (p.gold < 10) { alert('資金が不足しています (必要: 金10)'); return; }
                 p.gold -= 10;
@@ -8260,10 +8260,10 @@
             }
 
             async processFactionTurn(factionId) {
-                let provinces = mapData.filter(p => p.factionId === factionId);
+                let provinces = world.provinces.filter(p => p.factionId === factionId);
                 provinces.sort((a, b) => {
-                    let aRisk = PROVINCES[a.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
-                    let bRisk = PROVINCES[b.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
+                    let aRisk = PROVINCES[a.id].adj.some(nid => world.provinces[nid].factionId !== factionId) ? 1 : 0;
+                    let bRisk = PROVINCES[b.id].adj.some(nid => world.provinces[nid].factionId !== factionId) ? 1 : 0;
                     return bRisk - aRisk;
                 });
                 for (let p of provinces) {
@@ -8459,7 +8459,7 @@
                         // Fortify
                         if (p.gold >= 40 && p.defense < 300) {
                             let defScore = 40;
-                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                            let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId !== p.factionId);
                             if (neighbors.length > 0) defScore += 40; // Frontline
                             defScore -= spendingPenalty;
                             submitAction('fortify', defScore, c);
@@ -8538,13 +8538,13 @@
 
                         // 5. Diplomacy
                         if (p.factionId !== PLAYER_ID) {
-                            let myTotalSoldiers = mapData.filter(pr => pr.factionId === p.factionId).reduce((s, prov) => s + getFactionCommanders(prov.id, p.factionId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
+                            let myTotalSoldiers = world.provinces.filter(pr => pr.factionId === p.factionId).reduce((s, prov) => s + getFactionCommanders(prov.id, p.factionId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
 
                             // Alliance
                             if (p.gold >= 150 && myTotalSoldiers < 300) {
                                 let score = 70;
                                 score -= spendingPenalty;
-                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
+                                let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
                                 neighbors.forEach(n => {
                                     let nSoldiers = getFactionCommanders(n.id, n.factionId).reduce((s, cm) => s + cm.soldiers, 0);
                                     if (nSoldiers > myTotalSoldiers * 1.5) {
@@ -8555,7 +8555,7 @@
 
                             // Gift
                             if (p.gold >= 200) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                                let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     let targetDaimyo = ((_d => _d ? _d.data : null)(new Clan(n.factionId).daimyo));
                                     let myDaimyo = ((_d => _d ? _d.data : null)(new Clan(p.factionId).daimyo));
@@ -8570,7 +8570,7 @@
 
                             // Bribe
                             if (p.gold >= 600) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                                let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     getFactionCommanders(n.id, n.factionId).forEach(targetC => {
                                         let loy = new Officer(targetC.uid).loyalty;
@@ -8583,7 +8583,7 @@
 
                             // Spy Deployment (AI uses busho command like player)
                             if (p.gold >= 20 && c.int >= 50) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                                let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     // Don't deploy if already have a spy there
                                     if (world.enemySpies && world.enemySpies[n.id]) return;
@@ -8606,15 +8606,15 @@
                         let battleCostPerTurn = Math.ceil(totalSoldiers * 0.005) + (activeC.length * 1);
                         // 7. Reinforce Move
                         if (pCommanders.length > 1 && p.rice >= 10) {
-                            let myNeighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId === p.factionId);
+                            let myNeighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId === p.factionId);
                             myNeighbors.forEach(n => {
-                                let nEnemies = PROVINCES[n.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
+                                let nEnemies = PROVINCES[n.id].adj.some(nid => world.provinces[nid].factionId !== p.factionId);
                                 if (nEnemies) {
                                     let nCmdCount = getFactionCommanders(n.id, p.factionId).length;
                                     let nStrength = getFactionCommanders(n.id, p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
 
                                     if (nCmdCount === 0 || nStrength < 50) {
-                                        let myEnemies = PROVINCES[p.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
+                                        let myEnemies = PROVINCES[p.id].adj.some(nid => world.provinces[nid].factionId !== p.factionId);
                                         let mySafety = myEnemies ? 0 : 50;
 
                                         let score = 40 + mySafety;
@@ -8631,7 +8631,7 @@
                         let neededStoredWar = Math.ceil(neededCarried / 0.3);
 
                         if (c.soldiers > 15 && p.rice > (safeRice + neededStoredWar) && p.gold > (neededStoredWar + 50)) {
-                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => {
+                            let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => {
                                 if (n.factionId === p.factionId) return false;
                                 if (p.allies.includes(n.factionId)) return false;
                                 // Vassal constraint: don't attack fellow vassals of same overlord
@@ -8645,8 +8645,8 @@
                                 let totalAtkSoldiers = pCommanders.filter(friend => !friend.acted && friend.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
                                 let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
 
-                                let targetDaimyoProv = mapData.find(m => m.factionId === target.factionId && getFactionCommanders(m.id, target.factionId).some(cmd => cmd.isDaimyo));
-                                let targetDaimyo = targetDaimyoProv ? getFactionCommanders(targetDaimyoProv.id, target.factionId).find(cmd => cmd.isDaimyo) : mapData.filter(m => m.factionId === target.factionId).map(m => getFactionCommanders(m.id, target.factionId)[0]).filter(Boolean)[0];
+                                let targetDaimyoProv = world.provinces.find(m => m.factionId === target.factionId && getFactionCommanders(m.id, target.factionId).some(cmd => cmd.isDaimyo));
+                                let targetDaimyo = targetDaimyoProv ? getFactionCommanders(targetDaimyoProv.id, target.factionId).find(cmd => cmd.isDaimyo) : world.provinces.filter(m => m.factionId === target.factionId).map(m => getFactionCommanders(m.id, target.factionId)[0]).filter(Boolean)[0];
 
                                 if (targetDaimyo) {
                                     let rel = new Officer(c.uid).getRelation(targetDaimyo.uid);
@@ -8665,14 +8665,14 @@
                                     let myOverlord = ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord));
                                     if (myOverlord) {
                                         // Check if target is adjacent to overlord's territory
-                                        let overlordProvs = mapData.filter(pp => pp.factionId == myOverlord);
+                                        let overlordProvs = world.provinces.filter(pp => pp.factionId == myOverlord);
                                         let adjToOverlord = overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id));
                                         if (adjToOverlord) score += 40; // Strong bonus for protecting/assisting overlord
                                     }
 
                                     let myAllies = p.allies || [];
                                     if (myAllies.length > 0) {
-                                        let allyAdj = PROVINCES[target.id].adj.some(nid => mapData[nid].factionId !== target.factionId && myAllies.includes(mapData[nid].factionId));
+                                        let allyAdj = PROVINCES[target.id].adj.some(nid => world.provinces[nid].factionId !== target.factionId && myAllies.includes(world.provinces[nid].factionId));
                                         if (allyAdj) score += 40;
                                     }
 
@@ -8948,7 +8948,7 @@
                         let targetFactionId = bestAction.data;
 
                         let targetDaimyo = ((_d => _d ? _d.data : null)(new Clan(targetFactionId).daimyo));
-                        let targetP = mapData.find(pr => pr.factionId === targetFactionId);
+                        let targetP = world.provinces.find(pr => pr.factionId === targetFactionId);
 
                         if (targetP && targetDaimyo) {
                             let dist = world.getProvinceDistance(p.id, targetP.id);
@@ -8973,7 +8973,7 @@
                         let { target, amount } = bestAction.data;
                         p.gold -= amount;
 
-                        let targetP = mapData.find(pr => getCommanders(pr.id).includes(target));
+                        let targetP = world.provinces.find(pr => getCommanders(pr.id).includes(target));
 
                         if (targetP) {
                             let dist = world.getProvinceDistance(p.id, targetP.id);
@@ -9064,7 +9064,7 @@
                     }
                     else if (bestAction.type === 'move') {
                         let targetId = bestAction.data.targetId;
-                        let target = mapData[targetId];
+                        let target = world.provinces[targetId];
                         if (target && target.factionId === p.factionId) {
                             p.rice = Math.max(0, p.rice - 10);
                             // Move Actor
@@ -9082,7 +9082,7 @@
 
                 // Find all Daimyos first
                 let daimyoMap = {}; // factionId -> {daimyo: Busho, powerTotal: num}
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     if (!daimyoMap[p.factionId]) daimyoMap[p.factionId] = { maxCha: 0, power: 0 };
                     daimyoMap[p.factionId].power += p.power;
                     let d = getFactionCommanders(p.id, p.factionId).find(c => c.isDaimyo);
@@ -9096,7 +9096,7 @@
                         if (a.expires <= currentTotal) {
                             log(`【同盟満了】${new Clan(a.f1).name}と${new Clan(a.f2).name} の同盟が期限切れとなりました。`, 'info');
                             // Remove from province allies list
-                            mapData.forEach(p => {
+                            world.provinces.forEach(p => {
                                 if (p.factionId === a.f1) p.allies = p.allies.filter(id => id !== a.f2);
                                 if (p.factionId === a.f2) p.allies = p.allies.filter(id => id !== a.f1);
                             });
@@ -9106,7 +9106,7 @@
                     });
                 }
 
-                for (let p of mapData) {
+                for (let p of world.provinces) {
                     let pCommanders = getFactionCommanders(p.id, p.factionId);
                     for (let idx = 0; idx < pCommanders.length; idx++) {
                         let c = pCommanders[idx];
@@ -9121,7 +9121,7 @@
 
                             // Helper to process subordinates decision
                             const processSubordinatesDecision = (gov, oldFactionId) => {
-                                let loyalistHaven = mapData.find(m => m.factionId === oldFactionId && m.id !== p.id);
+                                let loyalistHaven = world.provinces.find(m => m.factionId === oldFactionId && m.id !== p.id);
                                 let fleers = [];
 
                                 getFactionCommanders(p.id, oldFactionId).filter(sub => sub !== gov).forEach(sub => {
@@ -9156,7 +9156,7 @@
 
                                 // Check neighbors
                                 PROVINCES[p.id].adj.forEach(nid => {
-                                    let n = mapData[nid];
+                                    let n = world.provinces[nid];
                                     if (n.factionId !== p.factionId) {
                                         let nDaimyo = ((_d => _d ? _d.data : null)(new Clan(n.factionId).daimyo));
                                         if (nDaimyo) {
@@ -9215,7 +9215,7 @@
                                 let bestTarget = null;
 
                                 PROVINCES[p.id].adj.forEach(nid => {
-                                    let n = mapData[nid];
+                                    let n = world.provinces[nid];
                                     if (n.factionId !== p.factionId) {
                                         let nDaimyo = ((_d => _d ? _d.data : null)(new Clan(n.factionId).daimyo));
                                         if (nDaimyo) {
@@ -9324,7 +9324,7 @@
                         if (!world.alliances) world.alliances = [];
                         let duration = 24;
                         world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
-                        mapData.forEach(p => {
+                        world.provinces.forEach(p => {
                             if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                             if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
                         });
@@ -9337,7 +9337,7 @@
                     let targetDaimyo = ((_d => _d ? _d.data : null)(new Clan(toFaction).daimyo));
                     if (!senderDaimyo || !targetDaimyo) return;
                     let senderPower = 0, targetPower = 0;
-                    mapData.forEach(p => {
+                    world.provinces.forEach(p => {
                         if (p.factionId === fromFaction) senderPower += getFactionCommanders(p.id, fromFaction).reduce((s, c) => s + c.soldiers, 0);
                         if (p.factionId === toFaction) targetPower += getFactionCommanders(p.id, toFaction).reduce((s, c) => s + c.soldiers, 0);
                     });
@@ -9359,7 +9359,7 @@
                             log(`[臣従] ${new Clan(fromFaction).name} が ${new Clan(toFaction).name} に臣従しました！`, 'success');
                             if (!world.alliances) world.alliances = [];
                             world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
-                            mapData.forEach(p => {
+                            world.provinces.forEach(p => {
                                 if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                                 if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
                             });
@@ -9391,8 +9391,8 @@
                         } else {
                             log(`[暗躍] ${targetBusho.name} が ${new Clan(toFaction).name} に寝返ったようです...`, 'danger');
                         }
-                        let targetP = mapData.find(p => p.id === mail.fromProvId);
-                        if (!targetP) targetP = mapData.find(p => getCommanders(p.id).includes(targetBusho));
+                        let targetP = world.provinces.find(p => p.id === mail.fromProvId);
+                        if (!targetP) targetP = world.provinces.find(p => getCommanders(p.id).includes(targetBusho));
                         if (!targetP || targetBusho.status !== 'alive') return;
                         let isLast = getFactionCommanders(targetP.id, targetBusho.factionId).length === 1;
                         if (isLast) {
@@ -9535,7 +9535,7 @@
                         if (!world.alliances) world.alliances = [];
                         let duration = 24;
                         world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
-                        mapData.forEach(p => {
+                        world.provinces.forEach(p => {
                             if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                             if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
                         });
@@ -9565,7 +9565,7 @@
                             log(`[臣従] ${new Clan(fromFaction).name} が当家に臣従しました！`, 'success');
                             if (!world.alliances) world.alliances = [];
                             world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
-                            mapData.forEach(p => {
+                            world.provinces.forEach(p => {
                                 if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                                 if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
                             });
@@ -9577,7 +9577,7 @@
                         log(`[臣従拒否] ${new Clan(fromFaction).name} に臣従を拒否されました。`, 'warning');
                     }
                 } else if (mail.type === 'gift') {
-                    let p = mapData.find(prov => prov.id === mail.toProvId) || mapData.find(prov => prov.factionId === toFaction);
+                    let p = world.provinces.find(prov => prov.id === mail.toProvId) || world.provinces.find(prov => prov.factionId === toFaction);
                     if (p) {
                         if (mail.data.giftType === 'gold') p.gold += mail.data.amount;
                         else if (mail.data.giftType === 'rice') p.rice += mail.data.amount;
@@ -9597,8 +9597,8 @@
                 } else if (mail.type === 'bribe_reply') {
                     if (mail.data.accepted) {
                         log(`[調略成功] ${senderBusho.name} が当家に寝返りました！`, 'success');
-                        let targetP = mapData.find(prov => prov.id === mail.fromProvId);
-                        if (!targetP) targetP = mapData.find(prov => getCommanders(prov.id).includes(senderBusho));
+                        let targetP = world.provinces.find(prov => prov.id === mail.fromProvId);
+                        if (!targetP) targetP = world.provinces.find(prov => getCommanders(prov.id).includes(senderBusho));
                         let isLast = targetP ? getFactionCommanders(targetP.id, senderBusho.factionId).length === 1 : false;
                         if (isLast && targetP) {
                             targetP.factionId = toFaction;
@@ -9632,13 +9632,13 @@
                 let bestProv = null;
                 let maxGold = 0;
                 PROVINCES[targetP.id].adj.forEach(nid => {
-                    let p = mapData[nid];
+                    let p = world.provinces[nid];
                     if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
                         if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
                     }
                 });
                 if (!bestProv) {
-                    mapData.forEach(p => {
+                    world.provinces.forEach(p => {
                         if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
                             if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
                         }
@@ -9765,7 +9765,7 @@
                 collectDescendants(bushoUid);
                 if (!world.alliances) world.alliances = [];
                 world.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
-                mapData.forEach(p => {
+                world.provinces.forEach(p => {
                     if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
                     if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
                 });
@@ -9784,13 +9784,13 @@
                 if (!panel) return;
                 panel.style.display = 'block';
                 let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                let vassalsWithLand = vassals.filter(vfid => mapData.some(p => p.factionId === vfid));
+                let vassalsWithLand = vassals.filter(vfid => world.provinces.some(p => p.factionId === vfid));
                 if (vassalsWithLand.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u9818\u5730\u3092\u6301\u3064\u5f93\u5c5e\u52e2\u529b\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
                 let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce: \u5f93\u5c5e\u52e2\u529b\u306e\u9818\u5730\u3092\u56de\u53ce<\/div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
                 vassalsWithLand.forEach(vfid => {
                     let vName = new Clan(vfid).name; let vDaimyo = ((_d => _d ? _d.data : null)(new Clan(vfid).daimyo));
-                    let provCount = mapData.filter(p => p.factionId === vfid).length;
+                    let provCount = world.provinces.filter(p => p.factionId === vfid).length;
                     html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="selectConfiscateProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u9818\u5730${provCount}<\/button>`;
                 });
                 panel.innerHTML = html;
@@ -9799,7 +9799,7 @@
             selectConfiscateProvince(vassalFactionId) {
                 const panel = document.getElementById('sidebar-action-area');
                 if (!panel) return;
-                let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
+                let vassalProvs = world.provinces.filter(p => p.factionId === vassalFactionId);
                 if (vassalProvs.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u3053\u306e\u5f93\u5c5e\u52e2\u529b\u306b\u9818\u5730\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
                 let vName = new Clan(vassalFactionId).name;
                 let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce\u5148: ${vName}<\/div>`;
@@ -9813,15 +9813,15 @@
             }
 
             executeConfiscate(vassalFactionId, provinceId) {
-                let p = mapData.find(pp => pp.id === provinceId);
+                let p = world.provinces.find(pp => pp.id === provinceId);
                 if (!p || p.factionId !== vassalFactionId) return;
-                let vassalProvs = mapData.filter(pp => pp.factionId === vassalFactionId && pp.id !== provinceId);
+                let vassalProvs = world.provinces.filter(pp => pp.factionId === vassalFactionId && pp.id !== provinceId);
                 let movedNames = [];
                 getCommanders(provinceId).forEach(c => {
                     if (c.factionId === vassalFactionId) {
                         let dest = vassalProvs.find(vp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(vp.id));
                         if (!dest) dest = vassalProvs[0];
-                        if (!dest) { let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID); dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id)); if (!dest) dest = playerProvs[0]; }
+                        if (!dest) { let playerProvs = world.provinces.filter(pp => pp.factionId === PLAYER_ID); dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id)); if (!dest) dest = playerProvs[0]; }
                         if (dest) { moveBusho(c, dest.id); movedNames.push(c.name); }
                     }
                 });
@@ -9847,7 +9847,7 @@
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5bfe\u8c61\u3092\u9078\u629e:<\/div>`;
                 vassals.forEach(vfid => {
                     let vName = new Clan(vfid).name; let vDaimyo = ((_d => _d ? _d.data : null)(new Clan(vfid).daimyo));
-                    let provCount = mapData.filter(p => p.factionId === vfid).length;
+                    let provCount = world.provinces.filter(p => p.factionId === vfid).length;
                     let memberCount = world.officers.filter(b => b.factionId === vfid && b.status === 'alive').length;
                     let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
                     let disabledMsg = provCount > 0 ? ` \u26a0 \u9818\u5730${provCount}\u3042\u308a\uff08\u5148\u306b\u6ca1\u53ce\u304c\u5fc5\u8981\uff09` : '';
@@ -9857,21 +9857,21 @@
             }
 
             executeFactionDemote(vassalFactionId) {
-                let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
+                let vassalProvs = world.provinces.filter(p => p.factionId === vassalFactionId);
                 if (vassalProvs.length > 0) { alert("\u9818\u5730\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002\u5148\u306b\u6ca1\u53ce\u3057\u3066\u4e0b\u3055\u3044\u3002"); return; }
                 let vassalDaimyo = ((_d => _d ? _d.data : null)(new Clan(vassalFactionId).daimyo)); let playerDaimyo = ((_d => _d ? _d.data : null)(new Clan(PLAYER_ID).daimyo));
                 let memberNames = [];
                 world.officers.filter(b => b.factionId === vassalFactionId && b.status === 'alive').forEach(b => {
                     b.factionId = PLAYER_ID; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
-                    if (b.location === null || !mapData.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
-                        let daimyoProv = mapData.find(p => p.factionId === PLAYER_ID && getCommanders(p.id).some(c => c.uid === playerDaimyo?.uid));
-                        if (!daimyoProv) daimyoProv = mapData.find(p => p.factionId === PLAYER_ID);
+                    if (b.location === null || !world.provinces.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
+                        let daimyoProv = world.provinces.find(p => p.factionId === PLAYER_ID && getCommanders(p.id).some(c => c.uid === playerDaimyo?.uid));
+                        if (!daimyoProv) daimyoProv = world.provinces.find(p => p.factionId === PLAYER_ID);
                         if (daimyoProv) b.location = daimyoProv.id;
                     }
                 });
                 if (world.alliances) {
                     world.alliances = world.alliances.filter(a => !((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)));
-                    mapData.forEach(p => { if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId); });
+                    world.provinces.forEach(p => { if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId); });
                 }
                 if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, -15);
                 let vName = world.factions[vassalFactionId] ? world.factions[vassalFactionId].name : '?\u5bb6';
@@ -9887,7 +9887,7 @@
                 if (!panel) return;
                 panel.style.display = 'block';
                 let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                let playerProvs = mapData.filter(p => p.factionId === PLAYER_ID);
+                let playerProvs = world.provinces.filter(p => p.factionId === PLAYER_ID);
                 if (playerProvs.length <= 1) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u9818\u56fd\u304c1\u3064\u3057\u304b\u306a\u3044\u305f\u3081\u77e5\u884c\u3067\u304d\u307e\u305b\u3093<\/div>`; return; }
                 let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c: \u9818\u5730\u3092\u5f93\u5c5e\u52e2\u529b\u306b\u8b72\u6e21<\/div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
@@ -9901,7 +9901,7 @@
             selectLandGrantProvince(vassalFactionId) {
                 const panel = document.getElementById('sidebar-action-area');
                 if (!panel) return;
-                let playerProvs = mapData.filter(p => p.factionId === PLAYER_ID);
+                let playerProvs = world.provinces.filter(p => p.factionId === PLAYER_ID);
                 if (playerProvs.length <= 1) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u3053\u308c\u4ee5\u4e0a\u9818\u56fd\u3092\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093<\/div>`; return; }
                 let vName = new Clan(vassalFactionId).name;
                 let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c\u5148: ${vName}<\/div>`;
@@ -9918,9 +9918,9 @@
             }
 
             executeLandGrant(vassalFactionId, provinceId) {
-                let p = mapData.find(pp => pp.id === provinceId);
+                let p = world.provinces.find(pp => pp.id === provinceId);
                 if (!p || p.factionId !== PLAYER_ID) return;
-                let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                let playerProvs = world.provinces.filter(pp => pp.factionId === PLAYER_ID);
                 if (playerProvs.length <= 1) { alert("\u6700\u5f8c\u306e\u9818\u56fd\u306f\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093"); return; }
                 let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
                 if (!nearestOwn) nearestOwn = playerProvs.find(pp => pp.id !== provinceId);
@@ -9954,8 +9954,8 @@
                 if (diploType === 'alliance' || diploType === 'vassalize') {
                     let targetDaimyo = ((_d => _d ? _d.data : null)(new Clan(fid).daimyo));
                     if (!targetDaimyo) { alert("\u5927\u540d\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093"); return; }
-                    let targetP = mapData.find(p => getCommanders(p.id).includes(targetDaimyo));
-                    if (!targetP) targetP = mapData.find(p => p.factionId === fid);
+                    let targetP = world.provinces.find(p => getCommanders(p.id).includes(targetDaimyo));
+                    if (!targetP) targetP = world.provinces.find(p => p.factionId === fid);
                     diploTarget = { province: targetP, busho: targetDaimyo };
                     renderAgentDiplomacyPanel();
                 } else { showTargetBushoList(fid); }
@@ -9963,7 +9963,7 @@
 
             selectTargetBusho(buid) {
                 let targetC = null; let targetP = null;
-                for (let p of mapData) { let c = getCommanders(p.id).find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
+                for (let p of world.provinces) { let c = getCommanders(p.id).find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
                 if (targetC) { diploTarget = { province: targetP, busho: targetC }; renderAgentDiplomacyPanel(); }
             }
         }
@@ -10032,15 +10032,15 @@
                     world.activeWars = []; // Clear before processing (stalemate will re-add)
 
                     for (let war of wars) {
-                        let targetProv = mapData.find(p => p.id === war.targetProvinceId);
-                        let sourceProv = mapData.find(p => p.id === war.sourceProvinceId);
+                        let targetProv = world.provinces.find(p => p.id === war.targetProvinceId);
+                        let sourceProv = world.provinces.find(p => p.id === war.sourceProvinceId);
                         if (!targetProv || !sourceProv) continue;
 
                         // Alliance check: if target province is now owned by an ally or self, cancel war
                         let attackerFactions = [...new Set(war.units.filter(u => u.factionId !== war.targetFactionId).map(u => u.factionId))];
                         let allAllied = attackerFactions.every(fid => {
                             if (fid === targetProv.factionId) return true;
-                            let p = mapData.find(mp => mp.factionId === fid);
+                            let p = world.provinces.find(mp => mp.factionId === fid);
                             return p && p.allies.includes(targetProv.factionId);
                         });
                         if (allAllied) {
@@ -10664,7 +10664,7 @@
                 if (world.commandType === 'gift') {
                     uiState.selectingTarget = false;
                     world.commandType = null;
-                    const source = mapData[uiState.sourceProvinceId];
+                    const source = world.provinces[uiState.sourceProvinceId];
 
                     if (target.factionId === source.factionId) { alert("自国へは送れません"); updateUI(); return; }
                     if (target.factionId == null) { alert("中立地帯へは送れません"); updateUI(); return; }
@@ -10687,7 +10687,7 @@
                 }
 
                 uiState.selectingTarget = false;
-                const source = mapData[uiState.sourceProvinceId];
+                const source = world.provinces[uiState.sourceProvinceId];
                 let uids = [uiState.activeBushoUid, ...uiState.followers];
 
                 let movingBushos = [];
@@ -10803,7 +10803,7 @@
         }
 
         function changeBushoPolicy(provId, bushoUid, val) {
-            const p = mapData.find(pr => pr.id === provId);
+            const p = world.provinces.find(pr => pr.id === provId);
             if (!p) return;
             const busho = world.officers.find(c => c.uid === bushoUid);
             if (busho) {
@@ -10986,7 +10986,7 @@
             let bestProv = null;
 
             for (let nid of neighbors) {
-                const p = mapData[nid];
+                const p = world.provinces[nid];
                 if (p.factionId === PLAYER_ID) {
                     getCommanders(p.id).forEach(c => {
                         if (!c.acted) {
@@ -11096,7 +11096,7 @@
             }
 
             // Send gift to the daimyo
-            let source = mapData[uiState.sourceProvinceId];
+            let source = world.provinces[uiState.sourceProvinceId];
             if (type === 'gold') {
                 source.gold -= amount;
             } else if (type === 'rice') {
@@ -11787,7 +11787,7 @@
             isEnemy(fid1, fid2) {
                 if (fid1 === fid2) return false;
                 if (fid1 == null || fid2 == null) return true; // null faction is enemy to all
-                let p1 = mapData.find(p => p.factionId === fid1);
+                let p1 = world.provinces.find(p => p.factionId === fid1);
                 return !p1 || !p1.allies.includes(fid2);
             }
 
@@ -11797,7 +11797,7 @@
 
             isPlayerFaction(fid) {
                 if (fid === PLAYER_ID) return true;
-                let pp = mapData.find(p => p.factionId === PLAYER_ID);
+                let pp = world.provinces.find(p => p.factionId === PLAYER_ID);
                 return pp && pp.allies.includes(fid);
             }
 
@@ -11805,11 +11805,11 @@
             // Priority: 1) origin province (if still own) 2) adjacent own territory 3) allied territory 4) weakest neighbor
             findRetreatDestination(unit) {
                 let fid = unit.factionId;
-                let neighbors = (PROVINCES[this.targetProvince.id].adj || []).map(nid => mapData.find(m => m.id === nid)).filter(p => p);
+                let neighbors = (PROVINCES[this.targetProvince.id].adj || []).map(nid => world.provinces.find(m => m.id === nid)).filter(p => p);
 
                 // 1. Origin province if still own territory and adjacent
                 if (unit.sourceProvinceId) {
-                    let origin = mapData.find(p => p.id === unit.sourceProvinceId);
+                    let origin = world.provinces.find(p => p.id === unit.sourceProvinceId);
                     if (origin && origin.factionId === fid && neighbors.some(n => n.id === origin.id)) {
                         return origin;
                     }
@@ -11822,7 +11822,7 @@
                 // 3. Allied territory
                 let alliedLands = neighbors.filter(p => {
                     if (p.factionId === fid) return false;
-                    let myProv = mapData.find(mp => mp.factionId === fid);
+                    let myProv = world.provinces.find(mp => mp.factionId === fid);
                     return myProv && myProv.allies.includes(p.factionId);
                 });
                 if (alliedLands.length > 0) return alliedLands[0];
@@ -12146,7 +12146,7 @@
                         // Get neighbors of targetProvince
                         let neighbors = PROVINCES[this.targetProvince.id].adj || [];
                         let hasFriendly = neighbors.some(nid => {
-                            let p = mapData.find(m => m.id === nid);
+                            let p = world.provinces.find(m => m.id === nid);
                             return p && !this.isEnemy(u.factionId, p.factionId);
                         });
                         btnRetreat.disabled = !hasFriendly;
