@@ -10585,48 +10585,18 @@
 
 
         // --- Diplomacy Helpers (Personal) ---
-        function getRelation(uid1, uid2) {
-            if (uid1 === uid2) return 100;
-            let b = allBushos.find(b => b.uid === uid1);
-            if (!b) return 50;
-            if (!b.relations) b.relations = {};
-            if (b.relations[uid2] === undefined) { b.relations[uid2] = 50; }
-            return b.relations[uid2];
-        }
+        // --- Legacy Wrappers (delegate to Entity methods) ---
+        // These accept raw POJOs/IDs for backward compatibility.
+        // Callers should migrate to Entity methods directly over time.
 
-        function modRelation(uid1, uid2, val) {
-            if (uid1 === uid2) return;
-            let b = allBushos.find(b => b.uid === uid1);
-            if (!b) return;
-            if (!b.relations) b.relations = {};
-            let cur = getRelation(uid1, uid2);
-            b.relations[uid2] = Math.max(0, Math.min(100, cur + val));
-        }
-
-        // --- Loyalty / Relation Helpers ---
-
+        function getRelation(uid1, uid2) { return new Officer(uid1).getRelation(uid2); }
+        function modRelation(uid1, uid2, val) { new Officer(uid1).modRelation(uid2, val); }
         function getDaimyo(factionId) {
-            // Look up daimyo via faction registry
-            let faction = world.factions[factionId];
-            if (!faction) return null;
-            let d = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
-            return d || null;
+            let c = new Clan(factionId);
+            let d = c.daimyo;
+            return d ? d.data : null;
         }
-
-        function getLoyalty(busho) {
-            let daimyo = getDaimyo(busho.factionId);
-            if (!busho.masterUid || busho.isDaimyo) {
-                // Daimyo or no master: use faction daimyo relation
-                return daimyo ? getRelation(busho.uid, daimyo.uid) : 100;
-            }
-            let daimyoRel = daimyo ? getRelation(busho.uid, daimyo.uid) : 50;
-            // If direct subordinate of daimyo, use daimyo relation only
-            if (daimyo && busho.masterUid === daimyo.uid) return daimyoRel;
-            // Otherwise: master 70% + daimyo 30%
-            let masterRel = getRelation(busho.uid, busho.masterUid);
-            return Math.floor(masterRel * 0.7 + daimyoRel * 0.3);
-        }
-
+        function getLoyalty(busho) { return new Officer(busho.uid).loyalty; }
         function getRelationWithPlayer(busho) {
             let playerDaimyo = getDaimyo(PLAYER_ID);
             if (!playerDaimyo) return 50;
@@ -10647,8 +10617,6 @@
             const statusLabel = (mode === 'sell') ? '売却 (米->金)' : (mode === 'buy') ? '購入 (金->米)' : (mode === 'horse') ? '騎馬購入 (金50/10頭)' : '鉄砲購入 (金80/10丁)';
             document.getElementById('market-status').innerText = `現在: ${statusLabel} `;
 
-            // Button Styling (Simple reset all, then highlight)
-            // Note: This logic assumes only 2 buttons exist in action-msg, which is true for Market and Equip menus separately.
             let btns = document.querySelectorAll('#action-msg button');
             btns.forEach(b => b.style.backgroundColor = '#7f8c8d');
             if (btns.length > 0) {
@@ -10656,7 +10624,6 @@
                 else if (mode === 'buy' || mode === 'gun') btns[1].style.backgroundColor = '#2ecc71';
             }
 
-            // Update Slider Max dynamically
             const p = uiState.currentProvince;
             const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             const slider = document.getElementById('amount-slider');
@@ -10686,85 +10653,28 @@
         }
 
         function getMarketRate(busho, p, mode) {
-            // Base: 1.0
-            // Commerce Effect: Higher commerce -> Better rate (Buy cheaper, Sell higher)
-            // Int Effect: Higher Int -> Better rate
-            // Sell Rate: 0.5 (Base) + (Comm/200) + (Int/200)
-            // Buy Rate: 1.5 (Base) - (Comm/200) - (Int/200)
-
             let commFactor = p.commerce / 200;
             let intFactor = busho.int / 200;
-
             if (mode === 'sell') {
-                return Math.min(1.5, 0.4 + commFactor + intFactor); // Max 1.5
+                return Math.min(1.5, 0.4 + commFactor + intFactor);
             } else {
-                return Math.max(0.5, 1.6 - commFactor - intFactor); // Min 0.5 (never free)
+                return Math.max(0.5, 1.6 - commFactor - intFactor);
             }
         }
 
-        function getProvinceName(id) {
-            let p = mapData.find(m => m.id === id);
-            return p ? p.name : `国${id}`;
-        }
+        function getProvinceName(id) { return new Province(id).name || `国${id}`; }
+        function getFactionName(factionId) { return new Clan(factionId).name; }
 
-        function getFactionName(factionId) {
-            let faction = world.factions[factionId];
-            if (faction) return faction.name;
-            let d = getDaimyo(factionId);
-            return d ? d.name + "家" : "独立勢力";
-        }
-
-        // Vassal hierarchy helpers
+        // Vassal hierarchy helpers (delegate to Clan)
         function getVassalFactions(overlordFactionId) {
-            // Returns array of factionIds that are direct vassals of given faction
-            let vassals = [];
-            for (let fid in world.factions) {
-                if (world.factions[fid].parentFactionId == overlordFactionId) {
-                    vassals.push(parseInt(fid));
-                }
-            }
-            return vassals;
+            return new Clan(overlordFactionId).vassals.map(v => v.id);
         }
-
-        function isVassalOf(factionId, overlordId) {
-            // Check if factionId is a vassal (direct or indirect) of overlordId
-            let f = world.factions[factionId];
-            if (!f) return false;
-            let visited = new Set();
-            while (f && f.parentFactionId != null) {
-                if (f.parentFactionId == overlordId) return true;
-                if (visited.has(f.parentFactionId)) return false; // prevent infinite loop
-                visited.add(f.parentFactionId);
-                f = world.factions[f.parentFactionId];
-            }
-            return false;
-        }
-
+        function isVassalOf(factionId, overlordId) { return new Clan(factionId).isVassalOf(overlordId); }
         function getOverlord(factionId) {
-            // Get the direct overlord faction ID, or null
-            let f = world.factions[factionId];
-            return (f && f.parentFactionId != null) ? f.parentFactionId : null;
+            let o = new Clan(factionId).overlord;
+            return o ? o.id : null;
         }
-
-        // Release all vassals of a faction (call before deleting a faction)
-        function cleanupFactionVassals(fallenFactionId) {
-            for (let fid in world.factions) {
-                if (world.factions[fid].parentFactionId == fallenFactionId) {
-                    world.factions[fid].parentFactionId = null;
-                    // Remove vassal alliance
-                    if (world.alliances) {
-                        world.alliances = world.alliances.filter(a =>
-                            !((a.f1 == fid && a.f2 == fallenFactionId) ||
-                                (a.f1 == fallenFactionId && a.f2 == fid))
-                        );
-                    }
-                    mapData.forEach(p => {
-                        if (p.factionId == fid) p.allies = p.allies.filter(id => id != fallenFactionId);
-                    });
-                    log(`${getFactionName(parseInt(fid))} は宗主滅亡により独立しました。`, 'info');
-                }
-            }
-        }
+        function cleanupFactionVassals(fallenFactionId) { new Clan(fallenFactionId).releaseVassals(); }
 
         // Combat Hierarchy Bonus: subordinates fighting with their master get morale boost
         function applyHierarchyBonuses(provinceId) {
