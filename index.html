@@ -5140,13 +5140,13 @@
             }
 
             /** @returns {OfficerRepository} Officer repository */
-            get officers() { return this._bushos; }
+            get officerRepo() { return this._bushos; }
 
             /** @returns {ClanRepository} Clan repository */
-            get clans() { return this._factions; }
+            get clanRepo() { return this._factions; }
 
             /** @returns {ProvinceRepository} Province repository */
-            get provinces() { return this._provinces; }
+            get provinceRepo() { return this._provinces; }
 
             // --- Methods ---
 
@@ -5362,7 +5362,7 @@
 
             /** @returns {Array<Officer>} All commanders in this province */
             get commanders() {
-                return world.officers.byProvince(this.id)
+                return world.officerRepo.byProvince(this.id)
                     .filter(o => o.age >= 15 && o.isDiscovered);
             }
 
@@ -5415,7 +5415,7 @@
             get daimyo() {
                 let d = this.data;
                 if (!d || !d.daimyoUid) return null;
-                return world.officers.byId(d.daimyoUid);
+                return world.officerRepo.byId(d.daimyoUid);
             }
             /** @param {Officer|null} val */
             set daimyo(val) { let d = this.data; if (d) d.daimyoUid = val ? val.id : null; }
@@ -5430,17 +5430,17 @@
 
             /** @returns {Array<Officer>} All alive officers */
             get officers() {
-                return world.officers.byFaction(this.id);
+                return world.officerRepo.byFaction(this.id);
             }
 
             /** @returns {Array<Province>} Provinces owned by this faction */
             get provinces() {
-                return world.provinces.byFaction(this.id);
+                return world.provinceRepo.byFaction(this.id);
             }
 
             /** @returns {Array<Clan>} Direct vassal factions */
             get vassals() {
-                return world.clans.vassalsOf(this.id);
+                return world.clanRepo.vassalsOf(this.id);
             }
 
             // --- Computed Accessors ---
@@ -5619,7 +5619,7 @@
              */
             dissolve() {
                 this.releaseVassals();
-                world.clans.delete(this.id);
+                world.clanRepo.delete(this.id);
             }
 
             // --- Private helpers ---
@@ -5630,7 +5630,7 @@
                         !((a.f1 == clan1.id && a.f2 == clan2.id) || (a.f1 == clan2.id && a.f2 == clan1.id))
                     );
                 }
-                world.provinces.all.forEach(p => {
+                world.provinceRepo.all.forEach(p => {
                     if (p.clanId == clan1.id) p.allies = p.allies.filter(id => id != clan2.id);
                     if (p.clanId == clan2.id) p.allies = p.allies.filter(id => id != clan1.id);
                 });
@@ -5642,7 +5642,7 @@
                     ? inheritedName + '家(正統)'
                     : officer.name + '軍';
 
-                let newClan = world.clans.create(officer.id, factionName);
+                let newClan = world.clanRepo.create(officer.id, factionName);
 
                 let followers = this.officers.filter(o =>
                     o.master?.id === officer.id && o.id !== officer.id
@@ -5769,14 +5769,14 @@
 
             /** @returns {Array<Officer>} Direct subordinates (alive) */
             get subordinates() {
-                return world.officers.alive.filter(o => o.master?.id === this.id);
+                return world.officerRepo.alive.filter(o => o.master?.id === this.id);
             }
 
             /** @returns {Array<Officer>} All descendants (recursive, alive) */
             get descendants() {
                 let result = [];
                 let collect = (uid) => {
-                    world.officers.alive.filter(o => o.master?.id === uid).forEach(o => {
+                    world.officerRepo.alive.filter(o => o.master?.id === uid).forEach(o => {
                         result.push(o);
                         collect(o.id);
                     });
@@ -5812,7 +5812,7 @@
 
                 if (this.isDaimyo && oldClan && oldClan.id !== newClan.id) {
                     this.isDaimyo = false;
-                    let candidates = world.officers.byFaction(oldClan.id)
+                    let candidates = world.officerRepo.byFaction(oldClan.id)
                         .filter(o => o.id !== this.id);
                     if (candidates.length > 0) {
                         candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
@@ -5871,7 +5871,7 @@
             assignTo(newMaster) {
                 if (!this.data) return false;
                 let check = (uid, target) => {
-                    let subs = world.officers.alive.filter(o => o.master?.id === uid);
+                    let subs = world.officerRepo.alive.filter(o => o.master?.id === uid);
                     for (let s of subs) {
                         if (s.id === target) return true;
                         if (check(s.id, target)) return true;
