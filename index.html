@@ -5981,12 +5981,9 @@
         }
 
         let state = {};
-        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [] };
+        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell' };
         let mapData = state.provinces || [];
         let allBushos = state.officers || [];
-        let currentProvince = null;
-        let pendingCommand = null;
-        let marketMode = 'sell'; // 'sell' or 'buy'
         let reportLog = [];
 
         // --- Save / Load ---
@@ -6201,13 +6198,13 @@
                     div.onclick = () => {
                         updateSidebarProvince(p);
                         if (p.factionId === PLAYER_ID) {
-                            currentProvince = p;
+                            uiState.currentProvince = p;
                             uiState.activeBushoUid = null;
                             renderSidebarBushoList(p);
                             hideSidebarCommands();
                         } else {
                             // Enemy province: show info in sidebar, show diplomacy if busho selected
-                            currentProvince = p;
+                            uiState.currentProvince = p;
                             updateSidebarProvince(p);
                             hideSidebarCommands();
                             // Hide busho list for enemy provinces
@@ -6599,7 +6596,7 @@
             busho.masterUid = newMasterUid;
 
             log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
-            renderSidebarBushoList(currentProvince);
+            renderSidebarBushoList(uiState.currentProvince);
             prepCommand('assign'); // Refresh the assign panel
         }
 
@@ -6735,7 +6732,7 @@
 
         function sidebarSwitchTab(tabId) {
             sidebarCurrentTab = tabId;
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
 
             // Update tab buttons
@@ -6897,7 +6894,7 @@
 
         function onProvinceClick(p) {
             if (state.gameOver) return;
-            currentProvince = p;
+            uiState.currentProvince = p;
             uiState.activeBushoUid = null; // Reset selection
             currentTab = 'generals'; // Reset tab
             updateSidebarProvince(p);
@@ -7064,7 +7061,7 @@
         function renderBushoList() {
             const container = document.getElementById('busho-list-container');
             container.innerHTML = '';
-            let pCommanders = getCommanders(currentProvince.id);
+            let pCommanders = getCommanders(uiState.currentProvince.id);
 
             // Build tree: find daimyo and roots first
             let daimyo = pCommanders.find(c => c.isDaimyo);
@@ -7140,7 +7137,7 @@
             const container = document.getElementById('tab-content-area');
             container.innerHTML = '';
 
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             const isOwn = (p.factionId === PLAYER_ID);
             const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
 
@@ -7304,8 +7301,8 @@
                 prepAgentDiplomacy(cmd);
                 return;
             }
-            pendingCommand = cmd;
-            const p = currentProvince;
+            uiState.pendingCommand = cmd;
+            const p = uiState.currentProvince;
             let pCommanders = getCommanders(p.id);
             const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             // Use sidebar action area if modal is not visible
@@ -7691,9 +7688,9 @@
 
         // Helper for Equip/Market to inject slider dynamically
         function setMarketMode(mode, cost) {
-            marketMode = mode;
+            uiState.marketMode = mode;
             const container = document.getElementById('equip-slider-area');
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             let pCommanders = getCommanders(p.id);
             const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
 
@@ -7828,7 +7825,7 @@
         }
 
         function executeAction() {
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             let pCommanders = getCommanders(p.id);
             const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho) return;
@@ -7837,7 +7834,7 @@
             // Mark wartime busho as having used their wartime action
             if (isBushoInBattle(busho)) busho.wartimeActed = true;
 
-            if (pendingCommand === 'succession') {
+            if (uiState.pendingCommand === 'succession') {
                 const oldDaimyo = getDaimyo(PLAYER_ID);
                 const newDaimyo = busho;
 
@@ -7866,7 +7863,7 @@
                 // Close modal and refresh UI completely
                 document.getElementById('action-execution-panel').innerHTML = '';
             }
-            else if (pendingCommand === 'hire') {
+            else if (uiState.pendingCommand === 'hire') {
                 const hireCost = busho.war + busho.int + busho.cha;
                 if (p.gold < hireCost) { alert(`資金不足(必要${hireCost})`); return; }
 
@@ -7875,7 +7872,7 @@
                 busho.acted = true;
                 log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
             }
-            else if (pendingCommand === 'search') {
+            else if (uiState.pendingCommand === 'search') {
                 if (p.gold < 10) { alert("資金が足りません。"); return; }
                 p.gold -= 10;
                 busho.acted = true;
@@ -7895,7 +7892,7 @@
                     log(`${busho.name}が尋出を行いましたが、怪しい人物は見つかりませんでした...（金-10）`, 'info');
                 }
             }
-            else if (pendingCommand === 'recruit') {
+            else if (uiState.pendingCommand === 'recruit') {
                 let isPeasant = state.recruitType === 'peasant';
                 // Wartime cost penalty: 2x gold
                 let isWartime = isBushoInBattle(busho);
@@ -7937,7 +7934,7 @@
                 busho.acted = true;
                 log(`${busho.name}: ${typeLabel}徴兵${val} (金-${strKan(cost)} 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
             }
-            else if (pendingCommand === 'disband') {
+            else if (uiState.pendingCommand === 'disband') {
                 if (val > busho.soldiers) { alert("兵数が足りません"); return; }
 
                 // Reduce troops in order: Peasant -> Infantry -> Guns -> Cavalry
@@ -7987,7 +7984,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 帰農${val} (人口 + ${val * 100}, 民忠回復)`, 'info');
             }
-            else if (pendingCommand === 'buy_gun') {
+            else if (uiState.pendingCommand === 'buy_gun') {
                 let cost = val * 8;
                 if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
                 p.gold -= cost;
@@ -7995,7 +7992,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 鉄砲${val} 丁を購入(金 - ${strKan(cost)}貫, 在庫${p.guns})`, 'trade');
             }
-            else if (pendingCommand === 'buy_bow') {
+            else if (uiState.pendingCommand === 'buy_bow') {
                 let cost = val * 3;
                 if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
                 p.gold -= cost;
@@ -8003,7 +8000,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 弓矢${val} 張を購入(金 - ${strKan(cost)}貫, 在庫${p.bows})`, 'trade');
             }
-            else if (pendingCommand === 'buy_horse') {
+            else if (uiState.pendingCommand === 'buy_horse') {
                 let cost = val * 5;
                 if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
                 p.gold -= cost;
@@ -8011,22 +8008,22 @@
                 busho.acted = true;
                 log(`${busho.name}: 騎馬${val} 頭を購入(金 - ${strKan(cost)}貫, 在庫${p.horses})`, 'trade');
             }
-            else if (pendingCommand === 'equip') {
-                let typeStr = (marketMode === 'horse') ? '騎馬' : (marketMode === 'gun') ? '鉄砲' : '弓兵';
+            else if (uiState.pendingCommand === 'equip') {
+                let typeStr = (uiState.marketMode === 'horse') ? '騎馬' : (uiState.marketMode === 'gun') ? '鉄砲' : '弓兵';
 
                 // Validate if user has enough Infantry
                 if (val > busho.troops.inf) { alert("足軽が足りません"); return; }
 
                 // Check Stock
-                if (marketMode === 'horse') {
+                if (uiState.marketMode === 'horse') {
                     if ((p.horses || 0) < val) { alert(`騎馬在庫が足りません(在庫${p.horses || 0})`); return; }
                     p.horses -= val;
                     busho.troops.cav += val;
-                } else if (marketMode === 'gun') {
+                } else if (uiState.marketMode === 'gun') {
                     if ((p.guns || 0) < val) { alert(`鉄砲在庫が足りません(在庫${p.guns || 0})`); return; }
                     p.guns -= val;
                     busho.troops.gun += val;
-                } else if (marketMode === 'bow') {
+                } else if (uiState.marketMode === 'bow') {
                     if ((p.bows || 0) < val) { alert(`弓矢在庫が足りません(在庫${p.bows || 0})`); return; }
                     p.bows -= val;
                     busho.troops.bow += val;
@@ -8036,8 +8033,8 @@
                 busho.acted = true;
                 log(`${busho.name}: 足軽${val}名を${typeStr}隊に編成(在庫消費)`, 'trade');
             }
-            else if (pendingCommand === 'market') {
-                if (marketMode === 'sell') {
+            else if (uiState.pendingCommand === 'market') {
+                if (uiState.marketMode === 'sell') {
                     if (p.rice < val) return;
                     // Rate logic depending on Commerce and Int
                     let rate = getMarketRate(busho, p, 'sell');
@@ -8057,7 +8054,7 @@
                     log(`${busho.name}: 米${val} 購入(レート${rate.toFixed(2)}) < - 金 ${strKan(cost)}貫 支払`, 'trade');
                 }
             }
-            else if (pendingCommand === 'commerce') {
+            else if (uiState.pendingCommand === 'commerce') {
                 let cost = val;
                 if (p.gold < cost) { alert("金不足"); return; }
                 let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce');
@@ -8068,13 +8065,13 @@
                 log(`${busho.name}: 商業発展(投資${cost}) 商値 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
 
             }
-            else if (pendingCommand === 'fortify') {
+            else if (uiState.pendingCommand === 'fortify') {
                 if (p.gold < 40) { alert("金不足"); return; }
                 let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
                 p.gold -= 40; p.defense = Math.min(999, p.defense + gain); busho.acted = true;
                 log(`${busho.name}: 普請実施 (城防御 + ${gain}, 金 - 40)`, 'success');
             }
-            else if (pendingCommand === 'kufu') {
+            else if (uiState.pendingCommand === 'kufu') {
                 const cost = 30;
                 if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
                 p.gold -= cost;
@@ -8085,7 +8082,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 工夫を実施 (秘伝 + ${gain}, 金 - ${strKan(cost)}貫)`, 'success');
             }
-            else if (pendingCommand === 'suiri') {
+            else if (uiState.pendingCommand === 'suiri') {
                 const cost = 40;
                 if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
                 p.gold -= cost;
@@ -8097,7 +8094,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 水利工事を実施 (川除 + ${gain}, 金 - ${strKan(cost)}貫, 秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
             }
-            else if (pendingCommand === 'farm') {
+            else if (uiState.pendingCommand === 'farm') {
                 let cost = val;
                 if (p.gold < cost) { alert("金不足"); return; }
                 let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'farm');
@@ -8107,7 +8104,7 @@
                 p.gold -= cost; p.power += gain; busho.acted = true;
                 log(`${busho.name}: 開墾(投資${cost}) 石高 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
             }
-            else if (pendingCommand === 'train') {
+            else if (uiState.pendingCommand === 'train') {
                 if (p.gold < 15) { alert("金不足"); return; }
                 p.gold -= 15;
                 busho.war = Math.min(100, busho.war + 2);
@@ -8119,7 +8116,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 訓練実施(武力 / 兵忠+${loyaltyBonus} / 練度UP)`, 'success');
             }
-            else if (pendingCommand === 'charity') {
+            else if (uiState.pendingCommand === 'charity') {
                 if (p.rice < val) { alert("米不足"); return; }
                 p.rice -= val;
                 // Gain = 0.2 per unit. floor(val/5).
@@ -8133,7 +8130,7 @@
                 busho.acted = true;
                 log(`${busho.name}: 施しを実施(米${val}) 民忠 + ${gain} `, 'success');
             }
-            else if (pendingCommand === 'reward') {
+            else if (uiState.pendingCommand === 'reward') {
                 if (p.gold < val) { alert("金不足"); return; }
                 p.gold -= val;
                 // Gain = val / 5
@@ -8154,16 +8151,16 @@
             }
 
             updateUI();
-            if (currentProvince) {
+            if (uiState.currentProvince) {
                 // Refresh sidebar
-                updateSidebarProvince(currentProvince);
-                if (currentProvince.factionId === PLAYER_ID) {
-                    renderSidebarBushoList(currentProvince);
+                updateSidebarProvince(uiState.currentProvince);
+                if (uiState.currentProvince.factionId === PLAYER_ID) {
+                    renderSidebarBushoList(uiState.currentProvince);
                     hideSidebarCommands();
                 }
-                renderCommandPanel(currentProvince);
+                renderCommandPanel(uiState.currentProvince);
                 // Refresh province dashboard stats in the modal
-                const p = currentProvince;
+                const p = uiState.currentProvince;
                 const el = (id) => document.getElementById(id);
                 if (el('dash-gold')) el('dash-gold').innerText = strKan(p.gold) + '貫';
                 if (el('dash-rice')) el('dash-rice').innerText = p.rice + '石';
@@ -8206,7 +8203,7 @@
 
             closeModal();
             uiState.selectingTarget = true;
-            uiState.sourceProvinceId = currentProvince.id;
+            uiState.sourceProvinceId = uiState.currentProvince.id;
             let activeBusho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             log(`${activeBusho ? activeBusho.name : '?'} 隊、出撃先を選択せよ`, 'info');
             updateUI();
@@ -10644,7 +10641,7 @@
         }
 
         function toggleDelegation() {
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             const c = allBushos.find(b => b.uid === uiState.activeBushoUid);
             c.isDelegated = !c.isDelegated;
             const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
@@ -10653,7 +10650,7 @@
         }
 
         function toggleMarketMode(mode) {
-            marketMode = mode;
+            uiState.marketMode = mode;
             const statusLabel = (mode === 'sell') ? '売却 (米->金)' : (mode === 'buy') ? '購入 (金->米)' : (mode === 'horse') ? '騎馬購入 (金50/10頭)' : '鉄砲購入 (金80/10丁)';
             document.getElementById('market-status').innerText = `現在: ${statusLabel} `;
 
@@ -10667,7 +10664,7 @@
             }
 
             // Update Slider Max dynamically
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             const slider = document.getElementById('amount-slider');
 
@@ -13357,7 +13354,7 @@
 
         function prepDiplomacy(type) {
             // Target is current selected busho
-            const targetP = currentProvince;
+            const targetP = uiState.currentProvince;
             const targetB = allBushos.find(b => b.uid === uiState.activeBushoUid);
             diploTarget = { province: targetP, busho: targetB };
 
@@ -13924,7 +13921,7 @@
 
         function prepAgentDiplomacy(type) {
             diploType = type;
-            const p = currentProvince;
+            const p = uiState.currentProvince;
             const b = allBushos.find(bb => bb.uid === uiState.activeBushoUid);
 
             // Set Source Agent
