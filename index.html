@@ -4769,21 +4769,7 @@
             return allBushos.filter(c => c.location === provinceId && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
         }
 
-        function isBushoInBattle(busho) {
-            if (!busho || busho.status !== 'alive') return false;
-            let uid = busho.uid;
-            let loc = busho.location;
-            if (world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
-            if (world.pendingBattles && world.pendingBattles.some(b =>
-                b.targetProvince.id === loc && b.targetProvince.factionId === busho.factionId
-            )) return true;
-            if (world.activeWars && world.activeWars.some(w =>
-                w.units.some(u => u.bushoUid === uid) ||
-                (w.castleAdvisorUids || []).includes(uid) ||
-                (w.targetProvinceId === loc && w.targetFactionId === busho.factionId)
-            )) return true;
-            return false;
-        }
+        function isBushoInBattle(busho) { return world.officerRepo.inBattle(busho); }
 
         function getAllAliveBushos() {
             return allBushos.filter(c => c.status === 'alive' && c.age >= 15 && c.isDiscovered);
@@ -4816,7 +4802,7 @@
         }
 
         function getSubordinates(bushoUid) {
-            return allBushos.filter(b => b.masterUid === bushoUid && b.status === 'alive');
+            return world.officerRepo.subordinates(bushoUid).map(o => o.data);
         }
         // -----------------------------------------
 
@@ -5061,6 +5047,37 @@
             get dead() {
                 return allBushos.filter(b => b.status === 'dead')
                     .map(b => new Officer(b.uid));
+            }
+
+            /**
+             * Get subordinates of a busho
+             * @param {string} uid
+             * @returns {Array<Officer>}
+             */
+            subordinates(uid) {
+                return allBushos.filter(b => b.masterUid === uid && b.status === 'alive')
+                    .map(b => new Officer(b.uid));
+            }
+
+            /**
+             * Check if a busho is currently in battle
+             * @param {object} busho - raw busho data
+             * @returns {boolean}
+             */
+            inBattle(busho) {
+                if (!busho || busho.status !== 'alive') return false;
+                let uid = busho.uid;
+                let loc = busho.location;
+                if (world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
+                if (world.pendingBattles && world.pendingBattles.some(b =>
+                    b.targetProvince.id === loc && b.targetProvince.factionId === busho.factionId
+                )) return true;
+                if (world.activeWars && world.activeWars.some(w =>
+                    w.units.some(u => u.bushoUid === uid) ||
+                    (w.castleAdvisorUids || []).includes(uid) ||
+                    (w.targetProvinceId === loc && w.targetFactionId === busho.factionId)
+                )) return true;
+                return false;
             }
         }
 
