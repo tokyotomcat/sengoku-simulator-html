@@ -5176,6 +5176,9 @@
 
                     this._assignTroops(prov.id, hist.population);
                 });
+
+                // Initialize relations between officers and their faction daimyos
+                this.initializeRelations();
             }
 
             /** Assign initial troops to commanders in a province */
@@ -6096,8 +6099,6 @@
                     }
                 }
             }
-
-            initializeRelations();
 
             document.getElementById('start-screen').style.display = 'none';
             document.getElementById('game-container').style.display = 'flex';
@@ -9437,50 +9438,50 @@
 
         const mailboxController = new MailboxController();
 
-class DiplomacyController {
-    prepDiplomacy(type) {
-        const targetP = uiState.currentProvince;
-        const targetB = allBushos.find(b => b.uid === uiState.activeBushoUid);
-        diploTarget = { province: targetP, busho: targetB };
-        let bestProv = null;
-        let maxGold = 0;
-        PROVINCES[targetP.id].adj.forEach(nid => {
-            let p = mapData[nid];
-            if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
-                if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
-            }
-        });
-        if (!bestProv) {
-            mapData.forEach(p => {
-                if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
-                    if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
+        class DiplomacyController {
+            prepDiplomacy(type) {
+                const targetP = uiState.currentProvince;
+                const targetB = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                diploTarget = { province: targetP, busho: targetB };
+                let bestProv = null;
+                let maxGold = 0;
+                PROVINCES[targetP.id].adj.forEach(nid => {
+                    let p = mapData[nid];
+                    if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
+                        if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
+                    }
+                });
+                if (!bestProv) {
+                    mapData.forEach(p => {
+                        if (p.factionId === PLAYER_ID && !getFactionCommanders(p.id, PLAYER_ID).every(c => c.acted)) {
+                            if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
+                        }
+                    });
                 }
-            });
-        }
-        if (!bestProv) { alert("\u5b9f\u884c\u53ef\u80fd\u306a\u81ea\u56fd\u6b66\u5c06(\u8cc7\u91d1)\u304c\u3044\u307e\u305b\u3093"); return; }
-        let provCmds = getFactionCommanders(bestProv.id, PLAYER_ID);
-        let bestAgent = provCmds.reduce((prev, curr) => (curr.cha > prev.cha && !curr.acted) ? curr : prev, provCmds.find(c => !c.acted));
-        diploSource = { province: bestProv, agent: bestAgent };
-        world.commandType = type;
-        renderDiplomacyPanel(type);
-    }
+                if (!bestProv) { alert("\u5b9f\u884c\u53ef\u80fd\u306a\u81ea\u56fd\u6b66\u5c06(\u8cc7\u91d1)\u304c\u3044\u307e\u305b\u3093"); return; }
+                let provCmds = getFactionCommanders(bestProv.id, PLAYER_ID);
+                let bestAgent = provCmds.reduce((prev, curr) => (curr.cha > prev.cha && !curr.acted) ? curr : prev, provCmds.find(c => !c.acted));
+                diploSource = { province: bestProv, agent: bestAgent };
+                world.commandType = type;
+                renderDiplomacyPanel(type);
+            }
 
-    renderPanel(type) {
-        const panel = document.getElementById('action-execution-panel');
-        let html = '';
-        let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-        if (!world.giftType) world.giftType = 'gold';
-        let max = 0;
-        if (type === 'gift') {
-            if (world.giftType === 'gold') max = diploSource.province.gold;
-            else if (world.giftType === 'rice') max = diploSource.province.rice;
-            else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
-            else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
-        } else { max = diploSource.province.gold; }
-        if (max < 1) max = 1;
-        let sourceName = `${getProvinceName(diploSource.province.id)} (${diploSource.agent.name})`;
-        if (type === 'gift') {
-            html = `
+            renderPanel(type) {
+                const panel = document.getElementById('action-execution-panel');
+                let html = '';
+                let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+                if (!world.giftType) world.giftType = 'gold';
+                let max = 0;
+                if (type === 'gift') {
+                    if (world.giftType === 'gold') max = diploSource.province.gold;
+                    else if (world.giftType === 'rice') max = diploSource.province.rice;
+                    else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
+                    else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
+                } else { max = diploSource.province.gold; }
+                if (max < 1) max = 1;
+                let sourceName = `${getProvinceName(diploSource.province.id)} (${diploSource.agent.name})`;
+                if (type === 'gift') {
+                    html = `
     <div class="action-desc">\u8d08\u7269 (\u62c5\u5f53: ${sourceName})<\/div>
     <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}"
@@ -9499,8 +9500,8 @@ class DiplomacyController {
         <button class="confirm-btn" onclick="executeDiplomacy('gift')">\u8d08\u308b<\/button>
     <\/div>
     `;
-        } else {
-            html = `
+                } else {
+                    html = `
     <div class="action-desc">\u5f15\u629c\u5de5\u4f5c (\u62c5\u5f53: ${sourceName})<\/div>
     <div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">\u5de5\u4f5c\u8cc7\u91d1 (\u591a\u3051\u308c\u3070\u6210\u529f\u7387UP)<\/div>
     <div class="action-controls">
@@ -9510,278 +9511,278 @@ class DiplomacyController {
         <button class="confirm-btn" onclick="executeDiplomacy('bribe')">\u5b9f\u884c<\/button>
     <\/div>
     `;
-        }
-        panel.innerHTML = html;
-    }
-
-    execute(type) {
-        let val = document.getElementById('diplo-slider') ? parseInt(document.getElementById('diplo-slider').value) : 150;
-        let sP = diploSource.province;
-        let sA = diploSource.agent;
-        let tB = diploTarget.busho;
-        sA.acted = true;
-        if (isBushoInBattle(sA)) sA.wartimeActed = true;
-        if (type === 'alliance') {
-            if (sP.gold < 150) { alert("\u8cc7\u91d1\u4e0d\u8db3(\u91d1150\u5fc5\u8981)"); sA.acted = false; return; }
-            sP.gold -= 150;
-            let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
-            world.queueMail({ type: 'alliance_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: {} }, delay);
-            let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
-            log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${getFactionName(diploTarget.province.factionId)}) \u3078\u540c\u76df\u3092\u6253\u8a3a\u3059\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
-        } else if (type === 'gift') {
-            if (world.giftType === 'gold') { if (sP.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; } sP.gold -= val; }
-            else if (world.giftType === 'rice') { if (sP.rice < val) { alert("\u7c73\u5175\u4e0d\u8db3"); sA.acted = false; return; } sP.rice -= val; }
-            else if (world.giftType === 'gun') { if ((sP.guns || 0) < val) { alert("\u9244\u7832\u4e0d\u8db3"); sA.acted = false; return; } sP.guns -= val; }
-            else if (world.giftType === 'horse') { if ((sP.horses || 0) < val) { alert("\u9a0e\u99ac\u4e0d\u8db3"); sA.acted = false; return; } sP.horses -= val; }
-            let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
-            world.queueMail({ type: 'gift', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val, giftType: world.giftType } }, delay);
-            let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
-            log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${getFactionName(diploTarget.province.factionId)}) \u3078\u8d08\u7269\u3092\u5c4a\u3051\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
-        } else if (type === 'vassalize') {
-            if (sP.gold < 200) { alert("\u8cc7\u91d1\u4e0d\u8db3(\u91d1200\u5fc5\u8981)"); sA.acted = false; return; }
-            sP.gold -= 200;
-            let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
-            world.queueMail({ type: 'vassalize_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: {} }, delay);
-            let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
-            log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${getFactionName(diploTarget.province.factionId)}) \u3078\u81e3\u5f93\u3092\u8981\u6c42\u3059\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
-        } else {
-            if (sP.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; }
-            sP.gold -= val;
-            let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
-            world.queueMail({ type: 'bribe_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val } }, delay);
-            let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
-            log(`[\u5de5\u4f5c\u958b\u59cb] ${sA.name} \u304c ${tB.name} \u3078\u306e\u5f15\u629c\u5de5\u4f5c\u3092\u958b\u59cb\u3057\u307e\u3057\u305f\u3002(\u7d50\u679c\u5224\u660e: ${delayStr}\u4ee5\u964d)`, 'info');
-        }
-        updateUI();
-        const actArea = document.getElementById('sidebar-action-area');
-        if (actArea) { actArea.style.display = 'none'; actArea.innerHTML = ''; }
-        hideSidebarCommands();
-    }
-
-    factionPromote(bushoUid) {
-        let busho = allBushos.find(b => b.uid === bushoUid);
-        if (!busho || busho.isDaimyo || busho.factionId !== PLAYER_ID) return;
-        let newFactionId = createFaction(busho.uid, busho.name + '\u5bb6');
-        world.factions[newFactionId].parentFactionId = PLAYER_ID;
-        let oldMasterUid = busho.masterUid;
-        busho.isDaimyo = true;
-        busho.factionId = newFactionId;
-        busho.masterUid = null;
-        let movedSubs = [];
-        function collectDescendants(uid) {
-            allBushos.filter(b => b.masterUid === uid && b.factionId === PLAYER_ID && b.status === 'alive').forEach(sub => {
-                setBushoFaction(sub, newFactionId);
-                movedSubs.push(sub.name);
-                collectDescendants(sub.uid);
-            });
-        }
-        collectDescendants(bushoUid);
-        if (!world.alliances) world.alliances = [];
-        world.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
-        mapData.forEach(p => {
-            if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
-            if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
-        });
-        let playerDaimyo = getDaimyo(PLAYER_ID);
-        if (playerDaimyo) modRelation(playerDaimyo.uid, busho.uid, 10);
-        let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
-        log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
-        const panel = document.getElementById('sidebar-action-area');
-        if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-        hideSidebarCommands();
-        updateUI();
-    }
-
-    prepConfiscate() {
-        const panel = document.getElementById('sidebar-action-area');
-        if (!panel) return;
-        panel.style.display = 'block';
-        let vassals = getVassalFactions(PLAYER_ID);
-        let vassalsWithLand = vassals.filter(vfid => mapData.some(p => p.factionId === vfid));
-        if (vassalsWithLand.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u9818\u5730\u3092\u6301\u3064\u5f93\u5c5e\u52e2\u529b\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
-        let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce: \u5f93\u5c5e\u52e2\u529b\u306e\u9818\u5730\u3092\u56de\u53ce<\/div>`;
-        html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
-        vassalsWithLand.forEach(vfid => {
-            let vName = getFactionName(vfid); let vDaimyo = getDaimyo(vfid);
-            let provCount = mapData.filter(p => p.factionId === vfid).length;
-            html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="selectConfiscateProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u9818\u5730${provCount}<\/button>`;
-        });
-        panel.innerHTML = html;
-    }
-
-    selectConfiscateProvince(vassalFactionId) {
-        const panel = document.getElementById('sidebar-action-area');
-        if (!panel) return;
-        let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
-        if (vassalProvs.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u3053\u306e\u5f93\u5c5e\u52e2\u529b\u306b\u9818\u5730\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
-        let vName = getFactionName(vassalFactionId);
-        let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce\u5148: ${vName}<\/div>`;
-        html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u6ca1\u53ce\u3059\u308b\u9818\u56fd\u3092\u9078\u629e:<\/div>`;
-        vassalProvs.forEach(p => {
-            let soldiers = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
-            html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" onclick="executeConfiscate(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
-        });
-        html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepConfiscate()">\u623b\u308b<\/button>`;
-        panel.innerHTML = html;
-    }
-
-    executeConfiscate(vassalFactionId, provinceId) {
-        let p = mapData.find(pp => pp.id === provinceId);
-        if (!p || p.factionId !== vassalFactionId) return;
-        let vassalProvs = mapData.filter(pp => pp.factionId === vassalFactionId && pp.id !== provinceId);
-        let movedNames = [];
-        getCommanders(provinceId).forEach(c => {
-            if (c.factionId === vassalFactionId) {
-                let dest = vassalProvs.find(vp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(vp.id));
-                if (!dest) dest = vassalProvs[0];
-                if (!dest) { let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID); dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id)); if (!dest) dest = playerProvs[0]; }
-                if (dest) { moveBusho(c, dest.id); movedNames.push(c.name); }
+                }
+                panel.innerHTML = html;
             }
-        });
-        p.factionId = PLAYER_ID;
-        if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
-        let vassalDaimyo = getDaimyo(vassalFactionId); let playerDaimyo = getDaimyo(PLAYER_ID);
-        if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -20);
-        let vName = getFactionName(vassalFactionId);
-        let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
-        log(`\u26a1\u3010\u6ca1\u53ce\u3011${p.name}\u3092${vName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
-        const panel = document.getElementById('sidebar-action-area');
-        if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-        hideSidebarCommands(); updateUI();
-    }
 
-    prepFactionDemote() {
-        const panel = document.getElementById('sidebar-action-area');
-        if (!panel) return;
-        panel.style.display = 'block';
-        let vassals = getVassalFactions(PLAYER_ID);
-        if (vassals.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u5f93\u5c5e\u52e2\u529b\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
-        let html = `<div style="font-size:0.85em; color:#3498db; margin-bottom:4px;">\ud83d\udce5 \u53d6\u7acb: \u5f93\u5c5e\u52e2\u529b\u3092\u89e3\u4f53\u3057\u5bb6\u81e3\u306b\u964d\u683c<\/div>`;
-        html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5bfe\u8c61\u3092\u9078\u629e:<\/div>`;
-        vassals.forEach(vfid => {
-            let vName = getFactionName(vfid); let vDaimyo = getDaimyo(vfid);
-            let provCount = mapData.filter(p => p.factionId === vfid).length;
-            let memberCount = allBushos.filter(b => b.factionId === vfid && b.status === 'alive').length;
-            let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
-            let disabledMsg = provCount > 0 ? ` \u26a0 \u9818\u5730${provCount}\u3042\u308a\uff08\u5148\u306b\u6ca1\u53ce\u304c\u5fc5\u8981\uff09` : '';
-            html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" onclick="executeFactionDemote(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u69cb\u6210\u54e1${memberCount}\u4eba${disabledMsg}<\/button>`;
-        });
-        panel.innerHTML = html;
-    }
-
-    executeFactionDemote(vassalFactionId) {
-        let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
-        if (vassalProvs.length > 0) { alert("\u9818\u5730\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002\u5148\u306b\u6ca1\u53ce\u3057\u3066\u4e0b\u3055\u3044\u3002"); return; }
-        let vassalDaimyo = getDaimyo(vassalFactionId); let playerDaimyo = getDaimyo(PLAYER_ID);
-        let memberNames = [];
-        allBushos.filter(b => b.factionId === vassalFactionId && b.status === 'alive').forEach(b => {
-            b.factionId = PLAYER_ID; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
-            if (b.location === null || !mapData.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
-                let daimyoProv = mapData.find(p => p.factionId === PLAYER_ID && getCommanders(p.id).some(c => c.uid === playerDaimyo?.uid));
-                if (!daimyoProv) daimyoProv = mapData.find(p => p.factionId === PLAYER_ID);
-                if (daimyoProv) b.location = daimyoProv.id;
+            execute(type) {
+                let val = document.getElementById('diplo-slider') ? parseInt(document.getElementById('diplo-slider').value) : 150;
+                let sP = diploSource.province;
+                let sA = diploSource.agent;
+                let tB = diploTarget.busho;
+                sA.acted = true;
+                if (isBushoInBattle(sA)) sA.wartimeActed = true;
+                if (type === 'alliance') {
+                    if (sP.gold < 150) { alert("\u8cc7\u91d1\u4e0d\u8db3(\u91d1150\u5fc5\u8981)"); sA.acted = false; return; }
+                    sP.gold -= 150;
+                    let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
+                    world.queueMail({ type: 'alliance_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: {} }, delay);
+                    let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
+                    log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${getFactionName(diploTarget.province.factionId)}) \u3078\u540c\u76df\u3092\u6253\u8a3a\u3059\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
+                } else if (type === 'gift') {
+                    if (world.giftType === 'gold') { if (sP.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; } sP.gold -= val; }
+                    else if (world.giftType === 'rice') { if (sP.rice < val) { alert("\u7c73\u5175\u4e0d\u8db3"); sA.acted = false; return; } sP.rice -= val; }
+                    else if (world.giftType === 'gun') { if ((sP.guns || 0) < val) { alert("\u9244\u7832\u4e0d\u8db3"); sA.acted = false; return; } sP.guns -= val; }
+                    else if (world.giftType === 'horse') { if ((sP.horses || 0) < val) { alert("\u9a0e\u99ac\u4e0d\u8db3"); sA.acted = false; return; } sP.horses -= val; }
+                    let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
+                    world.queueMail({ type: 'gift', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val, giftType: world.giftType } }, delay);
+                    let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
+                    log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${getFactionName(diploTarget.province.factionId)}) \u3078\u8d08\u7269\u3092\u5c4a\u3051\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
+                } else if (type === 'vassalize') {
+                    if (sP.gold < 200) { alert("\u8cc7\u91d1\u4e0d\u8db3(\u91d1200\u5fc5\u8981)"); sA.acted = false; return; }
+                    sP.gold -= 200;
+                    let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
+                    world.queueMail({ type: 'vassalize_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: {} }, delay);
+                    let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
+                    log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${getFactionName(diploTarget.province.factionId)}) \u3078\u81e3\u5f93\u3092\u8981\u6c42\u3059\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
+                } else {
+                    if (sP.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; }
+                    sP.gold -= val;
+                    let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
+                    world.queueMail({ type: 'bribe_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val } }, delay);
+                    let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
+                    log(`[\u5de5\u4f5c\u958b\u59cb] ${sA.name} \u304c ${tB.name} \u3078\u306e\u5f15\u629c\u5de5\u4f5c\u3092\u958b\u59cb\u3057\u307e\u3057\u305f\u3002(\u7d50\u679c\u5224\u660e: ${delayStr}\u4ee5\u964d)`, 'info');
+                }
+                updateUI();
+                const actArea = document.getElementById('sidebar-action-area');
+                if (actArea) { actArea.style.display = 'none'; actArea.innerHTML = ''; }
+                hideSidebarCommands();
             }
-        });
-        if (world.alliances) {
-            world.alliances = world.alliances.filter(a => !((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)));
-            mapData.forEach(p => { if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId); });
+
+            factionPromote(bushoUid) {
+                let busho = allBushos.find(b => b.uid === bushoUid);
+                if (!busho || busho.isDaimyo || busho.factionId !== PLAYER_ID) return;
+                let newFactionId = createFaction(busho.uid, busho.name + '\u5bb6');
+                world.factions[newFactionId].parentFactionId = PLAYER_ID;
+                let oldMasterUid = busho.masterUid;
+                busho.isDaimyo = true;
+                busho.factionId = newFactionId;
+                busho.masterUid = null;
+                let movedSubs = [];
+                function collectDescendants(uid) {
+                    allBushos.filter(b => b.masterUid === uid && b.factionId === PLAYER_ID && b.status === 'alive').forEach(sub => {
+                        setBushoFaction(sub, newFactionId);
+                        movedSubs.push(sub.name);
+                        collectDescendants(sub.uid);
+                    });
+                }
+                collectDescendants(bushoUid);
+                if (!world.alliances) world.alliances = [];
+                world.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
+                mapData.forEach(p => {
+                    if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
+                    if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
+                });
+                let playerDaimyo = getDaimyo(PLAYER_ID);
+                if (playerDaimyo) modRelation(playerDaimyo.uid, busho.uid, 10);
+                let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
+                log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
+                const panel = document.getElementById('sidebar-action-area');
+                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                hideSidebarCommands();
+                updateUI();
+            }
+
+            prepConfiscate() {
+                const panel = document.getElementById('sidebar-action-area');
+                if (!panel) return;
+                panel.style.display = 'block';
+                let vassals = getVassalFactions(PLAYER_ID);
+                let vassalsWithLand = vassals.filter(vfid => mapData.some(p => p.factionId === vfid));
+                if (vassalsWithLand.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u9818\u5730\u3092\u6301\u3064\u5f93\u5c5e\u52e2\u529b\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
+                let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce: \u5f93\u5c5e\u52e2\u529b\u306e\u9818\u5730\u3092\u56de\u53ce<\/div>`;
+                html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
+                vassalsWithLand.forEach(vfid => {
+                    let vName = getFactionName(vfid); let vDaimyo = getDaimyo(vfid);
+                    let provCount = mapData.filter(p => p.factionId === vfid).length;
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="selectConfiscateProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u9818\u5730${provCount}<\/button>`;
+                });
+                panel.innerHTML = html;
+            }
+
+            selectConfiscateProvince(vassalFactionId) {
+                const panel = document.getElementById('sidebar-action-area');
+                if (!panel) return;
+                let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
+                if (vassalProvs.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u3053\u306e\u5f93\u5c5e\u52e2\u529b\u306b\u9818\u5730\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
+                let vName = getFactionName(vassalFactionId);
+                let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce\u5148: ${vName}<\/div>`;
+                html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u6ca1\u53ce\u3059\u308b\u9818\u56fd\u3092\u9078\u629e:<\/div>`;
+                vassalProvs.forEach(p => {
+                    let soldiers = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" onclick="executeConfiscate(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
+                });
+                html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepConfiscate()">\u623b\u308b<\/button>`;
+                panel.innerHTML = html;
+            }
+
+            executeConfiscate(vassalFactionId, provinceId) {
+                let p = mapData.find(pp => pp.id === provinceId);
+                if (!p || p.factionId !== vassalFactionId) return;
+                let vassalProvs = mapData.filter(pp => pp.factionId === vassalFactionId && pp.id !== provinceId);
+                let movedNames = [];
+                getCommanders(provinceId).forEach(c => {
+                    if (c.factionId === vassalFactionId) {
+                        let dest = vassalProvs.find(vp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(vp.id));
+                        if (!dest) dest = vassalProvs[0];
+                        if (!dest) { let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID); dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id)); if (!dest) dest = playerProvs[0]; }
+                        if (dest) { moveBusho(c, dest.id); movedNames.push(c.name); }
+                    }
+                });
+                p.factionId = PLAYER_ID;
+                if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
+                let vassalDaimyo = getDaimyo(vassalFactionId); let playerDaimyo = getDaimyo(PLAYER_ID);
+                if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -20);
+                let vName = getFactionName(vassalFactionId);
+                let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
+                log(`\u26a1\u3010\u6ca1\u53ce\u3011${p.name}\u3092${vName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
+                const panel = document.getElementById('sidebar-action-area');
+                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                hideSidebarCommands(); updateUI();
+            }
+
+            prepFactionDemote() {
+                const panel = document.getElementById('sidebar-action-area');
+                if (!panel) return;
+                panel.style.display = 'block';
+                let vassals = getVassalFactions(PLAYER_ID);
+                if (vassals.length === 0) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u5f93\u5c5e\u52e2\u529b\u304c\u3042\u308a\u307e\u305b\u3093<\/div>`; return; }
+                let html = `<div style="font-size:0.85em; color:#3498db; margin-bottom:4px;">\ud83d\udce5 \u53d6\u7acb: \u5f93\u5c5e\u52e2\u529b\u3092\u89e3\u4f53\u3057\u5bb6\u81e3\u306b\u964d\u683c<\/div>`;
+                html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5bfe\u8c61\u3092\u9078\u629e:<\/div>`;
+                vassals.forEach(vfid => {
+                    let vName = getFactionName(vfid); let vDaimyo = getDaimyo(vfid);
+                    let provCount = mapData.filter(p => p.factionId === vfid).length;
+                    let memberCount = allBushos.filter(b => b.factionId === vfid && b.status === 'alive').length;
+                    let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
+                    let disabledMsg = provCount > 0 ? ` \u26a0 \u9818\u5730${provCount}\u3042\u308a\uff08\u5148\u306b\u6ca1\u53ce\u304c\u5fc5\u8981\uff09` : '';
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" onclick="executeFactionDemote(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u69cb\u6210\u54e1${memberCount}\u4eba${disabledMsg}<\/button>`;
+                });
+                panel.innerHTML = html;
+            }
+
+            executeFactionDemote(vassalFactionId) {
+                let vassalProvs = mapData.filter(p => p.factionId === vassalFactionId);
+                if (vassalProvs.length > 0) { alert("\u9818\u5730\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002\u5148\u306b\u6ca1\u53ce\u3057\u3066\u4e0b\u3055\u3044\u3002"); return; }
+                let vassalDaimyo = getDaimyo(vassalFactionId); let playerDaimyo = getDaimyo(PLAYER_ID);
+                let memberNames = [];
+                allBushos.filter(b => b.factionId === vassalFactionId && b.status === 'alive').forEach(b => {
+                    b.factionId = PLAYER_ID; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
+                    if (b.location === null || !mapData.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
+                        let daimyoProv = mapData.find(p => p.factionId === PLAYER_ID && getCommanders(p.id).some(c => c.uid === playerDaimyo?.uid));
+                        if (!daimyoProv) daimyoProv = mapData.find(p => p.factionId === PLAYER_ID);
+                        if (daimyoProv) b.location = daimyoProv.id;
+                    }
+                });
+                if (world.alliances) {
+                    world.alliances = world.alliances.filter(a => !((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)));
+                    mapData.forEach(p => { if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId); });
+                }
+                if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -15);
+                let vName = world.factions[vassalFactionId] ? world.factions[vassalFactionId].name : '?\u5bb6';
+                delete world.factions[vassalFactionId];
+                log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${vName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
+                const panel = document.getElementById('sidebar-action-area');
+                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                hideSidebarCommands(); updateUI();
+            }
+
+            prepLandGrant() {
+                const panel = document.getElementById('sidebar-action-area');
+                if (!panel) return;
+                panel.style.display = 'block';
+                let vassals = getVassalFactions(PLAYER_ID);
+                let playerProvs = mapData.filter(p => p.factionId === PLAYER_ID);
+                if (playerProvs.length <= 1) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u9818\u56fd\u304c1\u3064\u3057\u304b\u306a\u3044\u305f\u3081\u77e5\u884c\u3067\u304d\u307e\u305b\u3093<\/div>`; return; }
+                let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c: \u9818\u5730\u3092\u5f93\u5c5e\u52e2\u529b\u306b\u8b72\u6e21<\/div>`;
+                html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
+                vassals.forEach(vfid => {
+                    let vName = getFactionName(vfid); let vDaimyo = getDaimyo(vfid);
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" onclick="selectLandGrantProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'})<\/button>`;
+                });
+                panel.innerHTML = html;
+            }
+
+            selectLandGrantProvince(vassalFactionId) {
+                const panel = document.getElementById('sidebar-action-area');
+                if (!panel) return;
+                let playerProvs = mapData.filter(p => p.factionId === PLAYER_ID);
+                if (playerProvs.length <= 1) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u3053\u308c\u4ee5\u4e0a\u9818\u56fd\u3092\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093<\/div>`; return; }
+                let vName = getFactionName(vassalFactionId);
+                let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c\u5148: ${vName}<\/div>`;
+                html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u8b72\u6e21\u3059\u308b\u9818\u56fd\u3092\u9078\u629e:<\/div>`;
+                let playerDaimyo = getDaimyo(PLAYER_ID);
+                playerProvs.forEach(p => {
+                    let hasDaimyo = playerDaimyo && getCommanders(p.id).some(c => c.uid === playerDaimyo.uid);
+                    let disabled = (playerProvs.length <= 2 && hasDaimyo) ? 'opacity:0.5; pointer-events:none;' : '';
+                    let soldiers = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em; ${disabled}" onclick="executeLandGrant(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
+                });
+                html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepLandGrant()">\u623b\u308b<\/button>`;
+                panel.innerHTML = html;
+            }
+
+            executeLandGrant(vassalFactionId, provinceId) {
+                let p = mapData.find(pp => pp.id === provinceId);
+                if (!p || p.factionId !== PLAYER_ID) return;
+                let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
+                if (playerProvs.length <= 1) { alert("\u6700\u5f8c\u306e\u9818\u56fd\u306f\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093"); return; }
+                let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
+                if (!nearestOwn) nearestOwn = playerProvs.find(pp => pp.id !== provinceId);
+                if (!nearestOwn) return;
+                let movedNames = [];
+                getCommanders(provinceId).forEach(c => { if (c.factionId === PLAYER_ID) { moveBusho(c, nearestOwn.id); movedNames.push(c.name); } });
+                let oldFaction = p.factionId; p.factionId = vassalFactionId;
+                p.allies = p.allies.filter(id => id !== oldFaction);
+                if (!p.allies.includes(oldFaction)) p.allies.push(oldFaction);
+                let vassalDaimyo = getDaimyo(vassalFactionId);
+                if (vassalDaimyo) { let playerDaimyo = getDaimyo(PLAYER_ID); if (playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, 20); }
+                let vName = getFactionName(vassalFactionId);
+                if (movedNames.length > 0) { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${movedNames.join('\u3001')}\u306f${nearestOwn.name}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
+                else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
+                const panel = document.getElementById('sidebar-action-area');
+                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                hideSidebarCommands(); updateUI();
+            }
+
+            prepAgent(type) {
+                diploType = type;
+                const p = uiState.currentProvince;
+                const b = allBushos.find(bb => bb.uid === uiState.activeBushoUid);
+                diploSource = { province: p, agent: b };
+                const panel = document.getElementById('action-execution-panel');
+                panel.innerHTML = '<div class="action-desc">\u76f8\u624b\u52e2\u529b\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044 (\u53f3\u306e\u30ea\u30b9\u30c8\u304b\u3089)<\/div>';
+                showFactionSelector();
+            }
+
+            selectFaction(fid) {
+                if (diploType === 'alliance' || diploType === 'vassalize') {
+                    let targetDaimyo = getDaimyo(fid);
+                    if (!targetDaimyo) { alert("\u5927\u540d\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093"); return; }
+                    let targetP = mapData.find(p => getCommanders(p.id).includes(targetDaimyo));
+                    if (!targetP) targetP = mapData.find(p => p.factionId === fid);
+                    diploTarget = { province: targetP, busho: targetDaimyo };
+                    renderAgentDiplomacyPanel();
+                } else { showTargetBushoList(fid); }
+            }
+
+            selectTargetBusho(buid) {
+                let targetC = null; let targetP = null;
+                for (let p of mapData) { let c = getCommanders(p.id).find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
+                if (targetC) { diploTarget = { province: targetP, busho: targetC }; renderAgentDiplomacyPanel(); }
+            }
         }
-        if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -15);
-        let vName = world.factions[vassalFactionId] ? world.factions[vassalFactionId].name : '?\u5bb6';
-        delete world.factions[vassalFactionId];
-        log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${vName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
-        const panel = document.getElementById('sidebar-action-area');
-        if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-        hideSidebarCommands(); updateUI();
-    }
 
-    prepLandGrant() {
-        const panel = document.getElementById('sidebar-action-area');
-        if (!panel) return;
-        panel.style.display = 'block';
-        let vassals = getVassalFactions(PLAYER_ID);
-        let playerProvs = mapData.filter(p => p.factionId === PLAYER_ID);
-        if (playerProvs.length <= 1) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u9818\u56fd\u304c1\u3064\u3057\u304b\u306a\u3044\u305f\u3081\u77e5\u884c\u3067\u304d\u307e\u305b\u3093<\/div>`; return; }
-        let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c: \u9818\u5730\u3092\u5f93\u5c5e\u52e2\u529b\u306b\u8b72\u6e21<\/div>`;
-        html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
-        vassals.forEach(vfid => {
-            let vName = getFactionName(vfid); let vDaimyo = getDaimyo(vfid);
-            html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" onclick="selectLandGrantProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'})<\/button>`;
-        });
-        panel.innerHTML = html;
-    }
-
-    selectLandGrantProvince(vassalFactionId) {
-        const panel = document.getElementById('sidebar-action-area');
-        if (!panel) return;
-        let playerProvs = mapData.filter(p => p.factionId === PLAYER_ID);
-        if (playerProvs.length <= 1) { panel.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">\u3053\u308c\u4ee5\u4e0a\u9818\u56fd\u3092\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093<\/div>`; return; }
-        let vName = getFactionName(vassalFactionId);
-        let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c\u5148: ${vName}<\/div>`;
-        html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u8b72\u6e21\u3059\u308b\u9818\u56fd\u3092\u9078\u629e:<\/div>`;
-        let playerDaimyo = getDaimyo(PLAYER_ID);
-        playerProvs.forEach(p => {
-            let hasDaimyo = playerDaimyo && getCommanders(p.id).some(c => c.uid === playerDaimyo.uid);
-            let disabled = (playerProvs.length <= 2 && hasDaimyo) ? 'opacity:0.5; pointer-events:none;' : '';
-            let soldiers = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
-            html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em; ${disabled}" onclick="executeLandGrant(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
-        });
-        html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepLandGrant()">\u623b\u308b<\/button>`;
-        panel.innerHTML = html;
-    }
-
-    executeLandGrant(vassalFactionId, provinceId) {
-        let p = mapData.find(pp => pp.id === provinceId);
-        if (!p || p.factionId !== PLAYER_ID) return;
-        let playerProvs = mapData.filter(pp => pp.factionId === PLAYER_ID);
-        if (playerProvs.length <= 1) { alert("\u6700\u5f8c\u306e\u9818\u56fd\u306f\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093"); return; }
-        let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
-        if (!nearestOwn) nearestOwn = playerProvs.find(pp => pp.id !== provinceId);
-        if (!nearestOwn) return;
-        let movedNames = [];
-        getCommanders(provinceId).forEach(c => { if (c.factionId === PLAYER_ID) { moveBusho(c, nearestOwn.id); movedNames.push(c.name); } });
-        let oldFaction = p.factionId; p.factionId = vassalFactionId;
-        p.allies = p.allies.filter(id => id !== oldFaction);
-        if (!p.allies.includes(oldFaction)) p.allies.push(oldFaction);
-        let vassalDaimyo = getDaimyo(vassalFactionId);
-        if (vassalDaimyo) { let playerDaimyo = getDaimyo(PLAYER_ID); if (playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, 20); }
-        let vName = getFactionName(vassalFactionId);
-        if (movedNames.length > 0) { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${movedNames.join('\u3001')}\u306f${nearestOwn.name}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
-        else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
-        const panel = document.getElementById('sidebar-action-area');
-        if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-        hideSidebarCommands(); updateUI();
-    }
-
-    prepAgent(type) {
-        diploType = type;
-        const p = uiState.currentProvince;
-        const b = allBushos.find(bb => bb.uid === uiState.activeBushoUid);
-        diploSource = { province: p, agent: b };
-        const panel = document.getElementById('action-execution-panel');
-        panel.innerHTML = '<div class="action-desc">\u76f8\u624b\u52e2\u529b\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044 (\u53f3\u306e\u30ea\u30b9\u30c8\u304b\u3089)<\/div>';
-        showFactionSelector();
-    }
-
-    selectFaction(fid) {
-        if (diploType === 'alliance' || diploType === 'vassalize') {
-            let targetDaimyo = getDaimyo(fid);
-            if (!targetDaimyo) { alert("\u5927\u540d\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093"); return; }
-            let targetP = mapData.find(p => getCommanders(p.id).includes(targetDaimyo));
-            if (!targetP) targetP = mapData.find(p => p.factionId === fid);
-            diploTarget = { province: targetP, busho: targetDaimyo };
-            renderAgentDiplomacyPanel();
-        } else { showTargetBushoList(fid); }
-    }
-
-    selectTargetBusho(buid) {
-        let targetC = null; let targetP = null;
-        for (let p of mapData) { let c = getCommanders(p.id).find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
-        if (targetC) { diploTarget = { province: targetP, busho: targetC }; renderAgentDiplomacyPanel(); }
-    }
-}
-
-const diplomacyController = new DiplomacyController();
+        const diplomacyController = new DiplomacyController();
 
         class BattleController {
             process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
