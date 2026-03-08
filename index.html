@@ -7027,6 +7027,382 @@
 
         const aiController = new AIController();
 
+        class MailboxController {
+            async processAsync() {
+                for (let fid in world.factions) {
+                    if (parseInt(fid) === PLAYER_ID) continue;
+                    let faction = world.factions[fid];
+                    if (!faction.inbox || faction.inbox.length === 0) continue;
+                    let ready = faction.inbox.filter(m => world.isMailReady(m));
+                    faction.inbox = faction.inbox.filter(m => !world.isMailReady(m));
+                    ready.forEach(mail => this.evaluateActionAI(mail));
+                }
+                this.processBushoMailboxes();
+                let playerFaction = world.factions[PLAYER_ID];
+                if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => world.isMailReady(m))) {
+                    await showMailboxListOverlayAsync();
+                }
+            }
+
+            processBushoMailboxes() {
+                allBushos.forEach(busho => {
+                    if (busho.inbox && busho.inbox.length > 0) {
+                        let ready = busho.inbox.filter(m => world.isMailReady(m));
+                        busho.inbox = busho.inbox.filter(m => !world.isMailReady(m));
+                        ready.forEach(mail => {
+                            if (mail.type === 'bribe_req') {
+                                this.evaluateBushoInbox(busho, mail);
+                            }
+                        });
+                    }
+                });
+            }
+
+            evaluateBushoInbox(targetBusho, mail) {
+                let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
+                if (!senderBusho) return;
+                let loyalty = getLoyalty(targetBusho);
+                let goldFactor = mail.data.amount / 20;
+                let chance = (senderBusho.cha - loyalty) + (targetBusho.amb / 2) + goldFactor;
+                let accepted = (Math.random() * 100 < chance);
+                world.queueMail({
+                    type: 'bribe_reply',
+                    fromFactionId: targetBusho.factionId,
+                    fromProvId: mail.toProvId,
+                    toFactionId: mail.fromFactionId,
+                    toProvId: mail.fromProvId,
+                    actorUid: targetBusho.uid,
+                    targetUid: mail.actorUid,
+                    data: { accepted: accepted, amount: mail.data.amount }
+                }, Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
+            }
+
+            evaluateActionAI(mail) {
+                let fromFaction = mail.fromFactionId;
+                let toFaction = mail.toFactionId;
+                let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
+                let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
+                if (!targetBusho || !senderBusho) return;
+
+                if (mail.type === 'alliance_req') {
+                    let senderDaimyo = getDaimyo(fromFaction);
+                    let targetDaimyo = getDaimyo(toFaction);
+                    if (!senderDaimyo || !targetDaimyo) return;
+                    log(`[デバッグ] ${targetDaimyo.name} が ${senderDaimyo.name} からの同盟打診を開封しました。`, 'info');
+                    let chance = getRelation(senderDaimyo.uid, targetDaimyo.uid);
+                    let accepted = (Math.random() * 100 < chance);
+                    world.queueMail({
+                        type: 'alliance_reply', fromFactionId: toFaction, fromProvId: mail.toProvId,
+                        toFactionId: fromFaction, toProvId: mail.fromProvId,
+                        actorUid: mail.targetUid, targetUid: mail.actorUid, data: { accepted: accepted }
+                    }, Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
+                }
+                else if (mail.type === 'alliance_reply') {
+                    if (mail.data.accepted) {
+                        log(`[同盟締結] ${getFactionName(fromFaction)} と ${getFactionName(toFaction)} が同盟を結びました！`, 'success');
+                        if (!world.alliances) world.alliances = [];
+                        let duration = 24;
+                        world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
+                        mapData.forEach(p => {
+                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
+                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
+                        });
+                    } else {
+                        log(`[同盟拒否] ${getFactionName(toFaction)} は ${getFactionName(fromFaction)} の同盟打診を拒否しました。`, 'warning');
+                    }
+                }
+                else if (mail.type === 'vassalize_req') {
+                    let senderDaimyo = getDaimyo(fromFaction);
+                    let targetDaimyo = getDaimyo(toFaction);
+                    if (!senderDaimyo || !targetDaimyo) return;
+                    let senderPower = 0, targetPower = 0;
+                    mapData.forEach(p => {
+                        if (p.factionId === fromFaction) senderPower += getFactionCommanders(p.id, fromFaction).reduce((s, c) => s + c.soldiers, 0);
+                        if (p.factionId === toFaction) targetPower += getFactionCommanders(p.id, toFaction).reduce((s, c) => s + c.soldiers, 0);
+                    });
+                    let ratio = senderPower / (targetPower || 1);
+                    let relation = getRelation(senderDaimyo.uid, targetDaimyo.uid);
+                    let chance = (relation - 30) + (ratio >= 3 ? 40 : ratio >= 2 ? 20 : ratio >= 1.5 ? 10 : 0);
+                    let accepted = (Math.random() * 100 < chance);
+                    world.queueMail({
+                        type: 'vassalize_reply', fromFactionId: toFaction, fromProvId: mail.toProvId,
+                        toFactionId: fromFaction, toProvId: mail.fromProvId,
+                        actorUid: mail.targetUid, targetUid: mail.actorUid, data: { accepted: accepted }
+                    }, Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
+                }
+                else if (mail.type === 'vassalize_reply') {
+                    if (mail.data.accepted) {
+                        let vassal = world.factions[fromFaction];
+                        if (vassal) {
+                            vassal.parentFactionId = toFaction;
+                            log(`[臣従] ${getFactionName(fromFaction)} が ${getFactionName(toFaction)} に臣従しました！`, 'success');
+                            if (!world.alliances) world.alliances = [];
+                            world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
+                            mapData.forEach(p => {
+                                if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
+                                if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
+                            });
+                        }
+                    } else {
+                        log(`[臣従拒否] ${getFactionName(fromFaction)} は ${getFactionName(toFaction)} の臣従要求を拒否しました。`, 'warning');
+                    }
+                }
+                else if (mail.type === 'gift') {
+                    let boost = 0;
+                    if (mail.data.giftType === 'gold' || mail.data.giftType === 'rice') boost = Math.ceil(mail.data.amount / 50);
+                    else boost = Math.ceil(mail.data.amount / 5);
+                    if (boost < 1) boost = 1;
+                    modRelation(senderBusho.uid, targetBusho.uid, boost);
+                    let targetDaimyo = getDaimyo(toFaction);
+                    if (targetDaimyo && targetBusho !== targetDaimyo) {
+                        modRelation(senderBusho.uid, targetDaimyo.uid, Math.ceil(boost * 0.5));
+                    }
+                    if (fromFaction === PLAYER_ID) {
+                        log(`[外交結果] ${targetBusho.name} は贈物を受け取りました。友好度が上昇しました。`, 'success');
+                    }
+                }
+                else if (mail.type === 'bribe_reply') {
+                    if (mail.data.accepted) {
+                        if (fromFaction === PLAYER_ID) {
+                            log(`[離反] 痛恨！ ${targetBusho.name} が ${getFactionName(toFaction)} の調略に応じ、寝返りました！`, 'danger');
+                        } else if (toFaction === PLAYER_ID) {
+                            log(`[暗躍成功] ${senderBusho.name} の調略工作が実を結び、${targetBusho.name} が当家に寝返りました！`, 'success');
+                        } else {
+                            log(`[暗躍] ${targetBusho.name} が ${getFactionName(toFaction)} に寝返ったようです...`, 'danger');
+                        }
+                        let targetP = mapData.find(p => p.id === mail.fromProvId);
+                        if (!targetP) targetP = mapData.find(p => getCommanders(p.id).includes(targetBusho));
+                        if (!targetP || targetBusho.status !== 'alive') return;
+                        let isLast = getFactionCommanders(targetP.id, targetBusho.factionId).length === 1;
+                        if (isLast) {
+                            targetP.factionId = toFaction;
+                            setBushoFaction(targetBusho, toFaction);
+                            let newDaimyo = getDaimyo(toFaction);
+                            if (newDaimyo) modRelation(targetBusho.uid, newDaimyo.uid, 60);
+                        } else {
+                            setBushoFaction(targetBusho, toFaction);
+                            moveBusho(targetBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
+                            let newDaimyo = getDaimyo(toFaction);
+                            if (newDaimyo) modRelation(targetBusho.uid, newDaimyo.uid, 60);
+                        }
+                    } else {
+                        if (toFaction === PLAYER_ID) {
+                            log(`[調略失敗] 報告によれば、${targetBusho.name} は当家の誘いを撥ね退けたようです。`, 'warning');
+                        }
+                        let targetBoss = getDaimyo(fromFaction);
+                        if (targetBoss) modRelation(targetBusho.uid, targetBoss.uid, -5);
+                    }
+                }
+            }
+
+            renderList() {
+                const container = document.getElementById('mailbox-list-container');
+                container.innerHTML = '';
+                document.getElementById('mailbox-detail-title').innerText = '書状を選択してください';
+                document.getElementById('mailbox-detail-body').innerHTML = '<div style="text-align: center; color: #7f8c8d; margin-top: 50px;">左から書状を選んでください</div>';
+                document.getElementById('mailbox-detail-actions').innerHTML = '';
+                let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
+                let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
+                if (readyMail.length === 0) {
+                    container.innerHTML = '<div style="padding: 20px; text-align: center; color: #aaa;">未読の書状はありません</div>';
+                    return;
+                }
+                readyMail.forEach((mail, index) => {
+                    let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
+                    let factionName = getFactionName(mail.fromFactionId);
+                    let title = "書状";
+                    if (mail.type === 'alliance_req') title = "同盟の使者";
+                    else if (mail.type === 'alliance_reply') title = "同盟の返書";
+                    else if (mail.type === 'vassalize_req') title = "臣従の使者";
+                    else if (mail.type === 'vassalize_reply') title = "臣従の返書";
+                    else if (mail.type === 'gift') title = "贈物の到着";
+                    else if (mail.type === 'bribe_reply') title = "調略の報告";
+                    let preview = `${factionName}より`;
+                    let div = document.createElement('div');
+                    div.style.cssText = `background: #2c3e50; padding: 10px; border: 1px solid #34495e; border-radius: 4px; cursor: pointer; display: flex; flex-direction: column;`;
+                    div.innerHTML = `<div style="font-weight: bold; color: #ecf0f1; margin-bottom: 5px;">${title}</div><div style="font-size: 0.9em; color: #bdc3c7;">${preview}</div>`;
+                    div.onclick = () => {
+                        Array.from(container.children).forEach(c => { c.style.background = '#2c3e50'; c.style.borderColor = '#34495e'; });
+                        div.style.background = '#34495e';
+                        div.style.borderColor = '#f1c40f';
+                        this.selectMail(index);
+                    };
+                    container.appendChild(div);
+                });
+            }
+
+            selectMail(index) {
+                let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
+                let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
+                let mail = readyMail[index];
+                if (!mail) return;
+                let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
+                let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
+                const titleElem = document.getElementById('mailbox-detail-title');
+                const bodyElem = document.getElementById('mailbox-detail-body');
+                const actionsElem = document.getElementById('mailbox-detail-actions');
+                let senderName = senderBusho ? senderBusho.name : '不明な使者';
+                let targetName = targetBusho ? targetBusho.name : '標的';
+                let factionName = getFactionName(mail.fromFactionId);
+
+                if (mail.type === 'alliance_req') {
+                    titleElem.innerText = '同盟の使者の到来';
+                    bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家との同盟の儀、伏してお願い申し上げます。」<br><br>同盟を結びますか？`;
+                    actionsElem.innerHTML = `<button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button><button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#2ecc71;">承諾する</button>`;
+                } else if (mail.type === 'alliance_reply') {
+                    titleElem.innerText = '同盟の返書';
+                    if (mail.data.accepted) {
+                        bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「当家としても、貴家との同盟の儀、喜んでお受け致す。」<br><br><span style="color:#f1c40f; font-weight:bold;">${factionName}と同盟を結びました！</span>`;
+                    } else {
+                        bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家との同盟の件、誠に遺憾ながらお断り申し上げる。」`;
+                    }
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>`;
+                } else if (mail.type === 'gift') {
+                    titleElem.innerText = '贈物の到着';
+                    let giftStr = (mail.data.giftType === 'gold') ? `金 ${strKan(mail.data.amount)}貫` : (mail.data.giftType === 'rice') ? `米${mail.data.amount}` : (mail.data.giftType === 'gun') ? `鉄砲${mail.data.amount}` : `騎馬${mail.data.amount}`;
+                    bodyElem.innerHTML = `${factionName}の${senderName}より、当家へ贈物(${giftStr})が届きました。<br><br>「我が殿からの心ばかりの品でございます。」`;
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">受け取る</button>`;
+                } else if (mail.type === 'bribe_reply') {
+                    titleElem.innerText = '調略の報告';
+                    if (mail.data.accepted) {
+                        bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「${senderName}殿の調略、見事成功致しました。これより当家に加わるとのこと！」<br><br><span style="color:#f1c40f; font-weight:bold;">${senderName}が当家に寝返りました！</span>`;
+                    } else {
+                        bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「遺憾ながら、${senderName}殿の説得に失敗致しました。工作は露見せぬうちに引き揚げます。」`;
+                    }
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>`;
+                } else if (mail.type === 'vassalize_req') {
+                    titleElem.innerText = '臣従の使者の到来';
+                    bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家におかれましては、当家の舎下に加わるよう、伏してお願い申し上げます。」<br><br>臣従を受け入れますか？`;
+                    actionsElem.innerHTML = `<button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button><button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#8e44ad;">承諾する</button>`;
+                } else if (mail.type === 'vassalize_reply') {
+                    titleElem.innerText = '臣従の返書';
+                    if (mail.data.accepted) {
+                        bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家のご要望、謹んでお受け致します。」<br><br><span style="color:#f1c40f; font-weight:bold;">${factionName}が臣従しました！</span>`;
+                    } else {
+                        bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家の臣従要求、誠に遺憾ながらお断り申し上げる。」`;
+                    }
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>`;
+                }
+            }
+
+            handleAction(index, accept) {
+                let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
+                let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
+                if (!readyMail[index]) return;
+                let mail = readyMail[index];
+                let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
+                let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
+                let fromFaction = mail.fromFactionId;
+                let toFaction = mail.toFactionId;
+
+                if (mail.type === 'alliance_req') {
+                    let delay = Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
+                    world.queueMail({
+                        type: 'alliance_reply', fromFactionId: toFaction, fromProvId: mail.toProvId,
+                        toFactionId: fromFaction, toProvId: mail.fromProvId,
+                        actorUid: mail.targetUid, targetUid: mail.actorUid, data: { accepted: accept }
+                    }, delay);
+                    let delayStr = (delay === 0) ? '即座(月末)' : (delay === 1) ? '翌月初' : `${Math.floor(delay / 2)}ヶ月後`;
+                    if (accept) {
+                        log(`[同盟返答] 当家は ${getFactionName(fromFaction)} との同盟要求を承諾する返書を送りました。(到着予定: ${delayStr})`, 'success');
+                    } else {
+                        log(`[同盟返答] 当家は ${getFactionName(fromFaction)} の同盟打診を拒否する返書を送りました。(到着予定: ${delayStr})`, 'info');
+                    }
+                } else if (mail.type === 'alliance_reply') {
+                    if (mail.data.accepted) {
+                        log(`[同盟締結] ${getFactionName(fromFaction)} との同盟が成立しました！`, 'success');
+                        if (!world.alliances) world.alliances = [];
+                        let duration = 24;
+                        world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
+                        mapData.forEach(p => {
+                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
+                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
+                        });
+                        let myDaimyo = getDaimyo(toFaction);
+                        let theirDaimyo = getDaimyo(fromFaction);
+                        if (myDaimyo && theirDaimyo) modRelation(myDaimyo.uid, theirDaimyo.uid, 50);
+                    } else {
+                        log(`[同盟拒否] ${getFactionName(fromFaction)} に同盟を拒否されました。`, 'warning');
+                    }
+                } else if (mail.type === 'vassalize_req') {
+                    let delay = Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
+                    world.queueMail({
+                        type: 'vassalize_reply', fromFactionId: toFaction, fromProvId: mail.toProvId,
+                        toFactionId: fromFaction, toProvId: mail.fromProvId,
+                        actorUid: mail.targetUid, targetUid: mail.actorUid, data: { accepted: accept }
+                    }, delay);
+                    if (accept) {
+                        log(`[臣従承諾] 当家は ${getFactionName(fromFaction)} への臣従を承諾する返書を送りました。`, 'success');
+                    } else {
+                        log(`[臣従拒否] 当家は ${getFactionName(fromFaction)} の臣従要求を拒否する返書を送りました。`, 'info');
+                    }
+                } else if (mail.type === 'vassalize_reply') {
+                    if (mail.data.accepted) {
+                        let vassal = world.factions[fromFaction];
+                        if (vassal) {
+                            vassal.parentFactionId = toFaction;
+                            log(`[臣従] ${getFactionName(fromFaction)} が当家に臣従しました！`, 'success');
+                            if (!world.alliances) world.alliances = [];
+                            world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
+                            mapData.forEach(p => {
+                                if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
+                                if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
+                            });
+                            let myDaimyo = getDaimyo(toFaction);
+                            let theirDaimyo = getDaimyo(fromFaction);
+                            if (myDaimyo && theirDaimyo) modRelation(myDaimyo.uid, theirDaimyo.uid, 30);
+                        }
+                    } else {
+                        log(`[臣従拒否] ${getFactionName(fromFaction)} に臣従を拒否されました。`, 'warning');
+                    }
+                } else if (mail.type === 'gift') {
+                    let p = mapData.find(prov => prov.id === mail.toProvId) || mapData.find(prov => prov.factionId === toFaction);
+                    if (p) {
+                        if (mail.data.giftType === 'gold') p.gold += mail.data.amount;
+                        else if (mail.data.giftType === 'rice') p.rice += mail.data.amount;
+                        else if (mail.data.giftType === 'gun') { p.guns = (p.guns || 0) + mail.data.amount; }
+                        else if (mail.data.giftType === 'horse') { p.horses = (p.horses || 0) + mail.data.amount; }
+                    }
+                    let boost = 0;
+                    if (mail.data.giftType === 'gold' || mail.data.giftType === 'rice') boost = Math.ceil(mail.data.amount / 50);
+                    else boost = Math.ceil(mail.data.amount / 5);
+                    if (boost < 1) boost = 1;
+                    modRelation(senderBusho.uid, targetBusho.uid, boost);
+                    let targetDaimyo = getDaimyo(toFaction);
+                    if (targetDaimyo && targetBusho !== targetDaimyo) {
+                        modRelation(senderBusho.uid, targetDaimyo.uid, Math.ceil(boost * 0.5));
+                    }
+                    log(`[贈物受取] ${getFactionName(fromFaction)} からの贈物を受け取りました。`, 'success');
+                } else if (mail.type === 'bribe_reply') {
+                    if (mail.data.accepted) {
+                        log(`[調略成功] ${senderBusho.name} が当家に寝返りました！`, 'success');
+                        let targetP = mapData.find(prov => prov.id === mail.fromProvId);
+                        if (!targetP) targetP = mapData.find(prov => getCommanders(prov.id).includes(senderBusho));
+                        let isLast = targetP ? getFactionCommanders(targetP.id, senderBusho.factionId).length === 1 : false;
+                        if (isLast && targetP) {
+                            targetP.factionId = toFaction;
+                            setBushoFaction(senderBusho, toFaction);
+                        } else if (targetP) {
+                            setBushoFaction(senderBusho, toFaction);
+                            moveBusho(senderBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
+                        }
+                        let newDaimyo = getDaimyo(toFaction);
+                        if (newDaimyo) modRelation(senderBusho.uid, newDaimyo.uid, 60);
+                    } else {
+                        let targetBoss = getDaimyo(fromFaction);
+                        if (targetBoss) modRelation(senderBusho.uid, targetBoss.uid, -5);
+                    }
+                }
+
+                let actualIndex = playerInbox.indexOf(mail);
+                if (actualIndex !== -1) playerInbox.splice(actualIndex, 1);
+                updateMailboxBadge();
+                this.renderList();
+            }
+        }
+
+        const mailboxController = new MailboxController();
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -9099,207 +9475,14 @@
         // Legacy wrapper → TurnController.endTurn
         async function endTurn() { return turnController.endTurn(); }
 
-        async function processMailboxAsync() {
-            // Process AI faction inboxes
-            for (let fid in world.factions) {
-                if (parseInt(fid) === PLAYER_ID) continue;
-                let faction = world.factions[fid];
-                if (!faction.inbox || faction.inbox.length === 0) continue;
-
-                let ready = faction.inbox.filter(m => world.isMailReady(m));
-                faction.inbox = faction.inbox.filter(m => !world.isMailReady(m));
-                ready.forEach(mail => evaluateMailboxActionAI(mail));
-            }
-
-            // Process all Busho individual mailboxes (e.g. bribes)
-            processBushoMailboxes();
-
-            // Show mailbox if player faction has ready mail
-            let playerFaction = world.factions[PLAYER_ID];
-            if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => world.isMailReady(m))) {
-                await showMailboxListOverlayAsync();
-            }
-        }
-
-        function processBushoMailboxes() {
-            allBushos.forEach(busho => {
-                if (busho.inbox && busho.inbox.length > 0) {
-                    let ready = busho.inbox.filter(m => world.isMailReady(m));
-                    busho.inbox = busho.inbox.filter(m => !world.isMailReady(m));
-                    ready.forEach(mail => {
-                        if (mail.type === 'bribe_req') {
-                            evaluateBushoInbox(busho, mail);
-                        }
-                    });
-                }
-            });
-        }
-
-        function evaluateBushoInbox(targetBusho, mail) {
-            let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
-            if (!senderBusho) return;
-
-            let loyalty = getLoyalty(targetBusho);
-            let goldFactor = mail.data.amount / 20;
-            let chance = (senderBusho.cha - loyalty) + (targetBusho.amb / 2) + goldFactor;
-            let accepted = (Math.random() * 100 < chance);
-
-            // Target busho queues a reply back to the sender's faction
-            world.queueMail({
-                type: 'bribe_reply',
-                fromFactionId: targetBusho.factionId,
-                fromProvId: mail.toProvId, // Where the busho is
-                toFactionId: mail.fromFactionId,   // The faction that sent the bribe
-                toProvId: mail.fromProvId, // Where the agent came from
-                actorUid: targetBusho.uid,
-                targetUid: mail.actorUid,
-                data: { accepted: accepted, amount: mail.data.amount }
-            }, Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
-        }
-
-        function evaluateMailboxActionAI(mail) {
-            let fromFaction = mail.fromFactionId;
-            let toFaction = mail.toFactionId;
-            let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
-            let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
-
-            if (!targetBusho || !senderBusho) return;
-
-            if (mail.type === 'alliance_req') {
-                let senderDaimyo = getDaimyo(fromFaction);
-                let targetDaimyo = getDaimyo(toFaction);
-                if (!senderDaimyo || !targetDaimyo) return;
-
-                log(`[デバッグ] ${targetDaimyo.name} が ${senderDaimyo.name} からの同盟打診を開封しました。`, 'info');
-
-                let chance = getRelation(senderDaimyo.uid, targetDaimyo.uid);
-                let accepted = (Math.random() * 100 < chance);
-
-                world.queueMail({
-                    type: 'alliance_reply',
-                    fromFactionId: toFaction,
-                    fromProvId: mail.toProvId,
-                    toFactionId: fromFaction,
-                    toProvId: mail.fromProvId,
-                    actorUid: mail.targetUid,
-                    targetUid: mail.actorUid,
-                    data: { accepted: accepted }
-                }, Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
-            }
-            else if (mail.type === 'alliance_reply') {
-                if (mail.data.accepted) {
-                    log(`[同盟締結] ${getFactionName(fromFaction)} と ${getFactionName(toFaction)} が同盟を結びました！`, 'success');
-                    if (!world.alliances) world.alliances = [];
-                    let duration = 24;
-                    world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
-                    // Update province allies arrays
-                    mapData.forEach(p => {
-                        if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                        if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                    });
-                } else {
-                    log(`[同盟拒否] ${getFactionName(toFaction)} は ${getFactionName(fromFaction)} の同盟打診を拒否しました。`, 'warning');
-                }
-            }
-            else if (mail.type === 'vassalize_req') {
-                let senderDaimyo = getDaimyo(fromFaction);
-                let targetDaimyo = getDaimyo(toFaction);
-                if (!senderDaimyo || !targetDaimyo) return;
-
-                // Calculate military power ratio
-                let senderPower = 0, targetPower = 0;
-                mapData.forEach(p => {
-                    if (p.factionId === fromFaction) senderPower += getFactionCommanders(p.id, fromFaction).reduce((s, c) => s + c.soldiers, 0);
-                    if (p.factionId === toFaction) targetPower += getFactionCommanders(p.id, toFaction).reduce((s, c) => s + c.soldiers, 0);
-                });
-                let ratio = senderPower / (targetPower || 1);
-                // Base chance: relation + power bonus
-                let relation = getRelation(senderDaimyo.uid, targetDaimyo.uid);
-                let chance = (relation - 30) + (ratio >= 3 ? 40 : ratio >= 2 ? 20 : ratio >= 1.5 ? 10 : 0);
-                let accepted = (Math.random() * 100 < chance);
-
-                world.queueMail({
-                    type: 'vassalize_reply',
-                    fromFactionId: toFaction,
-                    fromProvId: mail.toProvId,
-                    toFactionId: fromFaction,
-                    toProvId: mail.fromProvId,
-                    actorUid: mail.targetUid,
-                    targetUid: mail.actorUid,
-                    data: { accepted: accepted }
-                }, Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
-            }
-            else if (mail.type === 'vassalize_reply') {
-                if (mail.data.accepted) {
-                    // Set parentFactionId
-                    let vassal = world.factions[fromFaction];
-                    if (vassal) {
-                        vassal.parentFactionId = toFaction;
-                        log(`[臣従] ${getFactionName(fromFaction)} が ${getFactionName(toFaction)} に臣従しました！`, 'success');
-                        // Also add alliance entries so they can move through territory
-                        if (!world.alliances) world.alliances = [];
-                        world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
-                        mapData.forEach(p => {
-                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                        });
-                    }
-                } else {
-                    log(`[臣従拒否] ${getFactionName(fromFaction)} は ${getFactionName(toFaction)} の臣従要求を拒否しました。`, 'warning');
-                }
-            }
-            else if (mail.type === 'gift') {
-                let boost = 0;
-                if (mail.data.giftType === 'gold' || mail.data.giftType === 'rice') boost = Math.ceil(mail.data.amount / 50);
-                else boost = Math.ceil(mail.data.amount / 5);
-                if (boost < 1) boost = 1;
-
-                modRelation(senderBusho.uid, targetBusho.uid, boost);
-                let targetDaimyo = getDaimyo(toFaction);
-                if (targetDaimyo && targetBusho !== targetDaimyo) {
-                    modRelation(senderBusho.uid, targetDaimyo.uid, Math.ceil(boost * 0.5));
-                }
-                if (fromFaction === PLAYER_ID) {
-                    log(`[外交結果] ${targetBusho.name} は贈物を受け取りました。友好度が上昇しました。`, 'success');
-                }
-            }
-            else if (mail.type === 'bribe_reply') {
-                if (mail.data.accepted) {
-                    if (fromFaction === PLAYER_ID) {
-                        log(`[離反] 痛恨！ ${targetBusho.name} が ${getFactionName(toFaction)} の調略に応じ、寝返りました！`, 'danger');
-                    } else if (toFaction === PLAYER_ID) {
-                        log(`[暗躍成功] ${senderBusho.name} の調略工作が実を結び、${targetBusho.name} が当家に寝返りました！`, 'success');
-                    } else {
-                        log(`[暗躍] ${targetBusho.name} が ${getFactionName(toFaction)} に寝返ったようです...`, 'danger');
-                    }
-
-                    let targetP = mapData.find(p => p.id === mail.fromProvId);
-                    if (!targetP) targetP = mapData.find(p => getCommanders(p.id).includes(targetBusho)); // targetBusho is the traitor (actor uid of reply)
-
-                    if (!targetP || targetBusho.status !== 'alive') return;
-
-                    let isLast = getFactionCommanders(targetP.id, targetBusho.factionId).length === 1;
-
-                    if (isLast) {
-                        targetP.factionId = toFaction;
-                        setBushoFaction(targetBusho, toFaction); // handles isDaimyo succession
-                        let newDaimyo = getDaimyo(toFaction);
-                        if (newDaimyo) modRelation(targetBusho.uid, newDaimyo.uid, 60);
-                    } else {
-                        setBushoFaction(targetBusho, toFaction); // handles isDaimyo succession
-                        moveBusho(targetBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
-                        let newDaimyo = getDaimyo(toFaction);
-                        if (newDaimyo) modRelation(targetBusho.uid, newDaimyo.uid, 60);
-                    }
-                } else {
-                    if (toFaction === PLAYER_ID) {
-                        log(`[調略失敗] 報告によれば、${targetBusho.name} は当家の誘いを撥ね退けたようです。`, 'warning');
-                    }
-                    let targetBoss = getDaimyo(fromFaction);
-                    if (targetBoss) modRelation(targetBusho.uid, targetBoss.uid, -5);
-                }
-            }
-        }
+        // Legacy wrapper → MailboxController.processAsync
+        async function processMailboxAsync() { return mailboxController.processAsync(); }
+        // Legacy wrapper → MailboxController.processBushoMailboxes
+        function processBushoMailboxes() { mailboxController.processBushoMailboxes(); }
+        // Legacy wrapper → MailboxController.evaluateBushoInbox
+        function evaluateBushoInbox(targetBusho, mail) { mailboxController.evaluateBushoInbox(targetBusho, mail); }
+        // Legacy wrapper → MailboxController.evaluateActionAI
+        function evaluateMailboxActionAI(mail) { mailboxController.evaluateActionAI(mail); }
 
         // Mailbox Overlay Functions
         let mailboxResolve = null;
@@ -9320,282 +9503,14 @@
         // Legacy wrapper → MailboxView.close
         function closeMailboxListOverlay() { mailboxView.close(); }
 
-        function renderMailboxList() {
-            const container = document.getElementById('mailbox-list-container');
-            container.innerHTML = '';
+        // Legacy wrapper → MailboxController.renderList
+        function renderMailboxList() { mailboxController.renderList(); }
 
-            // Clear details pane initially
-            document.getElementById('mailbox-detail-title').innerText = '書状を選択してください';
-            document.getElementById('mailbox-detail-body').innerHTML = '<div style="text-align: center; color: #7f8c8d; margin-top: 50px;">左から書状を選んでください</div>';
-            document.getElementById('mailbox-detail-actions').innerHTML = '';
+        // Legacy wrapper → MailboxController.selectMail
+        function selectMail(index) { mailboxController.selectMail(index); }
 
-            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
-            if (readyMail.length === 0) {
-                container.innerHTML = '<div style="padding: 20px; text-align: center; color: #aaa;">未読の書状はありません</div>';
-                return;
-            }
-
-            readyMail.forEach((mail, index) => {
-                let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
-                let factionName = getFactionName(mail.fromFactionId);
-                let title = "書状";
-
-                if (mail.type === 'alliance_req') title = "同盟の使者";
-                else if (mail.type === 'alliance_reply') title = "同盟の返書";
-                else if (mail.type === 'vassalize_req') title = "臣従の使者";
-                else if (mail.type === 'vassalize_reply') title = "臣従の返書";
-                else if (mail.type === 'gift') title = "贈物の到着";
-                else if (mail.type === 'bribe_reply') title = "調略の報告";
-
-                let preview = `${factionName}より`;
-
-                let div = document.createElement('div');
-                div.style.cssText = `
-                        background: #2c3e50; 
-                        padding: 10px; 
-                        border: 1px solid #34495e; 
-                        border-radius: 4px; 
-                        cursor: pointer;
-                        display: flex;
-                        flex-direction: column;
-                    `;
-                div.innerHTML = `
-                        <div style="font-weight: bold; color: #ecf0f1; margin-bottom: 5px;">${title}</div>
-                        <div style="font-size: 0.9em; color: #bdc3c7;">${preview}</div>
-                    `;
-                div.onclick = () => {
-                    // Reset styles
-                    Array.from(container.children).forEach(c => {
-                        c.style.background = '#2c3e50';
-                        c.style.borderColor = '#34495e';
-                    });
-                    // Highlight selected
-                    div.style.background = '#34495e';
-                    div.style.borderColor = '#f1c40f';
-
-                    selectMail(index);
-                };
-                container.appendChild(div);
-            });
-        }
-
-        function selectMail(index) {
-            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
-            let mail = readyMail[index];
-            if (!mail) return;
-
-            let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
-            let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
-
-            const titleElem = document.getElementById('mailbox-detail-title');
-            const bodyElem = document.getElementById('mailbox-detail-body');
-            const actionsElem = document.getElementById('mailbox-detail-actions');
-
-            let senderName = senderBusho ? senderBusho.name : '不明な使者';
-            let targetName = targetBusho ? targetBusho.name : '標的';
-            let factionName = getFactionName(mail.fromFactionId);
-
-            if (mail.type === 'alliance_req') {
-                titleElem.innerText = '同盟の使者の到来';
-                bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家との同盟の儀、伏してお願い申し上げます。」<br><br>同盟を結びますか？`;
-                actionsElem.innerHTML = `
-                        <button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button>
-                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#2ecc71;">承諾する</button>
-                    `;
-            } else if (mail.type === 'alliance_reply') {
-                titleElem.innerText = '同盟の返書';
-                if (mail.data.accepted) {
-                    bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「当家としても、貴家との同盟の儀、喜んでお受け致す。」<br><br><span style="color:#f1c40f; font-weight:bold;">${factionName}と同盟を結びました！</span>`;
-                } else {
-                    bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家との同盟の件、誠に遺憾ながらお断り申し上げる。」`;
-                }
-                actionsElem.innerHTML = `
-                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>
-                    `;
-            } else if (mail.type === 'gift') {
-                titleElem.innerText = '贈物の到着';
-                let giftStr = (mail.data.giftType === 'gold') ? `金 ${strKan(mail.data.amount)}貫` : (mail.data.giftType === 'rice') ? `米${mail.data.amount}` : (mail.data.giftType === 'gun') ? `鉄砲${mail.data.amount}` : `騎馬${mail.data.amount}`;
-                bodyElem.innerHTML = `${factionName}の${senderName}より、当家へ贈物(${giftStr})が届きました。<br><br>「我が殿からの心ばかりの品でございます。」`;
-                actionsElem.innerHTML = `
-                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)">受け取る</button>
-                    `;
-            } else if (mail.type === 'bribe_reply') {
-                titleElem.innerText = '調略の報告';
-                // senderBusho is the bribed enemy (mail.actorUid)
-                // targetBusho is the player agent (mail.targetUid)
-                if (mail.data.accepted) {
-                    bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「${senderName}殿の調略、見事成功致しました。これより当家に加わるとのこと！」<br><br><span style="color:#f1c40f; font-weight:bold;">${senderName}が当家に寝返りました！</span>`;
-                } else {
-                    bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「遺憾ながら、${senderName}殿の説得に失敗致しました。工作は露見せぬうちに引き揚げます。」`;
-                }
-                actionsElem.innerHTML = `
-                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>
-                    `;
-            } else if (mail.type === 'vassalize_req') {
-                titleElem.innerText = '臣従の使者の到来';
-                bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家におかれましては、当家の舎下に加わるよう、伏してお願い申し上げます。」<br><br>臣従を受け入れますか？`;
-                actionsElem.innerHTML = `
-                        <button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button>
-                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#8e44ad;">承諾する</button>
-                    `;
-            } else if (mail.type === 'vassalize_reply') {
-                titleElem.innerText = '臣従の返書';
-                if (mail.data.accepted) {
-                    bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家のご要望、謹んでお受け致します。」<br><br><span style="color:#f1c40f; font-weight:bold;">${factionName}が臣従しました！</span>`;
-                } else {
-                    bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家の臣従要求、誠に遺憾ながらお断り申し上げる。」`;
-                }
-                actionsElem.innerHTML = `
-                        <button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>
-                    `;
-            }
-        }
-
-        function handleMailAction(index, accept) {
-            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
-            if (!readyMail[index]) return;
-
-            let mail = readyMail[index];
-
-            let targetBusho = allBushos.find(b => b.uid === mail.targetUid);
-            let senderBusho = allBushos.find(b => b.uid === mail.actorUid);
-            let fromFaction = mail.fromFactionId;
-            let toFaction = mail.toFactionId;
-
-            if (mail.type === 'alliance_req') {
-                let delay = Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
-                world.queueMail({
-                    type: 'alliance_reply',
-                    fromFactionId: toFaction,
-                    fromProvId: mail.toProvId,
-                    toFactionId: fromFaction,
-                    toProvId: mail.fromProvId,
-                    actorUid: mail.targetUid,
-                    targetUid: mail.actorUid,
-                    data: { accepted: accept }
-                }, delay);
-
-                let delayStr = (delay === 0) ? '即座(月末)' : (delay === 1) ? '翌月初' : `${Math.floor(delay / 2)}ヶ月後`;
-                if (accept) {
-                    log(`[同盟返答] 当家は ${getFactionName(fromFaction)} との同盟要求を承諾する返書を送りました。(到着予定: ${delayStr})`, 'success');
-                } else {
-                    log(`[同盟返答] 当家は ${getFactionName(fromFaction)} の同盟打診を拒否する返書を送りました。(到着予定: ${delayStr})`, 'info');
-                }
-            } else if (mail.type === 'alliance_reply') {
-                if (mail.data.accepted) {
-                    log(`[同盟締結] ${getFactionName(fromFaction)} との同盟が成立しました！`, 'success');
-                    if (!world.alliances) world.alliances = [];
-                    let duration = 24;
-                    world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
-                    // Update province allies arrays
-                    mapData.forEach(p => {
-                        if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                        if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                    });
-                    // Boost relation
-                    let myDaimyo = getDaimyo(toFaction);
-                    let theirDaimyo = getDaimyo(fromFaction);
-                    if (myDaimyo && theirDaimyo) modRelation(myDaimyo.uid, theirDaimyo.uid, 50);
-                } else {
-                    log(`[同盟拒否] ${getFactionName(fromFaction)} に同盟を拒否されました。`, 'warning');
-                }
-            } else if (mail.type === 'vassalize_req') {
-                let delay = Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
-                world.queueMail({
-                    type: 'vassalize_reply',
-                    fromFactionId: toFaction,
-                    fromProvId: mail.toProvId,
-                    toFactionId: fromFaction,
-                    toProvId: mail.fromProvId,
-                    actorUid: mail.targetUid,
-                    targetUid: mail.actorUid,
-                    data: { accepted: accept }
-                }, delay);
-
-                if (accept) {
-                    log(`[臣従承諾] 当家は ${getFactionName(fromFaction)} への臣従を承諾する返書を送りました。`, 'success');
-                } else {
-                    log(`[臣従拒否] 当家は ${getFactionName(fromFaction)} の臣従要求を拒否する返書を送りました。`, 'info');
-                }
-            } else if (mail.type === 'vassalize_reply') {
-                if (mail.data.accepted) {
-                    let vassal = world.factions[fromFaction];
-                    if (vassal) {
-                        vassal.parentFactionId = toFaction;
-                        log(`[臣従] ${getFactionName(fromFaction)} が当家に臣従しました！`, 'success');
-                        if (!world.alliances) world.alliances = [];
-                        world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
-                        mapData.forEach(p => {
-                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                        });
-                        let myDaimyo = getDaimyo(toFaction);
-                        let theirDaimyo = getDaimyo(fromFaction);
-                        if (myDaimyo && theirDaimyo) modRelation(myDaimyo.uid, theirDaimyo.uid, 30);
-                    }
-                } else {
-                    log(`[臣従拒否] ${getFactionName(fromFaction)} に臣従を拒否されました。`, 'warning');
-                }
-            } else if (mail.type === 'gift') {
-                // Receive gift
-                let p = mapData.find(prov => prov.id === mail.toProvId) || mapData.find(prov => prov.factionId === toFaction);
-                if (p) {
-                    if (mail.data.giftType === 'gold') p.gold += mail.data.amount;
-                    else if (mail.data.giftType === 'rice') p.rice += mail.data.amount;
-                    else if (mail.data.giftType === 'gun') { p.guns = (p.guns || 0) + mail.data.amount; }
-                    else if (mail.data.giftType === 'horse') { p.horses = (p.horses || 0) + mail.data.amount; }
-                }
-
-                let boost = 0;
-                if (mail.data.giftType === 'gold' || mail.data.giftType === 'rice') boost = Math.ceil(mail.data.amount / 50);
-                else boost = Math.ceil(mail.data.amount / 5);
-                if (boost < 1) boost = 1;
-
-                modRelation(senderBusho.uid, targetBusho.uid, boost);
-                let targetDaimyo = getDaimyo(toFaction);
-                if (targetDaimyo && targetBusho !== targetDaimyo) {
-                    modRelation(senderBusho.uid, targetDaimyo.uid, Math.ceil(boost * 0.5));
-                }
-                log(`[贈物受取] ${getFactionName(fromFaction)} からの贈物を受け取りました。`, 'success');
-
-            } else if (mail.type === 'bribe_reply') {
-                // senderBusho = the bribed enemy, targetBusho = the player agent
-                if (mail.data.accepted) {
-                    log(`[調略成功] ${senderBusho.name} が当家に寝返りました！`, 'success');
-
-                    let targetP = mapData.find(prov => prov.id === mail.fromProvId);
-                    if (!targetP) targetP = mapData.find(prov => getCommanders(prov.id).includes(senderBusho));
-
-                    let isLast = targetP ? getFactionCommanders(targetP.id, senderBusho.factionId).length === 1 : false;
-
-                    if (isLast && targetP) {
-                        targetP.factionId = toFaction;
-                        setBushoFaction(senderBusho, toFaction); // handles isDaimyo succession
-                    } else if (targetP) {
-                        setBushoFaction(senderBusho, toFaction); // handles isDaimyo succession
-                        moveBusho(senderBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
-                    }
-
-                    let newDaimyo = getDaimyo(toFaction);
-                    if (newDaimyo) modRelation(senderBusho.uid, newDaimyo.uid, 60);
-
-                } else {
-                    let targetBoss = getDaimyo(fromFaction);
-                    if (targetBoss) modRelation(senderBusho.uid, targetBoss.uid, -5);
-                }
-            }
-
-            // Remove the processed mail from the faction inbox
-            let actualIndex = playerInbox.indexOf(mail);
-            if (actualIndex !== -1) playerInbox.splice(actualIndex, 1);
-
-            // Update UI visually
-            updateMailboxBadge();
-            renderMailboxList();
-        }
+        // Legacy wrapper → MailboxController.handleAction
+        function handleMailAction(index, accept) { mailboxController.handleAction(index, accept); }
 
         // Legacy wrapper → TurnController.nextTurn
         async function nextTurn() { return turnController.nextTurn(); }
