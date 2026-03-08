@@ -4752,44 +4752,36 @@
         ];
 
 
+        // --- Legacy POJO Wrappers (delegate to Entity/World methods) ---
+        // These accept raw busho POJOs for backward compatibility.
+        // Callers should migrate to Entity methods directly over time.
+
         function createFaction(daimyoUid, name) {
-            let keys = Object.keys(world.factions).map(Number);
-            let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-            world.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null, inbox: [] };
-            return id;
+            let clan = world.addClan(new Officer(daimyoUid), name);
+            return clan.id;
         }
 
-        // --- Global Commander Helper Functions ---
         function getCommanders(provinceId) {
             return allBushos.filter(c => c.location === provinceId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
         }
 
-        // Get commanders filtered by faction (own province + own faction)
         function getFactionCommanders(provinceId, factionId) {
             return allBushos.filter(c => c.location === provinceId && c.factionId === factionId && c.status === 'alive' && c.age >= 15 && c.isDiscovered);
         }
 
-        // Dynamic battle status: derives whether a busho is in battle from game state
         function isBushoInBattle(busho) {
             if (!busho || busho.status !== 'alive') return false;
             let uid = busho.uid;
             let loc = busho.location;
-
-            // Attacker in pending battles (this month's declared attacks)
             if (world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
-
-            // Defender: province is target of pending battle AND busho belongs to defending faction
             if (world.pendingBattles && world.pendingBattles.some(b =>
                 b.targetProvince.id === loc && b.targetProvince.factionId === busho.factionId
             )) return true;
-
-            // Active war (ongoing from previous month): attacker, castle advisor, or defender
             if (world.activeWars && world.activeWars.some(w =>
                 w.units.some(u => u.bushoUid === uid) ||
                 (w.castleAdvisorUids || []).includes(uid) ||
                 (w.targetProvinceId === loc && w.targetFactionId === busho.factionId)
             )) return true;
-
             return false;
         }
 
@@ -4797,84 +4789,32 @@
             return allBushos.filter(c => c.status === 'alive' && c.age >= 15 && c.isDiscovered);
         }
 
-        function moveBusho(busho, targetProvinceId) {
-            busho.location = targetProvinceId;
-            // No need to splice/push arrays anymore!
-        }
+        function moveBusho(busho, targetProvinceId) { busho.location = targetProvinceId; }
 
         function setBushoFaction(busho, newFactionId) {
-            let oldFactionId = busho.factionId;
-            // If this busho was a daimyo, trigger succession in old faction
-            if (busho.isDaimyo && oldFactionId != null && oldFactionId !== newFactionId) {
-                busho.isDaimyo = false;
-                // Reassign subordinates in old faction
-                let candidates = allBushos.filter(b =>
-                    b.factionId === oldFactionId && b.status === 'alive' && b.uid !== busho.uid
-                );
-                if (candidates.length > 0) {
-                    candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
-                    let successor = candidates[0];
-                    successor.isDaimyo = true;
-                    successor.masterUid = null;
-                    if (world.factions[oldFactionId]) {
-                        world.factions[oldFactionId].daimyoUid = successor.uid;
-                    }
-                    // Only reassign direct subordinates of departing daimyo
-                    candidates.filter(c => c.masterUid === busho.uid).forEach(c => {
-                        c.masterUid = successor.uid;
-                    });
-                    log(`⚔️ ${busho.name}離脱後、${successor.name}が家督を継ぎました。`, 'warning');
-                }
-            }
-            busho.factionId = newFactionId;
-            // Reset masterUid to new faction's daimyo
-            let newDaimyo = getDaimyo(newFactionId);
-            busho.masterUid = newDaimyo ? newDaimyo.uid : null;
+            new Officer(busho.uid).changeClan(new Clan(newFactionId));
         }
 
         function setBushoStatus(busho, status) {
-            busho.status = status; // 'alive', 'dead', 'captured'
-            if (status === 'dead' || status === 'captured') {
-                busho.location = null;
-                // Reassign subordinates to their faction's daimyo
-                let daimyo = getDaimyo(busho.factionId);
-                let daimyoUid = (daimyo && daimyo.uid !== busho.uid) ? daimyo.uid : null;
-                allBushos.filter(b => b.masterUid === busho.uid && b.status === 'alive').forEach(sub => {
-                    sub.masterUid = daimyoUid;
-                });
-
-                // Daimyo succession
-                if (busho.isDaimyo) {
-                    busho.isDaimyo = false;
-                    let candidates = allBushos.filter(b =>
-                        b.factionId === busho.factionId && b.status === 'alive' && b.uid !== busho.uid
-                    );
-                    candidates.sort((a, b) => (b.cha + b.int) - (a.cha + a.int));
-                    let successor = candidates[0];
-                    if (successor) {
-                        successor.isDaimyo = true;
-                        successor.masterUid = null;
-                        if (world.factions[busho.factionId]) {
-                            world.factions[busho.factionId].daimyoUid = successor.uid;
-                        }
-                        // Only reassign direct subordinates of dead daimyo
-                        candidates.filter(c => c.masterUid === busho.uid).forEach(c => {
-                            c.masterUid = successor.uid;
-                        });
-                        log(`⚔️ ${busho.name}亡き後、${successor.name}が家督を継ぎました。`, 'warning');
-                    } else {
-                        // No successor - faction collapses
-                        let factionName = getFactionName(busho.factionId);
-                        // Release vassals before deleting
-                        cleanupFactionVassals(busho.factionId);
-                        delete world.factions[busho.factionId];
-                        log(`💀 ${busho.name}の死により、${factionName}は滅亡しました。`, 'warning');
-                    }
+            if (status === 'alive') { busho.status = 'alive'; return; }
+            // For death/capture, delegate to Officer.die() if daimyo, else handle simply
+            let officer = new Officer(busho.uid);
+            if (status === 'dead' && busho.isDaimyo) {
+                officer.die();
+            } else {
+                busho.status = status;
+                if (status === 'dead' || status === 'captured') {
+                    busho.location = null;
+                    // Reassign subordinates
+                    let daimyo = getDaimyo(busho.factionId);
+                    let daimyoUid = (daimyo && daimyo.uid !== busho.uid) ? daimyo.uid : null;
+                    allBushos.filter(b => b.masterUid === busho.uid && b.status === 'alive').forEach(sub => {
+                        sub.masterUid = daimyoUid;
+                    });
                 }
             }
         }
 
-        // Get direct subordinates of a busho
         function getSubordinates(bushoUid) {
             return allBushos.filter(b => b.masterUid === bushoUid && b.status === 'alive');
         }
