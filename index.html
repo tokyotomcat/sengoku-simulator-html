@@ -7023,6 +7023,980 @@
                     await executeActionAI(p, getFactionCommanders(p.id, factionId), 'neutral');
                 }
             }
+
+            async executeAction(p, availableCommanders, policy = 'neutral') {
+                // Loop until no commanders can act or beneficial actions exhausted
+                while (true) {
+                    // Filter for available actors
+                    let activeC = availableCommanders.filter(c => !c.acted);
+                    if (activeC.length === 0) break;
+
+                    let bestAction = { type: 'wait', score: -999, perceivedScore: -999, actor: null, data: null };
+
+                    // Helper to handle Int-based noise
+                    const submitAction = (type, realScore, actor, data = null) => {
+                        let noiseRange = (100 - actor.int) * 0.5;
+                        let noise = (Math.random() * 2 - 1) * noiseRange;
+                        let pScore = realScore + noise;
+
+                        if (pScore > bestAction.perceivedScore) {
+                            bestAction = { type, score: realScore, perceivedScore: pScore, actor, data };
+                        }
+                    };
+
+                    // AI Decision Logic
+                    activeC.forEach(c => {
+                        let myPolicy = (c.policy && c.policy !== 'neutral') ? c.policy : policy;
+
+                        // Apply Policy Bonuses
+                        const getPolicyBonus = (actionType) => {
+                            if (myPolicy === 'agri' && actionType === 'farm') return 50;
+                            if (myPolicy === 'comm' && actionType === 'commerce') return 50;
+                            if (myPolicy === 'military') {
+                                if (['recruit', 'equip_gun', 'equip_horse', 'train'].includes(actionType)) return 50;
+                            }
+                            if (myPolicy === 'attack') {
+                                if (actionType === 'attack') return 50;
+                                if (actionType === 'recruit') return 30; // Recruit to attack
+                            }
+                            return 0;
+                        };
+
+
+                        let currentS = getFactionCommanders(p.id, p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
+                        let cap = p.power * 2;
+                        let totalSoldiers = currentS;
+
+                        // Dynamic Thresholds
+                        let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
+                        if (turnsToHarvest === 0) turnsToHarvest = 12;
+
+                        // Defense Stockpile: 50 rice per commander (min) or 0.2 per soldier (approx 40 battle turns)
+                        let pCommanders = getFactionCommanders(p.id, p.factionId);
+                        let defenseStockpile = Math.max(pCommanders.length * 50, Math.ceil(totalSoldiers * 0.2));
+                        // Base Safe Rice = Seasonal Consumption + Defense Stockpile
+                        let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1) + defenseStockpile;
+
+                        // Saving Penalty
+                        let spendingPenalty = (p.rice < safeRice) ? 20 : 0;
+
+                        // 1. Recruit
+                        if (currentS < cap && p.gold >= 30) {
+                            let score = 50 + ((1 - currentS / cap) * 100);
+
+                            // Pop & Loyalty Check
+                            let recruitAmt = Math.min(10, cap - currentS);
+                            let popCost = recruitAmt * 100;
+                            if (p.population < popCost) {
+                                score = -999; // Cannot recruit
+                            } else {
+                                let projectedPop = p.population - popCost;
+                                let projectedMil = (totalSoldiers + recruitAmt) * 100;
+                                let ratio = projectedMil / projectedPop;
+                                if (ratio > 0.3) score -= 50; // High militarization penalty
+                                if (p.civil_loyalty < 40) score -= 50; // Risk of riot
+                            }
+
+                            // Rice Sustainability Check
+                            let futureSoldiers = totalSoldiers + 10;
+                            let futureDefense = Math.max(pCommanders.length * 50, Math.ceil(futureSoldiers * 0.2));
+                            let futureWar = futureDefense;
+                            let futureSafeRice = Math.ceil(futureSoldiers * turnsToHarvest * 1.1) + futureDefense + futureWar;
+
+                            // Strict Block if we can't sustain Harvest + Defense + War
+                            if (p.rice < futureSafeRice) {
+                                score -= 300;
+                            }
+
+                            score -= spendingPenalty;
+                            score += getPolicyBonus('recruit');
+                            submitAction('recruit', score, c, recruitAmt);
+                        }
+
+                        // 1. Charity (Ikki Prevention)
+                        if (p.civil_loyalty < 50 && p.rice > 300) {
+                            let risk = 50 - p.civil_loyalty;
+                            let score = 80 + risk * 2;
+                            if (p.rice < 100) score = -999;
+                            submitAction('charity', score, c);
+                        }
+
+                        // 2. Economy
+                        if (p.gold >= 20) {
+                            // Farm
+                            let fScore = 60 + (p.commerce > p.power * 1.5 ? 30 : 0);
+                            if (currentS > cap * 0.8) fScore += 40;
+                            fScore -= spendingPenalty;
+                            fScore += getPolicyBonus('farm');
+                            submitAction('farm', fScore, c);
+
+                            // Commerce
+                            let cScore = 60 + (p.power > p.commerce * 1.5 ? 30 : 0);
+                            if (p.gold < 100) cScore += 50;
+                            cScore -= spendingPenalty;
+                            cScore += getPolicyBonus('commerce');
+
+                            // Skip commercial actions if province is under attack
+                            let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
+                            if (!isUnderAttack) {
+                                submitAction('commerce', cScore, c);
+                            }
+
+                            // Kufu
+                            if (p.gold >= 60) {
+                                let kScore = 50 - ((p.hiden || 0) / 2);
+                                if (c.int > 80) kScore += 20;
+                                if ((p.hiden || 0) < 50) kScore += 20;
+                                kScore -= spendingPenalty;
+                                submitAction('kufu', kScore, c);
+                            }
+
+                            // Suiri
+                            if (p.gold >= 70) {
+                                let sScore = 50 - ((p.kawayoke || 0) / 2);
+                                // Summer (6-8) or Autumn (9-11)
+                                if (world.month >= 6 && world.month <= 11) sScore += 40;
+                                if ((p.kawayoke || 0) < 50) sScore += 30;
+                                sScore -= spendingPenalty;
+                                submitAction('suiri', sScore, c);
+                            }
+                        }
+
+                        // Train
+                        if (p.gold >= 15 && (c.morale < 80 || c.proficiency.inf < 80 || c.proficiency.cav < 80 || c.proficiency.gun < 80)) {
+                            let tScore = 40;
+                            if (c.morale < 50) tScore += 30;
+                            tScore -= spendingPenalty;
+                            submitAction('train', tScore, c);
+                        }
+
+                        // Succession (Daimyo Only)
+                        if (c.isDaimyo && p.gold >= 0) {
+                            let currentDaimyo = c;
+                            // AI considers succession if: Age > 60 OR (Age > 50 and Stats are low)
+                            let isOld = currentDaimyo.age >= 60;
+                            let isWeakAndOld = currentDaimyo.age >= 50 && (currentDaimyo.war + currentDaimyo.int + currentDaimyo.cha) < 180;
+
+                            if (isOld || isWeakAndOld) {
+                                // Find candidates in the same province
+                                let candidates = allBushos.filter(b => b.factionId === p.factionId && b.location === p.id && !b.isDaimyo && b.status === 'alive' && b.age >= 15);
+
+                                candidates.forEach(candidate => {
+                                    let sScore = 0;
+
+                                    // Bloodline check (Highest priority)
+                                    let isChild = candidate.parentId === currentDaimyo.uid;
+                                    let isSibling = currentDaimyo.parentId && candidate.parentId === currentDaimyo.parentId;
+
+                                    if (isChild) sScore += 150;
+                                    else if (isSibling) sScore += 100;
+                                    else {
+                                        // Not direct family, check stats to see if they are a prodigy
+                                        let candStats = candidate.war + candidate.int + candidate.cha;
+                                        let daimyoStats = currentDaimyo.war + currentDaimyo.int + currentDaimyo.cha;
+                                        if (candStats > daimyoStats + 30) {
+                                            sScore += 80;
+                                        } else {
+                                            sScore = 0; // Don't give it to strangers unless they are way better
+                                        }
+                                    }
+
+                                    if (sScore > 0) {
+                                        sScore -= spendingPenalty;
+                                        submitAction('succession', sScore, currentDaimyo, candidate);
+                                    }
+                                });
+                            }
+                        }
+
+                        // Fortify
+                        if (p.gold >= 40 && p.defense < 300) {
+                            let defScore = 40;
+                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                            if (neighbors.length > 0) defScore += 40; // Frontline
+                            defScore -= spendingPenalty;
+                            submitAction('fortify', defScore, c);
+                        }
+
+                        // Search
+                        if (p.gold >= 50 && c.int > 60) {
+                            const hiddenBushos = allBushos.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.age >= 15 && !hb.isDiscovered);
+                            if (hiddenBushos.length > 0) {
+                                let sScore = 70; // High value to find bushos
+                                sScore -= spendingPenalty;
+                                submitAction('search', sScore, c);
+                            }
+                        }
+
+                        // Hire
+                        let ronins = allBushos.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.isDiscovered && hb.factionId === null);
+                        ronins.forEach(ronin => {
+                            let hireCost = ronin.war + ronin.int + ronin.cha;
+                            if (p.gold >= hireCost + 100) { // Keep buffer
+                                let hScore = 90 + (ronin.war + ronin.int + ronin.cha) / 5; // Very high priority
+                                hScore -= spendingPenalty;
+                                submitAction('hire', hScore, c, ronin);
+                            }
+                        });
+
+                        // 3. Market Logic
+                        if (p.rice > safeRice + 100) {
+                            let rate = getMarketRate(c, p, 'sell');
+                            let sellScore = 30 + (rate * 20);
+                            if (p.gold < totalSoldiers * 0.5) sellScore += 40;
+                            let sellAmt = Math.min(p.rice - safeRice, 200);
+                            submitAction('market_sell', sellScore, c, sellAmt);
+                        }
+
+                        if (p.rice < safeRice && p.gold > 200) {
+                            let rate = getMarketRate(c, p, 'buy');
+                            let buyScore = 40 - (rate * 10);
+                            let deficit = safeRice - p.rice;
+                            if (deficit > 0) buyScore += (deficit / (totalSoldiers || 1)) * 50;
+                            let buyAmt = Math.min(deficit + 50, Math.floor(p.gold / rate));
+                            submitAction('market_buy', buyScore, c, buyAmt);
+                        }
+
+                        // Equip
+                        let safeGold = totalSoldiers * 0.5 + 200;
+                        if (p.gold > safeGold) {
+                            if (c.troops.inf > 20 && c.troops.gun < c.soldiers * 0.3) {
+                                let gScore = 40 + (c.war / 5);
+                                gScore -= spendingPenalty;
+                                gScore += getPolicyBonus('equip_gun');
+                                if ((p.guns || 0) >= 10) {
+                                    submitAction('equip_gun', gScore, c, 10);
+                                } else if (p.gold > 80) {
+                                    submitAction('buy_gun', gScore - 10, c, 10);
+                                }
+                            }
+                            if (c.troops.inf > 20 && c.troops.cav < c.soldiers * 0.3) {
+                                let hScore = 40 + (c.war / 5);
+                                hScore -= spendingPenalty;
+                                hScore += getPolicyBonus('equip_horse');
+                                if ((p.horses || 0) >= 10) {
+                                    submitAction('equip_horse', hScore, c, 10);
+                                } else if (p.gold > 50) {
+                                    submitAction('buy_horse', hScore - 10, c, 10);
+                                }
+                            }
+                        }
+
+                        // 4. Talent (Reward)
+                        if (p.gold >= 100 && getLoyalty(c) < 70) {
+                            let score = 60 + ((100 - getLoyalty(c)) / 2) + (c.war / 5);
+                            score -= spendingPenalty;
+                            submitAction('reward', score, c);
+                        }
+
+                        // 5. Diplomacy
+                        if (p.factionId !== PLAYER_ID) {
+                            let myTotalSoldiers = mapData.filter(pr => pr.factionId === p.factionId).reduce((s, prov) => s + getFactionCommanders(prov.id, p.factionId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
+
+                            // Alliance
+                            if (p.gold >= 150 && myTotalSoldiers < 300) {
+                                let score = 70;
+                                score -= spendingPenalty;
+                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
+                                neighbors.forEach(n => {
+                                    let nSoldiers = getFactionCommanders(n.id, n.factionId).reduce((s, cm) => s + cm.soldiers, 0);
+                                    if (nSoldiers > myTotalSoldiers * 1.5) {
+                                        submitAction('alliance', score, c, n.factionId);
+                                    }
+                                });
+                            }
+
+                            // Gift
+                            if (p.gold >= 200) {
+                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                                neighbors.forEach(n => {
+                                    let targetDaimyo = getDaimyo(n.factionId);
+                                    let myDaimyo = getDaimyo(p.factionId);
+                                    if (targetDaimyo && myDaimyo) {
+                                        let rel = getRelation(targetDaimyo.uid, myDaimyo.uid);
+                                        if (rel < 40) {
+                                            submitAction('gift', 50 - spendingPenalty, c, { target: targetDaimyo, amount: 100 });
+                                        }
+                                    }
+                                });
+                            }
+
+                            // Bribe
+                            if (p.gold >= 600) {
+                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                                neighbors.forEach(n => {
+                                    getFactionCommanders(n.id, n.factionId).forEach(targetC => {
+                                        let loy = getLoyalty(targetC);
+                                        if (loy < 40 && !targetC.isDaimyo) {
+                                            submitAction('bribe', 80 - spendingPenalty, c, { target: targetC, province: n });
+                                        }
+                                    });
+                                });
+                            }
+
+                            // Spy Deployment (AI uses busho command like player)
+                            if (p.gold >= 20 && c.int >= 50) {
+                                let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
+                                neighbors.forEach(n => {
+                                    // Don't deploy if already have a spy there
+                                    if (world.enemySpies && world.enemySpies[n.id]) return;
+                                    // Higher score for high-INT busho, adjacent player provinces prioritized
+                                    let spyScore = 20 + (c.int - 50) * 0.3;
+                                    if (n.factionId === PLAYER_ID) spyScore += 15; // Prefer spying on player
+                                    spyScore -= spendingPenalty;
+                                    submitAction('deploy_spy', spyScore, c, { targetProvince: n });
+                                });
+                            }
+                        }
+
+                        // 5.5 Disband
+                        if (p.rice < safeRice * 0.5 && c.soldiers > 30) {
+                            let score = 90;
+                            submitAction('disband', score, c, 20);
+                        }
+
+                        // 6. Attack
+                        let battleCostPerTurn = Math.ceil(totalSoldiers * 0.005) + (activeC.length * 1);
+                        // 7. Reinforce Move
+                        if (pCommanders.length > 1 && p.rice >= 10) {
+                            let myNeighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId === p.factionId);
+                            myNeighbors.forEach(n => {
+                                let nEnemies = PROVINCES[n.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
+                                if (nEnemies) {
+                                    let nCmdCount = getFactionCommanders(n.id, p.factionId).length;
+                                    let nStrength = getFactionCommanders(n.id, p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
+
+                                    if (nCmdCount === 0 || nStrength < 50) {
+                                        let myEnemies = PROVINCES[p.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
+                                        let mySafety = myEnemies ? 0 : 50;
+
+                                        let score = 40 + mySafety;
+                                        if (nCmdCount === 0) score += 60;
+                                        else if (nStrength < 30) score += 30;
+
+                                        score -= spendingPenalty;
+                                        submitAction('move', score, c, { targetId: n.id });
+                                    }
+                                }
+                            });
+                        }
+                        let neededCarried = battleCostPerTurn * 5;
+                        let neededStoredWar = Math.ceil(neededCarried / 0.3);
+
+                        if (c.soldiers > 15 && p.rice > (safeRice + neededStoredWar) && p.gold > (neededStoredWar + 50)) {
+                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => {
+                                if (n.factionId === p.factionId) return false;
+                                if (p.allies.includes(n.factionId)) return false;
+                                // Vassal constraint: don't attack fellow vassals of same overlord
+                                let myOverlord = getOverlord(p.factionId);
+                                if (myOverlord && getOverlord(n.factionId) === myOverlord) return false;
+                                // Don't attack own overlord (redundant with allies, but safety)
+                                if (myOverlord && n.factionId == myOverlord) return false;
+                                return true;
+                            });
+                            neighbors.forEach(target => {
+                                let totalAtkSoldiers = pCommanders.filter(friend => !friend.acted && friend.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
+                                let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
+
+                                let targetDaimyoProv = mapData.find(m => m.factionId === target.factionId && getFactionCommanders(m.id, target.factionId).some(cmd => cmd.isDaimyo));
+                                let targetDaimyo = targetDaimyoProv ? getFactionCommanders(targetDaimyoProv.id, target.factionId).find(cmd => cmd.isDaimyo) : mapData.filter(m => m.factionId === target.factionId).map(m => getFactionCommanders(m.id, target.factionId)[0]).filter(Boolean)[0];
+
+                                if (targetDaimyo) {
+                                    let rel = getRelation(c.uid, targetDaimyo.uid);
+                                    if (rel > 60) return;
+                                }
+
+                                let atkPower = totalAtkSoldiers * (avgWar / 40);
+
+                                let defPower = getFactionCommanders(target.id, target.factionId).reduce((s, cm) => s + cm.soldiers, 0) + (target.power / 5) + (target.defense);
+                                let ratio = atkPower / (defPower + 1);
+                                if (ratio > 1.0) {
+                                    let score = 100 + (ratio > 1.3 ? 50 : 0);
+                                    if (target.defense < 50) score += 30;
+
+                                    // Vassal bonus: prioritize attacking overlord's enemies
+                                    let myOverlord = getOverlord(p.factionId);
+                                    if (myOverlord) {
+                                        // Check if target is adjacent to overlord's territory
+                                        let overlordProvs = mapData.filter(pp => pp.factionId == myOverlord);
+                                        let adjToOverlord = overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id));
+                                        if (adjToOverlord) score += 40; // Strong bonus for protecting/assisting overlord
+                                    }
+
+                                    let myAllies = p.allies || [];
+                                    if (myAllies.length > 0) {
+                                        let allyAdj = PROVINCES[target.id].adj.some(nid => mapData[nid].factionId !== target.factionId && myAllies.includes(mapData[nid].factionId));
+                                        if (allyAdj) score += 40;
+                                    }
+
+                                    let warRiceC = (p.rice - safeRice) * 0.3;
+                                    let warGoldC = p.gold * 0.3;
+                                    let turnsSustain = Math.min(warRiceC, warGoldC) / (battleCostPerTurn || 1);
+                                    if (turnsSustain > 10) score += 20;
+                                    else if (turnsSustain < 6) score -= 10;
+
+                                    score += Math.random() * 20;
+                                    score += getPolicyBonus('attack');
+
+                                    submitAction('attack', score, c, target);
+                                }
+                            });
+                        }
+                    });
+
+                    // Execute Best Action
+                    if (bestAction.type === 'wait' || bestAction.score < 0) break;
+                    let actor = bestAction.actor;
+
+                    if (bestAction.type === 'attack') {
+                        let target = bestAction.data;
+                        let moving = [actor];
+                        getFactionCommanders(p.id, p.factionId).forEach(friend => {
+                            if (!friend.acted && friend !== actor && friend.soldiers > 10) {
+                                friend.acted = true;
+                                moving.push(friend);
+                            }
+                        });
+
+                        // Move attackers to target province immediately
+                        moving.forEach(b => moveBusho(b, target.id));
+
+                        let cGold = Math.floor(p.gold * 0.3);
+                        let cRice = Math.floor(p.rice * 0.3);
+                        p.gold -= cGold; p.rice = Math.max(0, p.rice - 10 - cRice);
+                        actor.acted = true;
+
+                        // Queue for End-of-Month Resolution
+                        world.pendingBattles.push({
+                            attackers: moving,
+                            targetProvince: target,
+                            carriedGold: cGold,
+                            carriedRice: cRice,
+                            sourceProvince: p,
+                            isCivilWar: false
+                        });
+
+                        updateUI(); // LIVE UPDATE
+                        log(`【AI出陣】${p.name}の${actor.name}軍が${target.name} へ向けて出陣しました。`, 'danger');
+
+                        break;
+                    }
+                    else if (bestAction.type === 'recruit') {
+                        let amount = bestAction.data;
+                        // AI prefers ashigaru when affordable, peasant when gold is low
+                        let usePeasant = p.gold < amount * 3;
+                        let costPerUnit = usePeasant ? 1 : 3;
+                        let cost = amount * costPerUnit;
+                        let popCost = amount * 100;
+
+                        if (p.gold >= cost && p.population >= popCost) {
+                            p.gold -= cost;
+                            p.population -= popCost;
+
+                            // Blend troop loyalty
+                            let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
+                            let oldMorale = actor.morale || 50;
+                            let oldSoldiers = actor.soldiers;
+
+                            if (usePeasant) {
+                                actor.troops.peasant = (actor.troops.peasant || 0) + amount;
+                            } else {
+                                actor.troops.inf += amount;
+                            }
+                            actor.soldiers += amount;
+                            actor.morale = Math.round((oldSoldiers * oldMorale + amount * newRecMorale) / actor.soldiers);
+
+                            // Loyalty calc
+                            let totalSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
+                            let milPop = totalSoldiers * 100;
+                            let ratio = milPop / (p.population || 1);
+                            let drop = Math.ceil(ratio * 15);
+                            p.civil_loyalty = Math.max(0, p.civil_loyalty - drop);
+
+                            let typeLabel = usePeasant ? '農兵' : '足軽';
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${popCost} 民忠-${drop})`, 'info');
+                            updateUI();
+                        }
+                    }
+                    else if (bestAction.type === 'charity') {
+                        p.rice -= 100;
+                        p.civil_loyalty = Math.min(100, p.civil_loyalty + 15);
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が施しを実行(民忠回復)`, 'info');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'farm') {
+                        let hidenBonus = 1 + ((p.hiden || 0) / 200);
+                        let gain = Math.floor((actor.int / 10) * getTerrainEconomicMod(p.terrain, 'farm') * hidenBonus);
+                        p.gold -= 20; p.power += gain; actor.acted = true;
+                        log(`[AI] ${actor.name} が開墾を実行(石高 + ${gain})`, 'info');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'commerce') {
+                        let hidenBonus = 1 + ((p.hiden || 0) / 200);
+                        let gain = Math.floor((actor.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce') * hidenBonus);
+                        p.gold -= 20; p.commerce += gain; actor.acted = true;
+                        log(`[AI] ${actor.name} が商業発展を実行(商値 + ${gain})`, 'info');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'kufu') {
+                        let cost = 30;
+                        if (p.gold >= cost) {
+                            p.gold -= cost;
+                            let gain = Math.floor(actor.int * 0.15) + Math.floor(Math.random() * 5);
+                            p.hiden = (p.hiden || 0) + gain;
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${gain})`, 'info');
+                            updateUI();
+                        }
+                    }
+                    else if (bestAction.type === 'suiri') {
+                        let cost = 40;
+                        if (p.gold >= cost) {
+                            p.gold -= cost;
+                            let hidenBonus = 1 + ((p.hiden || 0) / 200);
+                            let gain = Math.floor((Math.floor(actor.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
+                            p.kawayoke = (p.kawayoke || 0) + gain;
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が水利工事を実施(川除 + ${gain})`, 'info');
+                            updateUI();
+                        }
+                    }
+                    else if (bestAction.type === 'train') {
+                        p.gold -= 15;
+                        actor.war = Math.min(100, actor.war + 2);
+                        actor.morale = Math.min(100, actor.morale + 5);
+                        actor.proficiency.inf = Math.min(100, actor.proficiency.inf + 5);
+                        actor.proficiency.cav = Math.min(100, actor.proficiency.cav + 5);
+                        actor.proficiency.gun = Math.min(100, actor.proficiency.gun + 5);
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が訓練を実施(兵忠・練度上昇)`, 'info');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'fortify') {
+                        p.gold -= 40;
+                        let gain = Math.floor(actor.war / 5) + Math.floor(actor.int / 10);
+                        p.defense = Math.min(999, p.defense + gain);
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が普請を実施(城防御 + ${gain})`, 'info');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'succession') {
+                        const oldDaimyo = actor;
+                        const newDaimyo = bestAction.data;
+
+                        if (oldDaimyo && newDaimyo && oldDaimyo.uid !== newDaimyo.uid) {
+                            // 1. Swap Daimyo flags
+                            oldDaimyo.isDaimyo = false;
+                            newDaimyo.isDaimyo = true;
+                            newDaimyo.masterUid = null;
+
+                            // 2. Update faction registry
+                            if (world.factions[p.factionId]) {
+                                world.factions[p.factionId].daimyoUid = newDaimyo.uid;
+                                world.factions[p.factionId].name = newDaimyo.name + "家";
+                            }
+
+                            // 3. Only reassign direct subordinates of old daimyo
+                            oldDaimyo.masterUid = newDaimyo.uid;
+                            allBushos.filter(b => b.factionId === p.factionId && b.status === 'alive' && b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
+                                b.masterUid = newDaimyo.uid;
+                            });
+
+                            oldDaimyo.acted = true;
+                            log(`[AI] 【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
+                            updateUI();
+                        }
+                    }
+                    else if (bestAction.type === 'search') {
+                        p.gold -= 10;
+                        actor.acted = true;
+                        const hiddenBushos = allBushos.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.age >= 15 && !hb.isDiscovered);
+                        const successRate = 0.2 + (actor.int / 100) * 0.6;
+                        if (hiddenBushos.length > 0 && Math.random() < successRate) {
+                            const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
+                            found.isDiscovered = true;
+                            log(`[AI] ${actor.name} が未発見の武将【${found.name}】を見出しました`, 'success');
+                        } else {
+                            log(`[AI] ${actor.name} が尋出を行いましたが、未発見の武将は見つかりませんでした`, 'info');
+                        }
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'hire') {
+                        let ronin = bestAction.data;
+                        let hireCost = ronin.war + ronin.int + ronin.cha;
+                        p.gold -= hireCost;
+                        setBushoFaction(ronin, p.factionId);
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(hireCost)}貫で召抱えました`, 'success');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'market_sell') {
+                        let amount = bestAction.data;
+                        let rate = getMarketRate(actor, p, 'sell');
+                        p.rice -= amount;
+                        p.gold += Math.floor(amount * rate);
+                        actor.acted = true;
+                        log(`[AI] ${actor.name}が米${amount} を売却(金 + ${strKan(amount * rate)}貫)`, 'trade');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'market_buy') {
+                        let amount = bestAction.data;
+                        let rate = getMarketRate(actor, p, 'buy');
+                        let cost = Math.ceil(amount * rate);
+                        p.gold -= cost; p.rice += amount;
+                        actor.acted = true;
+                        log(`[AI] ${actor.name}が米${amount} を購入(金 - ${strKan(cost)}貫)`, 'trade');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'buy_gun') {
+                        let cost = 80;
+                        p.gold -= cost;
+                        p.guns = (p.guns || 0) + 10;
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が鉄砲在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'buy_horse') {
+                        let cost = 50;
+                        p.gold -= cost;
+                        p.horses = (p.horses || 0) + 10;
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が騎馬在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'equip_gun') {
+                        let num = 10;
+                        p.guns = Math.max(0, (p.guns || 0) - num);
+                        actor.troops.inf = Math.max(0, actor.troops.inf - num);
+                        actor.troops.gun += num;
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が鉄砲を装備(在庫 - 10)`, 'info');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'equip_horse') {
+                        let num = 10;
+                        p.horses = Math.max(0, (p.horses || 0) - num);
+                        actor.troops.inf = Math.max(0, actor.troops.inf - num);
+                        actor.troops.cav += num;
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が騎馬を装備(在庫 - 10)`, 'info');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'reward') {
+                        p.gold -= 50;
+                        let leader = getDaimyo(p.factionId);
+                        let bonus = 0;
+                        if (leader) {
+                            bonus = 10 + Math.floor(leader.cha / 20);
+                            modRelation(actor.uid, leader.uid, bonus);
+                        }
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} への恩賞(忠誠 + ${bonus})`, 'info');
+                        updateUI(); // LIVE UPDATE
+                    }
+                    else if (bestAction.type === 'alliance') {
+                        p.gold -= 150;
+                        let targetFactionId = bestAction.data;
+
+                        let targetDaimyo = getDaimyo(targetFactionId);
+                        let targetP = mapData.find(pr => pr.factionId === targetFactionId);
+
+                        if (targetP && targetDaimyo) {
+                            let dist = world.getProvinceDistance(p.id, targetP.id);
+                            let delay = Math.max(1, dist);
+
+                            world.queueMail({
+                                type: 'alliance_req',
+                                fromFactionId: p.factionId,
+                                fromProvId: p.id,
+                                toFactionId: targetFactionId,
+                                toProvId: targetP.id,
+                                actorUid: actor.uid,
+                                targetUid: targetDaimyo.uid,
+                                data: {}
+                            }, delay);
+                            log(`[AI] ${actor.name} が ${getFactionName(targetFactionId)} へ同盟打診の使者を送りました。`, 'info');
+                        }
+                        actor.acted = true;
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'gift') {
+                        let { target, amount } = bestAction.data;
+                        p.gold -= amount;
+
+                        let targetP = mapData.find(pr => getCommanders(pr.id).includes(target));
+
+                        if (targetP) {
+                            let dist = world.getProvinceDistance(p.id, targetP.id);
+                            let delay = Math.max(1, dist);
+
+                            world.queueMail({
+                                type: 'gift',
+                                fromFactionId: p.factionId,
+                                fromProvId: p.id,
+                                toFactionId: targetP.factionId,
+                                toProvId: targetP.id,
+                                actorUid: actor.uid,
+                                targetUid: target.uid,
+                                data: { amount: amount, giftType: 'gold' }
+                            }, delay);
+                            log(`[AI] ${actor.name} が ${target.name} (勢力: ${getFactionName(targetP.factionId)}) へ贈物を送りました。`, 'info');
+                        }
+
+                        actor.acted = true;
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'bribe') {
+                        let { target, province } = bestAction.data;
+                        p.gold -= 500;
+
+                        let dist = world.getProvinceDistance(p.id, province.id);
+                        let delay = Math.max(1, dist);
+
+                        world.queueMail({
+                            type: 'bribe_req',
+                            fromFactionId: p.factionId,
+                            fromProvId: p.id,
+                            toFactionId: province.factionId,
+                            toProvId: province.id,
+                            actorUid: actor.uid,
+                            targetUid: target.uid,
+                            data: { amount: 500 }
+                        }, delay);
+                        log(`[AI] ${actor.name} が ${target.name} (勢力: ${getFactionName(province.factionId)}) への引抜工作を開始しました。`, 'info');
+
+                        actor.acted = true;
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'deploy_spy') {
+                        let { targetProvince } = bestAction.data;
+                        p.gold -= 20;
+                        if (!world.enemySpies) world.enemySpies = {};
+                        world.enemySpies[targetProvince.id] = {
+                            factionId: p.factionId,
+                            bushoName: actor.name,
+                            cost: 5,
+                            turnsActive: 0
+                        };
+                        log(`[AI] ${actor.name}(${getFactionName(p.factionId)})が${targetProvince.name}に密偵を派遣しました`, 'info');
+                        actor.acted = true;
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'disband') {
+                        let amount = bestAction.data;
+                        let remaining = amount;
+                        let refundGuns = 0; let refundHorses = 0;
+
+                        let peasReduce = Math.min(remaining, actor.troops.peasant || 0);
+                        actor.troops.peasant = (actor.troops.peasant || 0) - peasReduce; remaining -= peasReduce;
+
+                        let infReduce = Math.min(remaining, actor.troops.inf);
+                        actor.troops.inf -= infReduce; remaining -= infReduce;
+
+                        if (remaining > 0) {
+                            let gunReduce = Math.min(remaining, actor.troops.gun);
+                            actor.troops.gun -= gunReduce; refundGuns = gunReduce; remaining -= gunReduce;
+                        }
+                        if (remaining > 0) {
+                            let cavReduce = Math.min(remaining, actor.troops.cav);
+                            actor.troops.cav -= cavReduce; refundHorses = cavReduce; remaining -= cavReduce;
+                        }
+
+                        if (refundGuns > 0) p.guns = (p.guns || 0) + refundGuns;
+                        if (refundHorses > 0) p.horses = (p.horses || 0) + refundHorses;
+
+                        actor.soldiers -= amount;
+                        p.population += amount * 100;
+                        p.civil_loyalty = Math.min(100, p.civil_loyalty + 5);
+
+                        actor.acted = true;
+                        log(`[AI] ${actor.name} が帰農を実施(兵 - ${amount}, 食料確保)`, 'info');
+                        updateUI();
+                    }
+                    else if (bestAction.type === 'move') {
+                        let targetId = bestAction.data.targetId;
+                        let target = mapData[targetId];
+                        if (target && target.factionId === p.factionId) {
+                            p.rice = Math.max(0, p.rice - 10);
+                            // Move Actor
+                            moveBusho(actor, targetId);
+                            actor.acted = true;
+                            log(`[AI] ${actor.name}が${p.name}から国${targetId} へ移動（防衛強化）`, 'info');
+                            updateUI(); // LIVE UPDATE
+                        }
+                    }
+                }
+            }
+
+            async checkLoyalty() {
+                ensureDaimyoExists();
+
+                // Find all Daimyos first
+                let daimyoMap = {}; // factionId -> {daimyo: Busho, powerTotal: num}
+                mapData.forEach(p => {
+                    if (!daimyoMap[p.factionId]) daimyoMap[p.factionId] = { maxCha: 0, power: 0 };
+                    daimyoMap[p.factionId].power += p.power;
+                    let d = getFactionCommanders(p.id, p.factionId).find(c => c.isDaimyo);
+                    if (d) daimyoMap[p.factionId].daimyo = d;
+                });
+
+                // Check Alliance Expiry
+                if (world.alliances) {
+                    let currentTotal = world.year * 12 + world.month;
+                    world.alliances = world.alliances.filter(a => {
+                        if (a.expires <= currentTotal) {
+                            log(`【同盟満了】${getFactionName(a.f1)}と${getFactionName(a.f2)} の同盟が期限切れとなりました。`, 'info');
+                            // Remove from province allies list
+                            mapData.forEach(p => {
+                                if (p.factionId === a.f1) p.allies = p.allies.filter(id => id !== a.f2);
+                                if (p.factionId === a.f2) p.allies = p.allies.filter(id => id !== a.f1);
+                            });
+                            return false;
+                        }
+                        return true;
+                    });
+                }
+
+                for (let p of mapData) {
+                    let pCommanders = getFactionCommanders(p.id, p.factionId);
+                    for (let idx = 0; idx < pCommanders.length; idx++) {
+                        let c = pCommanders[idx];
+                        if (c.factionId !== p.factionId) continue;
+                        if (getLoyalty(c) > 90) continue; // High loyalty busho safe
+
+                        // 1. 独立 or 国ごと寝返り (Governor & !Daimyo & Low Loyalty)
+                        // Governor is usually first in list (idx === 0) by convention? 
+                        // Let's assume idx 0 is governor for now, or just highest Pol?
+                        // Original code used idx === 0.
+                        if (idx === 0 && !c.isDaimyo && getLoyalty(c) < 40) {
+
+                            // Helper to process subordinates decision
+                            const processSubordinatesDecision = (gov, oldFactionId) => {
+                                let loyalistHaven = mapData.find(m => m.factionId === oldFactionId && m.id !== p.id);
+                                let fleers = [];
+
+                                getFactionCommanders(p.id, oldFactionId).filter(sub => sub !== gov).forEach(sub => {
+                                    // Decision: Stay (Join Gov) vs Flee (Return to Old Lord)
+                                    let oldLord = getDaimyo(oldFactionId);
+                                    let oldLordCha = oldLord ? oldLord.cha : 0;
+                                    let joinScore = gov.cha + sub.amb;
+                                    let fleeScore = oldLordCha + getLoyalty(sub);
+
+                                    if (fleeScore > joinScore && loyalistHaven) {
+                                        fleers.push(sub);
+                                    } else {
+                                        // Stay: Relation resets towards new leader (gov)
+                                        // Gov becomes new factionId/leader
+                                        modRelation(sub.uid, gov.uid, 50);
+                                        // Faction update handled by province flip
+                                        setBushoFaction(sub, gov.factionId);
+                                    }
+                                });
+
+                                // Execute Flees
+                                if (fleers.length > 0) {
+                                    fleers.forEach(f => moveBusho(f, loyalistHaven.id));
+                                    log(`${fleers.length}名の武将は${gov.name} の謀反に加担せず、本国へ逃げ帰りました！`, 'info');
+                                }
+                            };
+
+                            // A. Try Defection (Merge to Neighbor) first
+                            if (c.amb < 80) {
+                                let bestTarget = null;
+                                let maxScore = 0;
+
+                                // Check neighbors
+                                PROVINCES[p.id].adj.forEach(nid => {
+                                    let n = mapData[nid];
+                                    if (n.factionId !== p.factionId) {
+                                        let nDaimyo = getDaimyo(n.factionId);
+                                        if (nDaimyo) {
+                                            let score = nDaimyo.cha + (n.power / 10);
+                                            if (score > 100 && score > maxScore) {
+                                                maxScore = score;
+                                                bestTarget = n;
+                                            }
+                                        }
+                                    }
+                                });
+
+                                if (bestTarget) {
+                                    let oldFactionId = p.factionId;
+                                    p.factionId = bestTarget.factionId; // Province Flip
+
+                                    let newBoss = getDaimyo(bestTarget.factionId);
+                                    if (newBoss) modRelation(c.uid, newBoss.uid, 50);
+
+                                    c.isDaimyo = false;
+                                    setBushoFaction(c, bestTarget.factionId); // Governor joins new faction
+                                    log(`【開城】${p.name}の国守${c.name}は${newBoss ? newBoss.name : '敵'} の威光に降伏！領地を献上しました！`, 'danger');
+
+                                    // Subordinates decide (using oldFactionId)
+                                    // We need to update their factionId to new one OR flee.
+                                    // If they stay, they become new factionId's. 
+                                    // processSubordinatesDecision handles fleeing.
+                                    // Those who stay need setBushoFaction.
+                                    // Actually processSubordinatesDecision logic above assumes they stay with GOV.
+                                    // So we should update their factionId to bestTarget.factionId if they stay.
+                                    // Updated processSubordinatesDecision slightly to rely on gov.factionId?
+                                    // Yes, if we set Gov factionId first.
+                                    processSubordinatesDecision(c, oldFactionId);
+
+                                    // Update stayers to new factionId?
+                                    getFactionCommanders(p.id, oldFactionId).forEach(sub => {
+                                        if (sub.factionId === oldFactionId) setBushoFaction(sub, bestTarget.factionId);
+                                    });
+                                    continue;
+                                }
+                            }
+
+                            // B. Independence (High Ambition)
+                            if (c.amb > 70) {
+                                await triggerRebellionBattle(p, c);
+                                continue;
+                            }
+                        }
+
+                        // 2. 寝返り (Subordinate & Low Loyalty)
+                        if (idx > 0) {
+                            if (getLoyalty(c) < 50 && c.amb > 60) {
+                                let curDaimyo = getDaimyo(p.factionId);
+                                let currentLeaderStats = curDaimyo ? (curDaimyo.cha + p.power / 10) : 0;
+                                let maxScore = currentLeaderStats * 1.5;
+                                let bestTarget = null;
+
+                                PROVINCES[p.id].adj.forEach(nid => {
+                                    let n = mapData[nid];
+                                    if (n.factionId !== p.factionId) {
+                                        let nDaimyo = getDaimyo(n.factionId);
+                                        if (nDaimyo) {
+                                            let score = nDaimyo.cha + (n.power / 10);
+                                            if (score > maxScore) {
+                                                maxScore = score;
+                                                bestTarget = n;
+                                            }
+                                        }
+                                    }
+                                });
+
+                                if (bestTarget) {
+                                    // Defect
+                                    let newBoss = getDaimyo(bestTarget.factionId);
+                                    if (newBoss) modRelation(c.uid, newBoss.uid, 50);
+
+                                    c.isDaimyo = false;
+                                    setBushoFaction(c, bestTarget.factionId);
+                                    moveBusho(c, bestTarget.id);
+
+                                    log(`【離反】${c.name}が${bestTarget.factionId === PLAYER_ID ? '我が軍' : '他国'}の${newBoss ? newBoss.name : '君主'} の魅力に惹かれ寝返りました！`, 'danger');
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         const aiController = new AIController();
@@ -7749,6 +8723,771 @@ class DiplomacyController {
 
 const diplomacyController = new DiplomacyController();
 
+        class BattleController {
+            process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
+                // Apply hierarchy morale bonus before combat
+                if (!resumeData) {
+                    applyHierarchyBonuses(targetProvince.id);
+                    if (sourceProvince) applyHierarchyBonuses(sourceProvince.id);
+                }
+                return new Promise((resolve) => {
+                    if (resumeData) {
+                        // Resume an ongoing war from saved state
+                        battleSystem.resumeBattle(resumeData, targetProvince, sourceProvince, isCivilWar, () => {
+                            resolve();
+                        }, explicitDefenders);
+                    } else {
+                        // All battles are now visual (or Auto-Play visual)
+                        battleSystem.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
+                            resolve();
+                        }, false, explicitDefenders);
+                    }
+                });
+            }
+
+            // DEPRECATED
+            autoResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince) {
+                console.warn("Legacy autoResolve called unexpectedly");
+            }
+
+            async resolvePending() {
+                // First, merge reinforcements: pendingBattles targeting same province as activeWar
+                if (world.activeWars && world.activeWars.length > 0 && world.pendingBattles && world.pendingBattles.length > 0) {
+                    let remainingPending = [];
+                    for (let pb of world.pendingBattles) {
+                        let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
+                        if (existingWar) {
+                            // Merge attackers as new units into the existing war (skip 0-soldier advisors)
+                            pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
+                                existingWar.units.push({
+                                    bushoUid: busho.uid,
+                                    factionId: busho.factionId,
+                                    r: 0, c: 0, // Will be placed by resumeBattle
+                                    hp: busho.soldiers,
+                                    maxHp: busho.soldiers,
+                                    rice: Math.floor(pb.carriedRice / Math.max(1, pb.attackers.length)),
+                                    gold: Math.floor(pb.carriedGold / Math.max(1, pb.attackers.length)),
+                                    type: 'inf', range: 1, move: 2,
+                                    isReinforcement: true // Flag for resumeBattle to place on edge
+                                });
+                            });
+                            log(`【援軍到着】${pb.targetProvince.name}の戦場に${pb.attackers.length}部隊の援軍が合流しました！`, 'success');
+                        } else {
+                            remainingPending.push(pb);
+                        }
+                    }
+                    world.pendingBattles = remainingPending;
+                }
+
+                // Process continuing wars (activeWars)
+                if (world.activeWars && world.activeWars.length > 0) {
+                    let wars = [...world.activeWars];
+                    world.activeWars = []; // Clear before processing (stalemate will re-add)
+
+                    for (let war of wars) {
+                        let targetProv = mapData.find(p => p.id === war.targetProvinceId);
+                        let sourceProv = mapData.find(p => p.id === war.sourceProvinceId);
+                        if (!targetProv || !sourceProv) continue;
+
+                        // Alliance check: if target province is now owned by an ally or self, cancel war
+                        let attackerFactions = [...new Set(war.units.filter(u => u.factionId !== war.targetFactionId).map(u => u.factionId))];
+                        let allAllied = attackerFactions.every(fid => {
+                            if (fid === targetProv.factionId) return true;
+                            let p = mapData.find(mp => mp.factionId === fid);
+                            return p && p.allies.includes(targetProv.factionId);
+                        });
+                        if (allAllied) {
+                            log(`【戦争終結】${targetProv.name}は同盟国の支配下に。戦争は終結しました。`, 'info');
+                            continue;
+                        }
+
+                        // Check if any attackers are still alive
+                        let hasLiveAttackers = war.units.some(u => u.factionId !== war.targetFactionId && u.hp > 0);
+                        if (!hasLiveAttackers) {
+                            log(`【戦争終結】${targetProv.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
+                            continue;
+                        }
+
+                        log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
+                        await this.process([], targetProv, 0, 0, sourceProv, false, null, war);
+                    }
+                }
+
+                if (!world.pendingBattles || world.pendingBattles.length === 0) return;
+
+                // Group by target province IDs to allow joint attacks
+                let battlesByTarget = {};
+                for (let b of world.pendingBattles) {
+                    let tid = b.targetProvince.id;
+                    if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
+                    battlesByTarget[tid].push(b);
+                }
+
+                // Resolve each target sequentially so the UI doesn't overlap
+                for (let tid in battlesByTarget) {
+                    let group = battlesByTarget[tid];
+                    let targetProv = group[0].targetProvince;
+
+                    // Combine attackers, gold, rice
+                    let jointAttackers = [];
+                    let jointGold = 0;
+                    let jointRice = 0;
+                    let primarySource = group[0].sourceProvince;
+
+                    for (let b of group) {
+                        jointAttackers.push(...b.attackers);
+                        jointGold += b.carriedGold;
+                        jointRice += b.carriedRice;
+                    }
+
+                    if (jointAttackers.length > 0) {
+                        log(`【合戦開始】${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
+                        await this.process(jointAttackers, targetProv, jointGold, jointRice, primarySource, false);
+                    }
+                }
+
+                world.pendingBattles = [];
+                updateUI();
+            }
+
+            async triggerRebellion(p, governor) {
+                log(`【謀反】${p.name}で${governor.name} が独立を画策！`, 'danger');
+
+                // 1. Faction Split
+                let rebels = [governor]; // Leader
+                let loyalists = [];
+
+                // Stats
+                // Governor Score: Cha + Ambition (He is Charismatic and Ambitious)
+                let govScore = governor.cha + (governor.amb * 0.5);
+
+                // Old Lord Score
+                let oldDaimyo = getDaimyo(p.factionId);
+                let daimyoScore = oldDaimyo ? (oldDaimyo.cha * 1.5) : 50;
+
+                // Sort subordinates
+                getFactionCommanders(p.id, p.factionId).forEach(sub => {
+                    if (sub === governor) return;
+
+                    // Decision: Ambition vs Loyalty
+                    let rebelAppeal = govScore + (sub.amb * 0.8) + (Math.random() * 40);
+                    let loyalAppeal = daimyoScore + (getLoyalty(sub) * 1.0) + (Math.random() * 40);
+
+                    if (rebelAppeal > loyalAppeal) {
+                        rebels.push(sub);
+                        log(` -> ${sub.name} は謀反に加担しました(野心${sub.amb})`, 'danger');
+                    } else {
+                        loyalists.push(sub);
+                        log(` -> ${sub.name} は忠義を尽くし、鎮圧に向かいます(忠誠${getLoyalty(sub)})`, 'info');
+                    }
+                });
+
+                // 2. Resolve Instant Win (No Loyalists)
+                if (loyalists.length === 0) {
+                    // Instant Independence
+                    let newFactionId = createFaction(governor.uid, governor.name + "軍"); // New Faction via registry
+                    p.factionId = newFactionId;
+                    governor.isDaimyo = true;
+
+                    // Relations set for rebels (High with new boss governor)
+                    // Also set factionId
+                    rebels.forEach(r => {
+                        setBushoFaction(r, newFactionId);
+                        if (r !== governor) modRelation(r.uid, governor.uid, 90);
+                    });
+
+                    log(`${p.name} は完全に制圧され、${governor.name} が独立しました！(忠義の士なし)`, 'danger');
+                    return;
+                }
+
+                // 3. Battle Setup Logic
+                let oldFactionId = p.factionId;
+                // Does Daimyo exist in Loyalists?
+                let daimyoInCastle = loyalists.some(c => c.isDaimyo);
+
+                // Determine Roles
+                let newRebelFactionId = createFaction(governor.uid, governor.name + "軍");
+
+                // Fix loyalist masterUid: if their master joined the rebellion, reassign to daimyo
+                let rebelUids = new Set(rebels.map(r => r.uid));
+                let daimyo = getDaimyo(p.factionId);
+                loyalists.forEach(loy => {
+                    if (loy.masterUid && rebelUids.has(loy.masterUid)) {
+                        loy.masterUid = daimyo ? daimyo.uid : null;
+                    }
+                });
+
+                if (daimyoInCastle) {
+                    // A. Loyalists Defend (Daimyo holds Castle)
+                    // Rebels Attack from within the same province
+                    let attackerList = rebels;
+                    let defenderList = loyalists;
+
+                    // Set rebel faction (no location change - they stay at p.id)
+                    attackerList.forEach(a => {
+                        setBushoFaction(a, newRebelFactionId);
+                    });
+
+                    // Use actual province as rebel source (same province, different factionId)
+                    let rebelSource = { id: p.id, factionId: newRebelFactionId, name: p.name + '(反乱軍)' };
+
+                    // Resources Split (Rebels steal some)
+                    let rebelGold = Math.floor(p.gold * 0.3);
+                    let rebelRice = Math.floor(p.rice * 0.3);
+                    p.gold -= rebelGold; p.rice -= rebelRice;
+
+                    log(`【内乱勃発】鎮圧軍${defenderList.length} 名(城 / 大名) vs 反乱軍${attackerList.length} 名(野戦)`, 'battle');
+
+                    // Rebels Attack, pass explicit defenders to avoid getCommanders including rebels
+                    await this.process(attackerList, p, rebelGold, rebelRice, rebelSource, true, defenderList);
+
+                } else {
+                    // B. Rebels Defend (Governor seized Castle)
+                    // Loyalists Attack from within the same province
+                    let attackerList = loyalists;
+                    let defenderList = rebels;
+
+                    // Flip Faction membership IMMEDIATELY to Rebels (since they hold castle)
+                    p.factionId = newRebelFactionId;
+                    governor.isDaimyo = true;
+
+                    // Update rebel faction membership (no location change)
+                    defenderList.forEach(r => {
+                        setBushoFaction(r, newRebelFactionId);
+                        if (r !== governor) modRelation(r.uid, governor.uid, 90);
+                    });
+
+                    // Loyalists keep oldFactionId and stay at p.id
+                    let loyalistSource = { id: p.id, factionId: oldFactionId, name: p.name + '(鎮圧軍)' };
+
+                    // Resources Split
+                    let loyalGold = Math.floor(p.gold * 0.3);
+                    let loyalRice = Math.floor(p.rice * 0.3);
+                    p.gold -= loyalGold; p.rice -= loyalRice;
+
+                    log(`【内乱勃発】反乱軍${defenderList.length} 名(城) vs 鎮圧軍${attackerList.length} 名(野戦)`, 'battle');
+
+                    // Loyalists Attack, pass explicit defenders to avoid getCommanders mixing factions
+                    await this.process(attackerList, p, loyalGold, loyalRice, loyalistSource, true, defenderList);
+                }
+            }
+        }
+
+        const battleController = new BattleController();
+
+        class ActionController {
+            assign(newMasterUid) {
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                if (!busho || busho.isDaimyo) return;
+                let newMaster = allBushos.find(b => b.uid === newMasterUid);
+                if (!newMaster) return;
+
+                // Prevent circular: check if newMaster is a subordinate of busho
+                function isDescendant(masterUid, targetUid) {
+                    let subs = getSubordinates(masterUid);
+                    for (let s of subs) {
+                        if (s.uid === targetUid) return true;
+                        if (isDescendant(s.uid, targetUid)) return true;
+                    }
+                    return false;
+                }
+                if (isDescendant(busho.uid, newMasterUid)) {
+                    log(`${busho.name}の配下を上司にすることはできません`, 'warning');
+                    return;
+                }
+
+                let oldMaster = busho.masterUid ? allBushos.find(b => b.uid === busho.masterUid) : null;
+                busho.masterUid = newMasterUid;
+
+                log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
+                renderSidebarBushoList(uiState.currentProvince);
+                prepCommand('assign'); // Refresh the assign panel
+            }
+
+            reduceTroops(c, loss) {
+                if (loss <= 0) return;
+                // Cap loss at current soldiers
+                if (loss >= c.soldiers) {
+                    c.soldiers = 0;
+                    c.troops.peasant = 0; c.troops.inf = 0; c.troops.cav = 0; c.troops.gun = 0; c.troops.bow = 0;
+                    return;
+                }
+
+                let total = c.soldiers;
+                let peas = c.troops.peasant || 0;
+                // Calc loss per type (proportional)
+                let lPeas = Math.floor(loss * (peas / total));
+                let lInf = Math.floor(loss * (c.troops.inf / total));
+                let lCav = Math.floor(loss * (c.troops.cav / total));
+                let lGun = Math.floor(loss * (c.troops.gun / total));
+                let lBow = Math.floor(loss * ((c.troops.bow || 0) / total));
+
+                // Remainder handling
+                let sum = lPeas + lInf + lCav + lGun + lBow;
+                let diff = loss - sum;
+
+                // Apply
+                c.troops.peasant = Math.max(0, peas - lPeas);
+                c.troops.inf = Math.max(0, c.troops.inf - lInf);
+                c.troops.cav = Math.max(0, c.troops.cav - lCav);
+                c.troops.gun = Math.max(0, c.troops.gun - lGun);
+                c.troops.bow = Math.max(0, (c.troops.bow || 0) - lBow);
+
+                // Force sync remainder to biggest group
+                if (diff > 0) {
+                    let groups = [
+                        { key: 'peasant', val: c.troops.peasant },
+                        { key: 'inf', val: c.troops.inf },
+                        { key: 'cav', val: c.troops.cav },
+                        { key: 'gun', val: c.troops.gun },
+                        { key: 'bow', val: c.troops.bow || 0 }
+                    ].sort((a, b) => b.val - a.val);
+                    c.troops[groups[0].key] = Math.max(0, c.troops[groups[0].key] - diff);
+                }
+
+                // Recalc total
+                c.soldiers = (c.troops.peasant || 0) + c.troops.inf + c.troops.cav + c.troops.gun + (c.troops.bow || 0);
+            }
+
+            execute() {
+                const p = uiState.currentProvince;
+                let pCommanders = getCommanders(p.id);
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                if (!busho) return;
+                const val = parseInt(document.getElementById('amount-slider') ? document.getElementById('amount-slider').value : 0);
+
+                // Mark wartime busho as having used their wartime action
+                if (isBushoInBattle(busho)) busho.wartimeActed = true;
+
+                if (uiState.pendingCommand === 'succession') {
+                    const oldDaimyo = getDaimyo(PLAYER_ID);
+                    const newDaimyo = busho;
+
+                    if (!oldDaimyo || newDaimyo === oldDaimyo) return; // Failsafe
+
+                    // 1. Swap Daimyo flags
+                    oldDaimyo.isDaimyo = false;
+                    newDaimyo.isDaimyo = true;
+                    newDaimyo.masterUid = null;
+
+                    // 2. Update faction registry
+                    if (world.factions[PLAYER_ID]) {
+                        world.factions[PLAYER_ID].daimyoUid = newDaimyo.uid;
+                        world.factions[PLAYER_ID].name = newDaimyo.name + "家";
+                    }
+
+                    // 3. Only reassign direct subordinates of old daimyo
+                    oldDaimyo.masterUid = newDaimyo.uid;
+                    allBushos.filter(b => b.factionId === PLAYER_ID && b.status === 'alive' && b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
+                        b.masterUid = newDaimyo.uid;
+                    });
+
+                    newDaimyo.acted = true;
+                    log(`【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
+
+                    // Close modal and refresh UI completely
+                    document.getElementById('action-execution-panel').innerHTML = '';
+                }
+                else if (uiState.pendingCommand === 'hire') {
+                    const hireCost = busho.war + busho.int + busho.cha;
+                    if (p.gold < hireCost) { alert(`資金不足(必要${hireCost})`); return; }
+
+                    p.gold -= hireCost;
+                    setBushoFaction(busho, PLAYER_ID);
+                    busho.acted = true;
+                    log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
+                }
+                else if (uiState.pendingCommand === 'search') {
+                    if (p.gold < 10) { alert("資金が足りません。"); return; }
+                    p.gold -= 10;
+                    busho.acted = true;
+
+                    // Find undiscovered bushos in this province
+                    const hiddenBushos = allBushos.filter(c => c.location === p.id && c.status === 'alive' && c.age >= 15 && !c.isDiscovered);
+
+                    // Base chance is 20% + up to 60% based on intelligence
+                    const successRate = 0.2 + (busho.int / 100) * 0.6;
+
+                    if (hiddenBushos.length > 0 && Math.random() < successRate) {
+                        // Pick a random hidden busho
+                        const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
+                        found.isDiscovered = true;
+                        log(`${busho.name}が未発見の武将【${found.name}】を見出しました！（浪人として滞在します）`, 'success');
+                    } else {
+                        log(`${busho.name}が尋出を行いましたが、怪しい人物は見つかりませんでした...（金-10）`, 'info');
+                    }
+                }
+                else if (uiState.pendingCommand === 'recruit') {
+                    let isPeasant = world.recruitType === 'peasant';
+                    // Wartime cost penalty: 2x gold
+                    let isWartime = isBushoInBattle(busho);
+                    let baseGoldPerUnit = isPeasant ? 1 : 3;
+                    let goldMultiplier = isWartime ? baseGoldPerUnit * 2 : baseGoldPerUnit;
+                    const cost = val * goldMultiplier;
+                    const popCost = val * 100;
+
+                    let currentSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
+                    let cap = isWartime ? Math.floor(p.power * 2 / 3) : p.power * 2;
+                    if (currentSoldiers + val > cap) { alert(`兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}`); return; }
+                    if (p.gold < cost) { alert(`金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})`); return; }
+                    if (p.population < popCost) { alert(`人口不足(必要${popCost})`); return; }
+
+                    p.gold -= cost;
+                    p.population -= popCost;
+                    // Blend troop loyalty: new recruits get loyalty from civil_loyalty
+                    let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
+                    let oldSoldiers = busho.soldiers;
+                    let oldMorale = busho.morale || 50;
+
+                    if (isPeasant) {
+                        busho.troops.peasant = (busho.troops.peasant || 0) + val;
+                    } else {
+                        busho.troops.inf += val;
+                    }
+                    busho.soldiers += val;
+                    // Weighted average of existing troop loyalty and new recruit loyalty
+                    busho.morale = Math.round((oldSoldiers * oldMorale + val * newRecMorale) / busho.soldiers);
+
+                    // Loyalty Penalty
+                    let totalSoldiersNew = currentSoldiers + val;
+                    let militaryPop = totalSoldiersNew * 100;
+                    let ratio = militaryPop / (p.population || 1);
+                    let loyaltyDrop = Math.ceil(ratio * 15);
+                    p.civil_loyalty = Math.max(0, p.civil_loyalty - loyaltyDrop);
+
+                    let typeLabel = isPeasant ? '農兵' : '足軽';
+                    busho.acted = true;
+                    log(`${busho.name}: ${typeLabel}徴兵${val} (金-${strKan(cost)} 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
+                }
+                else if (uiState.pendingCommand === 'disband') {
+                    if (val > busho.soldiers) { alert("兵数が足りません"); return; }
+
+                    // Reduce troops in order: Peasant -> Infantry -> Guns -> Cavalry
+                    let remainingDisband = val;
+                    let refundGuns = 0;
+                    let refundHorses = 0;
+
+                    // 0. Reduce Peasants first
+                    let peasReduce = Math.min(remainingDisband, busho.troops.peasant || 0);
+                    busho.troops.peasant = (busho.troops.peasant || 0) - peasReduce;
+                    remainingDisband -= peasReduce;
+
+                    // 1. Reduce Infantry
+                    let infReduce = Math.min(remainingDisband, busho.troops.inf);
+                    busho.troops.inf -= infReduce;
+                    remainingDisband -= infReduce;
+
+                    // 2. Reduce Guns (Refund Stock)
+                    if (remainingDisband > 0) {
+                        let gunReduce = Math.min(remainingDisband, busho.troops.gun);
+                        busho.troops.gun -= gunReduce;
+                        refundGuns = gunReduce;
+                        remainingDisband -= gunReduce;
+                    }
+
+                    // 3. Reduce Cavalry (Refund Stock)
+                    if (remainingDisband > 0) {
+                        let cavReduce = Math.min(remainingDisband, busho.troops.cav);
+                        busho.troops.cav -= cavReduce;
+                        refundHorses = cavReduce;
+                        remainingDisband -= cavReduce;
+                    }
+
+                    // Refund Stock
+                    if (refundGuns > 0) {
+                        p.guns = (p.guns || 0) + refundGuns;
+                    }
+                    if (refundHorses > 0) {
+                        p.horses = (p.horses || 0) + refundHorses;
+                    }
+
+                    busho.soldiers -= val;
+
+                    p.population += val * 100; // Return people (Pop cost was *100)
+                    p.civil_loyalty = Math.min(100, p.civil_loyalty + Math.ceil(val / 10));
+
+                    busho.acted = true;
+                    log(`${busho.name}: 帰農${val} (人口 + ${val * 100}, 民忠回復)`, 'info');
+                }
+                else if (uiState.pendingCommand === 'buy_gun') {
+                    let cost = val * 8;
+                    if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
+                    p.gold -= cost;
+                    p.guns = (p.guns || 0) + val;
+                    busho.acted = true;
+                    log(`${busho.name}: 鉄砲${val} 丁を購入(金 - ${strKan(cost)}貫, 在庫${p.guns})`, 'trade');
+                }
+                else if (uiState.pendingCommand === 'buy_bow') {
+                    let cost = val * 3;
+                    if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
+                    p.gold -= cost;
+                    p.bows = (p.bows || 0) + val;
+                    busho.acted = true;
+                    log(`${busho.name}: 弓矢${val} 張を購入(金 - ${strKan(cost)}貫, 在庫${p.bows})`, 'trade');
+                }
+                else if (uiState.pendingCommand === 'buy_horse') {
+                    let cost = val * 5;
+                    if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
+                    p.gold -= cost;
+                    p.horses = (p.horses || 0) + val;
+                    busho.acted = true;
+                    log(`${busho.name}: 騎馬${val} 頭を購入(金 - ${strKan(cost)}貫, 在庫${p.horses})`, 'trade');
+                }
+                else if (uiState.pendingCommand === 'equip') {
+                    let typeStr = (uiState.marketMode === 'horse') ? '騎馬' : (uiState.marketMode === 'gun') ? '鉄砲' : '弓兵';
+
+                    // Validate if user has enough Infantry
+                    if (val > busho.troops.inf) { alert("足軽が足りません"); return; }
+
+                    // Check Stock
+                    if (uiState.marketMode === 'horse') {
+                        if ((p.horses || 0) < val) { alert(`騎馬在庫が足りません(在庫${p.horses || 0})`); return; }
+                        p.horses -= val;
+                        busho.troops.cav += val;
+                    } else if (uiState.marketMode === 'gun') {
+                        if ((p.guns || 0) < val) { alert(`鉄砲在庫が足りません(在庫${p.guns || 0})`); return; }
+                        p.guns -= val;
+                        busho.troops.gun += val;
+                    } else if (uiState.marketMode === 'bow') {
+                        if ((p.bows || 0) < val) { alert(`弓矢在庫が足りません(在庫${p.bows || 0})`); return; }
+                        p.bows -= val;
+                        busho.troops.bow += val;
+                    }
+
+                    busho.troops.inf -= val;
+                    busho.acted = true;
+                    log(`${busho.name}: 足軽${val}名を${typeStr}隊に編成(在庫消費)`, 'trade');
+                }
+                else if (uiState.pendingCommand === 'market') {
+                    if (uiState.marketMode === 'sell') {
+                        if (p.rice < val) return;
+                        // Rate logic depending on Commerce and Int
+                        let rate = getMarketRate(busho, p, 'sell');
+                        p.rice -= val;
+                        let gain = Math.floor(val * rate);
+                        p.gold += gain;
+                        busho.acted = true;
+                        log(`${busho.name}: 米${val} 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(gain)}貫 獲得`, 'trade');
+                    } else {
+                        // Buy
+                        let rate = getMarketRate(busho, p, 'buy');
+                        let cost = Math.ceil(val * rate);
+                        if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
+                        p.gold -= cost;
+                        p.rice += val;
+                        busho.acted = true;
+                        log(`${busho.name}: 米${val} 購入(レート${rate.toFixed(2)}) < - 金 ${strKan(cost)}貫 支払`, 'trade');
+                    }
+                }
+                else if (uiState.pendingCommand === 'commerce') {
+                    let cost = val;
+                    if (p.gold < cost) { alert("金不足"); return; }
+                    let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce');
+                    let popBonus = 1 + (p.population / 50000);
+                    let hidenBonus = 1 + ((p.hiden || 0) / 200); // Effect of Tech
+                    let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus);
+                    p.gold -= cost; p.commerce = p.commerce + gain; busho.acted = true;
+                    log(`${busho.name}: 商業発展(投資${cost}) 商値 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
+
+                }
+                else if (uiState.pendingCommand === 'fortify') {
+                    if (p.gold < 40) { alert("金不足"); return; }
+                    let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
+                    p.gold -= 40; p.defense = Math.min(999, p.defense + gain); busho.acted = true;
+                    log(`${busho.name}: 普請実施 (城防御 + ${gain}, 金 - 40)`, 'success');
+                }
+                else if (uiState.pendingCommand === 'kufu') {
+                    const cost = 30;
+                    if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
+                    p.gold -= cost;
+
+                    let gain = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
+                    p.hiden = (p.hiden || 0) + gain;
+
+                    busho.acted = true;
+                    log(`${busho.name}: 工夫を実施 (秘伝 + ${gain}, 金 - ${strKan(cost)}貫)`, 'success');
+                }
+                else if (uiState.pendingCommand === 'suiri') {
+                    const cost = 40;
+                    if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
+                    p.gold -= cost;
+
+                    let hidenBonus = 1 + ((p.hiden || 0) / 200);
+                    let gain = Math.floor((Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
+                    p.kawayoke = (p.kawayoke || 0) + gain;
+
+                    busho.acted = true;
+                    log(`${busho.name}: 水利工事を実施 (川除 + ${gain}, 金 - ${strKan(cost)}貫, 秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
+                }
+                else if (uiState.pendingCommand === 'farm') {
+                    let cost = val;
+                    if (p.gold < cost) { alert("金不足"); return; }
+                    let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'farm');
+                    let popBonus = 1 + (p.population / 50000);
+                    let hidenBonus = 1 + ((p.hiden || 0) / 200);
+                    let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus); // Scale with investment
+                    p.gold -= cost; p.power += gain; busho.acted = true;
+                    log(`${busho.name}: 開墾(投資${cost}) 石高 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
+                }
+                else if (uiState.pendingCommand === 'train') {
+                    if (p.gold < 15) { alert("金不足"); return; }
+                    p.gold -= 15;
+                    busho.war = Math.min(100, busho.war + 2);
+                    let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (busho.morale || 50) / 100)));
+                    busho.morale = Math.min(100, busho.morale + loyaltyBonus);
+                    busho.proficiency.inf = Math.min(100, busho.proficiency.inf + 2);
+                    busho.proficiency.cav = Math.min(100, busho.proficiency.cav + 2);
+                    busho.proficiency.gun = Math.min(100, busho.proficiency.gun + 2);
+                    busho.acted = true;
+                    log(`${busho.name}: 訓練実施(武力 / 兵忠+${loyaltyBonus} / 練度UP)`, 'success');
+                }
+                else if (uiState.pendingCommand === 'charity') {
+                    if (p.rice < val) { alert("米不足"); return; }
+                    p.rice -= val;
+                    // Gain = 0.2 per unit. floor(val/5).
+                    let gain = Math.floor(val / 5);
+                    if (gain < 1 && val > 0) gain = 1; // Min 1
+
+                    // Bonus from Cha
+                    gain += Math.floor(busho.cha / 20);
+
+                    p.civil_loyalty = Math.min(100, p.civil_loyalty + gain);
+                    busho.acted = true;
+                    log(`${busho.name}: 施しを実施(米${val}) 民忠 + ${gain} `, 'success');
+                }
+                else if (uiState.pendingCommand === 'reward') {
+                    if (p.gold < val) { alert("金不足"); return; }
+                    p.gold -= val;
+                    // Gain = val / 5
+                    let gain = Math.floor(val / 5);
+                    if (gain < 1 && val > 0) gain = 1;
+
+                    let daimyo = getDaimyo(p.factionId);
+                    if (daimyo) {
+                        modRelation(busho.uid, daimyo.uid, gain);
+                        // Also boost slightly with player daimyo if player is NOT the faction leader?
+                        // But in this game Player = Faction Leader usually.
+                    }
+
+                    // Troop loyalty also increases from reward
+                    busho.morale = Math.min(100, (busho.morale || 50) + 3);
+                    busho.acted = true;
+                    log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠+${gain} 兵忠+3`, 'success');
+                }
+
+                updateUI();
+                if (uiState.currentProvince) {
+                    // Refresh sidebar
+                    updateSidebarProvince(uiState.currentProvince);
+                    if (uiState.currentProvince.factionId === PLAYER_ID) {
+                        renderSidebarBushoList(uiState.currentProvince);
+                        hideSidebarCommands();
+                    }
+                    renderCommandPanel(uiState.currentProvince);
+                    // Refresh province dashboard stats in the modal
+                    const p = uiState.currentProvince;
+                    const el = (id) => document.getElementById(id);
+                    if (el('dash-gold')) el('dash-gold').innerText = strKan(p.gold) + '貫';
+                    if (el('dash-rice')) el('dash-rice').innerText = p.rice + '石';
+                    if (el('dash-soldiers')) el('dash-soldiers').innerText = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
+                    if (el('dash-power')) el('dash-power').innerText = p.power;
+                    if (el('dash-commerce')) el('dash-commerce').innerText = p.commerce;
+                    if (el('dash-guns')) el('dash-guns').innerText = p.guns || 0;
+                    if (el('dash-horses')) el('dash-horses').innerText = p.horses || 0;
+                    if (el('dash-bows')) el('dash-bows').innerText = p.bows || 0;
+                }
+            }
+
+            move() {
+                const checkboxes = document.querySelectorAll('.move-follower:checked');
+                uiState.followers = Array.from(checkboxes).map(cb => cb.value);
+                world.valGold = parseInt(document.getElementById('ms-gold').value);
+                world.valRice = parseInt(document.getElementById('ms-rice').value);
+
+                closeModal();
+                uiState.selectingTarget = true;
+                uiState.sourceProvinceId = uiState.currentProvince.id;
+                let activeBusho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                log(`${activeBusho ? activeBusho.name : '?'} 隊、出撃先を選択せよ`, 'info');
+                updateUI();
+            }
+
+            targetClick(target) {
+
+                if (world.commandType === 'gift') {
+                    uiState.selectingTarget = false;
+                    world.commandType = null;
+                    const source = mapData[uiState.sourceProvinceId];
+
+                    if (target.factionId === source.factionId) { alert("自国へは送れません"); updateUI(); return; }
+                    if (target.factionId == null) { alert("中立地帯へは送れません"); updateUI(); return; }
+
+                    // USER REQUEST: Gift is Busho-to-Busho
+                    // We need to pick a target busho.
+                    // We have target province 'target'.
+                    // Let's show a modal or overlay to pick a busho from 'target.commanders'.
+
+                    let amount = world.giftAmount;
+                    let type = world.giftType;
+                    let boost = 0;
+                    if (type === 'gold' || type === 'rice') boost = Math.ceil(amount / 50);
+                    else boost = Math.ceil(amount / 5);
+                    if (boost < 1) boost = 1;
+
+                    let sender = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                    showBushoSelectorForGift(target, sender, amount, type, boost);
+                    return;
+                }
+
+                uiState.selectingTarget = false;
+                const source = mapData[uiState.sourceProvinceId];
+                let uids = [uiState.activeBushoUid, ...uiState.followers];
+
+                let movingBushos = [];
+                uids.forEach(uid => {
+                    let b = allBushos.find(bb => bb.uid === uid);
+                    if (b) {
+                        b.acted = true;
+                        // inBattle status is now derived dynamically by isBushoInBattle()
+                        movingBushos.push(b);
+                    }
+                });
+                // movingBushos.reverse(); // No longer needed for array splice order
+
+                // コスト
+                source.rice -= 10; source.gold -= world.valGold; source.rice -= world.valRice;
+
+                if (target.factionId === PLAYER_ID || source.allies.includes(target.factionId)) {
+                    // Move to own or allied territory
+                    movingBushos.forEach(b => moveBusho(b, target.id));
+
+                    target.gold += world.valGold; target.rice += world.valRice;
+                    log(`武将${movingBushos.length}名が${target.name} へ移動完了。`, 'success');
+                    updateUI();
+                } else {
+                    // Move attackers to target province immediately
+                    movingBushos.forEach(b => moveBusho(b, target.id));
+
+                    // Queue for End-of-Month Resolution
+                    world.pendingBattles.push({
+                        attackers: movingBushos,
+                        targetProvince: target,
+                        carriedGold: world.valGold,
+                        carriedRice: world.valRice,
+                        sourceProvince: source,
+                        isCivilWar: false
+                    });
+                    log(`【出陣】武将${movingBushos.length}名が${target.name} へ向けて出陣しました。戦闘は月末に行われます。`, 'info');
+                    updateUI();
+                }
+            }
+
+        }
+
+        const actionController = new ActionController();
+
+
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -8024,33 +9763,8 @@ const diplomacyController = new DiplomacyController();
         // Legacy wrapper → SpyController.counterEspionage
         function executeCounterEspionage(provinceId) { spyController.counterEspionage(provinceId); }
 
-        function executeAssign(newMasterUid) {
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            if (!busho || busho.isDaimyo) return;
-            let newMaster = allBushos.find(b => b.uid === newMasterUid);
-            if (!newMaster) return;
-
-            // Prevent circular: check if newMaster is a subordinate of busho
-            function isDescendant(masterUid, targetUid) {
-                let subs = getSubordinates(masterUid);
-                for (let s of subs) {
-                    if (s.uid === targetUid) return true;
-                    if (isDescendant(s.uid, targetUid)) return true;
-                }
-                return false;
-            }
-            if (isDescendant(busho.uid, newMasterUid)) {
-                log(`${busho.name}の配下を上司にすることはできません`, 'warning');
-                return;
-            }
-
-            let oldMaster = busho.masterUid ? allBushos.find(b => b.uid === busho.masterUid) : null;
-            busho.masterUid = newMasterUid;
-
-            log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
-            renderSidebarBushoList(uiState.currentProvince);
-            prepCommand('assign'); // Refresh the assign panel
-        }
+        // Legacy wrapper → ActionController.assign
+        function executeAssign(newMasterUid) { actionController.assign(newMasterUid); }
 
         function renderSidebarBushoList(p) {
             const section = document.getElementById('sidebar-busho-section');
@@ -8465,50 +10179,8 @@ const diplomacyController = new DiplomacyController();
             return "🦶";
         }
 
-        function reduceTroops(c, loss) {
-            if (loss <= 0) return;
-            // Cap loss at current soldiers
-            if (loss >= c.soldiers) {
-                c.soldiers = 0;
-                c.troops.peasant = 0; c.troops.inf = 0; c.troops.cav = 0; c.troops.gun = 0; c.troops.bow = 0;
-                return;
-            }
-
-            let total = c.soldiers;
-            let peas = c.troops.peasant || 0;
-            // Calc loss per type (proportional)
-            let lPeas = Math.floor(loss * (peas / total));
-            let lInf = Math.floor(loss * (c.troops.inf / total));
-            let lCav = Math.floor(loss * (c.troops.cav / total));
-            let lGun = Math.floor(loss * (c.troops.gun / total));
-            let lBow = Math.floor(loss * ((c.troops.bow || 0) / total));
-
-            // Remainder handling
-            let sum = lPeas + lInf + lCav + lGun + lBow;
-            let diff = loss - sum;
-
-            // Apply
-            c.troops.peasant = Math.max(0, peas - lPeas);
-            c.troops.inf = Math.max(0, c.troops.inf - lInf);
-            c.troops.cav = Math.max(0, c.troops.cav - lCav);
-            c.troops.gun = Math.max(0, c.troops.gun - lGun);
-            c.troops.bow = Math.max(0, (c.troops.bow || 0) - lBow);
-
-            // Force sync remainder to biggest group
-            if (diff > 0) {
-                let groups = [
-                    { key: 'peasant', val: c.troops.peasant },
-                    { key: 'inf', val: c.troops.inf },
-                    { key: 'cav', val: c.troops.cav },
-                    { key: 'gun', val: c.troops.gun },
-                    { key: 'bow', val: c.troops.bow || 0 }
-                ].sort((a, b) => b.val - a.val);
-                c.troops[groups[0].key] = Math.max(0, c.troops[groups[0].key] - diff);
-            }
-
-            // Recalc total
-            c.soldiers = (c.troops.peasant || 0) + c.troops.inf + c.troops.cav + c.troops.gun + (c.troops.bow || 0);
-        }
+        // Legacy wrapper → ActionController.reduceTroops
+        function reduceTroops(c, loss) { actionController.reduceTroops(c, loss); }
 
         function renderBushoList() {
             const container = document.getElementById('busho-list-container');
@@ -9233,354 +10905,8 @@ const diplomacyController = new DiplomacyController();
             new Clan(fallenFactionId).handleConquest(new Clan(conquerorFactionId));
         }
 
-        function executeAction() {
-            const p = uiState.currentProvince;
-            let pCommanders = getCommanders(p.id);
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            if (!busho) return;
-            const val = parseInt(document.getElementById('amount-slider') ? document.getElementById('amount-slider').value : 0);
-
-            // Mark wartime busho as having used their wartime action
-            if (isBushoInBattle(busho)) busho.wartimeActed = true;
-
-            if (uiState.pendingCommand === 'succession') {
-                const oldDaimyo = getDaimyo(PLAYER_ID);
-                const newDaimyo = busho;
-
-                if (!oldDaimyo || newDaimyo === oldDaimyo) return; // Failsafe
-
-                // 1. Swap Daimyo flags
-                oldDaimyo.isDaimyo = false;
-                newDaimyo.isDaimyo = true;
-                newDaimyo.masterUid = null;
-
-                // 2. Update faction registry
-                if (world.factions[PLAYER_ID]) {
-                    world.factions[PLAYER_ID].daimyoUid = newDaimyo.uid;
-                    world.factions[PLAYER_ID].name = newDaimyo.name + "家";
-                }
-
-                // 3. Only reassign direct subordinates of old daimyo
-                oldDaimyo.masterUid = newDaimyo.uid;
-                allBushos.filter(b => b.factionId === PLAYER_ID && b.status === 'alive' && b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
-                    b.masterUid = newDaimyo.uid;
-                });
-
-                newDaimyo.acted = true;
-                log(`【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
-
-                // Close modal and refresh UI completely
-                document.getElementById('action-execution-panel').innerHTML = '';
-            }
-            else if (uiState.pendingCommand === 'hire') {
-                const hireCost = busho.war + busho.int + busho.cha;
-                if (p.gold < hireCost) { alert(`資金不足(必要${hireCost})`); return; }
-
-                p.gold -= hireCost;
-                setBushoFaction(busho, PLAYER_ID);
-                busho.acted = true;
-                log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
-            }
-            else if (uiState.pendingCommand === 'search') {
-                if (p.gold < 10) { alert("資金が足りません。"); return; }
-                p.gold -= 10;
-                busho.acted = true;
-
-                // Find undiscovered bushos in this province
-                const hiddenBushos = allBushos.filter(c => c.location === p.id && c.status === 'alive' && c.age >= 15 && !c.isDiscovered);
-
-                // Base chance is 20% + up to 60% based on intelligence
-                const successRate = 0.2 + (busho.int / 100) * 0.6;
-
-                if (hiddenBushos.length > 0 && Math.random() < successRate) {
-                    // Pick a random hidden busho
-                    const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
-                    found.isDiscovered = true;
-                    log(`${busho.name}が未発見の武将【${found.name}】を見出しました！（浪人として滞在します）`, 'success');
-                } else {
-                    log(`${busho.name}が尋出を行いましたが、怪しい人物は見つかりませんでした...（金-10）`, 'info');
-                }
-            }
-            else if (uiState.pendingCommand === 'recruit') {
-                let isPeasant = world.recruitType === 'peasant';
-                // Wartime cost penalty: 2x gold
-                let isWartime = isBushoInBattle(busho);
-                let baseGoldPerUnit = isPeasant ? 1 : 3;
-                let goldMultiplier = isWartime ? baseGoldPerUnit * 2 : baseGoldPerUnit;
-                const cost = val * goldMultiplier;
-                const popCost = val * 100;
-
-                let currentSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
-                let cap = isWartime ? Math.floor(p.power * 2 / 3) : p.power * 2;
-                if (currentSoldiers + val > cap) { alert(`兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}`); return; }
-                if (p.gold < cost) { alert(`金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})`); return; }
-                if (p.population < popCost) { alert(`人口不足(必要${popCost})`); return; }
-
-                p.gold -= cost;
-                p.population -= popCost;
-                // Blend troop loyalty: new recruits get loyalty from civil_loyalty
-                let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
-                let oldSoldiers = busho.soldiers;
-                let oldMorale = busho.morale || 50;
-
-                if (isPeasant) {
-                    busho.troops.peasant = (busho.troops.peasant || 0) + val;
-                } else {
-                    busho.troops.inf += val;
-                }
-                busho.soldiers += val;
-                // Weighted average of existing troop loyalty and new recruit loyalty
-                busho.morale = Math.round((oldSoldiers * oldMorale + val * newRecMorale) / busho.soldiers);
-
-                // Loyalty Penalty
-                let totalSoldiersNew = currentSoldiers + val;
-                let militaryPop = totalSoldiersNew * 100;
-                let ratio = militaryPop / (p.population || 1);
-                let loyaltyDrop = Math.ceil(ratio * 15);
-                p.civil_loyalty = Math.max(0, p.civil_loyalty - loyaltyDrop);
-
-                let typeLabel = isPeasant ? '農兵' : '足軽';
-                busho.acted = true;
-                log(`${busho.name}: ${typeLabel}徴兵${val} (金-${strKan(cost)} 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
-            }
-            else if (uiState.pendingCommand === 'disband') {
-                if (val > busho.soldiers) { alert("兵数が足りません"); return; }
-
-                // Reduce troops in order: Peasant -> Infantry -> Guns -> Cavalry
-                let remainingDisband = val;
-                let refundGuns = 0;
-                let refundHorses = 0;
-
-                // 0. Reduce Peasants first
-                let peasReduce = Math.min(remainingDisband, busho.troops.peasant || 0);
-                busho.troops.peasant = (busho.troops.peasant || 0) - peasReduce;
-                remainingDisband -= peasReduce;
-
-                // 1. Reduce Infantry
-                let infReduce = Math.min(remainingDisband, busho.troops.inf);
-                busho.troops.inf -= infReduce;
-                remainingDisband -= infReduce;
-
-                // 2. Reduce Guns (Refund Stock)
-                if (remainingDisband > 0) {
-                    let gunReduce = Math.min(remainingDisband, busho.troops.gun);
-                    busho.troops.gun -= gunReduce;
-                    refundGuns = gunReduce;
-                    remainingDisband -= gunReduce;
-                }
-
-                // 3. Reduce Cavalry (Refund Stock)
-                if (remainingDisband > 0) {
-                    let cavReduce = Math.min(remainingDisband, busho.troops.cav);
-                    busho.troops.cav -= cavReduce;
-                    refundHorses = cavReduce;
-                    remainingDisband -= cavReduce;
-                }
-
-                // Refund Stock
-                if (refundGuns > 0) {
-                    p.guns = (p.guns || 0) + refundGuns;
-                }
-                if (refundHorses > 0) {
-                    p.horses = (p.horses || 0) + refundHorses;
-                }
-
-                busho.soldiers -= val;
-
-                p.population += val * 100; // Return people (Pop cost was *100)
-                p.civil_loyalty = Math.min(100, p.civil_loyalty + Math.ceil(val / 10));
-
-                busho.acted = true;
-                log(`${busho.name}: 帰農${val} (人口 + ${val * 100}, 民忠回復)`, 'info');
-            }
-            else if (uiState.pendingCommand === 'buy_gun') {
-                let cost = val * 8;
-                if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
-                p.gold -= cost;
-                p.guns = (p.guns || 0) + val;
-                busho.acted = true;
-                log(`${busho.name}: 鉄砲${val} 丁を購入(金 - ${strKan(cost)}貫, 在庫${p.guns})`, 'trade');
-            }
-            else if (uiState.pendingCommand === 'buy_bow') {
-                let cost = val * 3;
-                if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
-                p.gold -= cost;
-                p.bows = (p.bows || 0) + val;
-                busho.acted = true;
-                log(`${busho.name}: 弓矢${val} 張を購入(金 - ${strKan(cost)}貫, 在庫${p.bows})`, 'trade');
-            }
-            else if (uiState.pendingCommand === 'buy_horse') {
-                let cost = val * 5;
-                if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
-                p.gold -= cost;
-                p.horses = (p.horses || 0) + val;
-                busho.acted = true;
-                log(`${busho.name}: 騎馬${val} 頭を購入(金 - ${strKan(cost)}貫, 在庫${p.horses})`, 'trade');
-            }
-            else if (uiState.pendingCommand === 'equip') {
-                let typeStr = (uiState.marketMode === 'horse') ? '騎馬' : (uiState.marketMode === 'gun') ? '鉄砲' : '弓兵';
-
-                // Validate if user has enough Infantry
-                if (val > busho.troops.inf) { alert("足軽が足りません"); return; }
-
-                // Check Stock
-                if (uiState.marketMode === 'horse') {
-                    if ((p.horses || 0) < val) { alert(`騎馬在庫が足りません(在庫${p.horses || 0})`); return; }
-                    p.horses -= val;
-                    busho.troops.cav += val;
-                } else if (uiState.marketMode === 'gun') {
-                    if ((p.guns || 0) < val) { alert(`鉄砲在庫が足りません(在庫${p.guns || 0})`); return; }
-                    p.guns -= val;
-                    busho.troops.gun += val;
-                } else if (uiState.marketMode === 'bow') {
-                    if ((p.bows || 0) < val) { alert(`弓矢在庫が足りません(在庫${p.bows || 0})`); return; }
-                    p.bows -= val;
-                    busho.troops.bow += val;
-                }
-
-                busho.troops.inf -= val;
-                busho.acted = true;
-                log(`${busho.name}: 足軽${val}名を${typeStr}隊に編成(在庫消費)`, 'trade');
-            }
-            else if (uiState.pendingCommand === 'market') {
-                if (uiState.marketMode === 'sell') {
-                    if (p.rice < val) return;
-                    // Rate logic depending on Commerce and Int
-                    let rate = getMarketRate(busho, p, 'sell');
-                    p.rice -= val;
-                    let gain = Math.floor(val * rate);
-                    p.gold += gain;
-                    busho.acted = true;
-                    log(`${busho.name}: 米${val} 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(gain)}貫 獲得`, 'trade');
-                } else {
-                    // Buy
-                    let rate = getMarketRate(busho, p, 'buy');
-                    let cost = Math.ceil(val * rate);
-                    if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
-                    p.gold -= cost;
-                    p.rice += val;
-                    busho.acted = true;
-                    log(`${busho.name}: 米${val} 購入(レート${rate.toFixed(2)}) < - 金 ${strKan(cost)}貫 支払`, 'trade');
-                }
-            }
-            else if (uiState.pendingCommand === 'commerce') {
-                let cost = val;
-                if (p.gold < cost) { alert("金不足"); return; }
-                let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce');
-                let popBonus = 1 + (p.population / 50000);
-                let hidenBonus = 1 + ((p.hiden || 0) / 200); // Effect of Tech
-                let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus);
-                p.gold -= cost; p.commerce = p.commerce + gain; busho.acted = true;
-                log(`${busho.name}: 商業発展(投資${cost}) 商値 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
-
-            }
-            else if (uiState.pendingCommand === 'fortify') {
-                if (p.gold < 40) { alert("金不足"); return; }
-                let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
-                p.gold -= 40; p.defense = Math.min(999, p.defense + gain); busho.acted = true;
-                log(`${busho.name}: 普請実施 (城防御 + ${gain}, 金 - 40)`, 'success');
-            }
-            else if (uiState.pendingCommand === 'kufu') {
-                const cost = 30;
-                if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
-                p.gold -= cost;
-
-                let gain = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
-                p.hiden = (p.hiden || 0) + gain;
-
-                busho.acted = true;
-                log(`${busho.name}: 工夫を実施 (秘伝 + ${gain}, 金 - ${strKan(cost)}貫)`, 'success');
-            }
-            else if (uiState.pendingCommand === 'suiri') {
-                const cost = 40;
-                if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
-                p.gold -= cost;
-
-                let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                let gain = Math.floor((Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
-                p.kawayoke = (p.kawayoke || 0) + gain;
-
-                busho.acted = true;
-                log(`${busho.name}: 水利工事を実施 (川除 + ${gain}, 金 - ${strKan(cost)}貫, 秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
-            }
-            else if (uiState.pendingCommand === 'farm') {
-                let cost = val;
-                if (p.gold < cost) { alert("金不足"); return; }
-                let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'farm');
-                let popBonus = 1 + (p.population / 50000);
-                let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus); // Scale with investment
-                p.gold -= cost; p.power += gain; busho.acted = true;
-                log(`${busho.name}: 開墾(投資${cost}) 石高 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
-            }
-            else if (uiState.pendingCommand === 'train') {
-                if (p.gold < 15) { alert("金不足"); return; }
-                p.gold -= 15;
-                busho.war = Math.min(100, busho.war + 2);
-                let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (busho.morale || 50) / 100)));
-                busho.morale = Math.min(100, busho.morale + loyaltyBonus);
-                busho.proficiency.inf = Math.min(100, busho.proficiency.inf + 2);
-                busho.proficiency.cav = Math.min(100, busho.proficiency.cav + 2);
-                busho.proficiency.gun = Math.min(100, busho.proficiency.gun + 2);
-                busho.acted = true;
-                log(`${busho.name}: 訓練実施(武力 / 兵忠+${loyaltyBonus} / 練度UP)`, 'success');
-            }
-            else if (uiState.pendingCommand === 'charity') {
-                if (p.rice < val) { alert("米不足"); return; }
-                p.rice -= val;
-                // Gain = 0.2 per unit. floor(val/5).
-                let gain = Math.floor(val / 5);
-                if (gain < 1 && val > 0) gain = 1; // Min 1
-
-                // Bonus from Cha
-                gain += Math.floor(busho.cha / 20);
-
-                p.civil_loyalty = Math.min(100, p.civil_loyalty + gain);
-                busho.acted = true;
-                log(`${busho.name}: 施しを実施(米${val}) 民忠 + ${gain} `, 'success');
-            }
-            else if (uiState.pendingCommand === 'reward') {
-                if (p.gold < val) { alert("金不足"); return; }
-                p.gold -= val;
-                // Gain = val / 5
-                let gain = Math.floor(val / 5);
-                if (gain < 1 && val > 0) gain = 1;
-
-                let daimyo = getDaimyo(p.factionId);
-                if (daimyo) {
-                    modRelation(busho.uid, daimyo.uid, gain);
-                    // Also boost slightly with player daimyo if player is NOT the faction leader?
-                    // But in this game Player = Faction Leader usually.
-                }
-
-                // Troop loyalty also increases from reward
-                busho.morale = Math.min(100, (busho.morale || 50) + 3);
-                busho.acted = true;
-                log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠+${gain} 兵忠+3`, 'success');
-            }
-
-            updateUI();
-            if (uiState.currentProvince) {
-                // Refresh sidebar
-                updateSidebarProvince(uiState.currentProvince);
-                if (uiState.currentProvince.factionId === PLAYER_ID) {
-                    renderSidebarBushoList(uiState.currentProvince);
-                    hideSidebarCommands();
-                }
-                renderCommandPanel(uiState.currentProvince);
-                // Refresh province dashboard stats in the modal
-                const p = uiState.currentProvince;
-                const el = (id) => document.getElementById(id);
-                if (el('dash-gold')) el('dash-gold').innerText = strKan(p.gold) + '貫';
-                if (el('dash-rice')) el('dash-rice').innerText = p.rice + '石';
-                if (el('dash-soldiers')) el('dash-soldiers').innerText = getCommanders(p.id).reduce((s, c) => s + c.soldiers, 0);
-                if (el('dash-power')) el('dash-power').innerText = p.power;
-                if (el('dash-commerce')) el('dash-commerce').innerText = p.commerce;
-                if (el('dash-guns')) el('dash-guns').innerText = p.guns || 0;
-                if (el('dash-horses')) el('dash-horses').innerText = p.horses || 0;
-                if (el('dash-bows')) el('dash-bows').innerText = p.bows || 0;
-            }
-        }
+        // Legacy wrapper → ActionController.execute
+        function executeAction() { actionController.execute(); }
 
         function getBestAgent(targetId) {
             const neighbors = PROVINCES[targetId];
@@ -9604,219 +10930,25 @@ const diplomacyController = new DiplomacyController();
         }
 
         // 移動実行
-        function executeMove() {
-            const checkboxes = document.querySelectorAll('.move-follower:checked');
-            uiState.followers = Array.from(checkboxes).map(cb => cb.value);
-            world.valGold = parseInt(document.getElementById('ms-gold').value);
-            world.valRice = parseInt(document.getElementById('ms-rice').value);
+        // Legacy wrapper → ActionController.move
+        function executeMove() { actionController.move(); }
 
-            closeModal();
-            uiState.selectingTarget = true;
-            uiState.sourceProvinceId = uiState.currentProvince.id;
-            let activeBusho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            log(`${activeBusho ? activeBusho.name : '?'} 隊、出撃先を選択せよ`, 'info');
-            updateUI();
-        }
-
-        function onTargetClick(target) {
-
-            if (world.commandType === 'gift') {
-                uiState.selectingTarget = false;
-                world.commandType = null;
-                const source = mapData[uiState.sourceProvinceId];
-
-                if (target.factionId === source.factionId) { alert("自国へは送れません"); updateUI(); return; }
-                if (target.factionId == null) { alert("中立地帯へは送れません"); updateUI(); return; }
-
-                // USER REQUEST: Gift is Busho-to-Busho
-                // We need to pick a target busho.
-                // We have target province 'target'.
-                // Let's show a modal or overlay to pick a busho from 'target.commanders'.
-
-                let amount = world.giftAmount;
-                let type = world.giftType;
-                let boost = 0;
-                if (type === 'gold' || type === 'rice') boost = Math.ceil(amount / 50);
-                else boost = Math.ceil(amount / 5);
-                if (boost < 1) boost = 1;
-
-                let sender = allBushos.find(b => b.uid === uiState.activeBushoUid);
-                showBushoSelectorForGift(target, sender, amount, type, boost);
-                return;
-            }
-
-            uiState.selectingTarget = false;
-            const source = mapData[uiState.sourceProvinceId];
-            let uids = [uiState.activeBushoUid, ...uiState.followers];
-
-            let movingBushos = [];
-            uids.forEach(uid => {
-                let b = allBushos.find(bb => bb.uid === uid);
-                if (b) {
-                    b.acted = true;
-                    // inBattle status is now derived dynamically by isBushoInBattle()
-                    movingBushos.push(b);
-                }
-            });
-            // movingBushos.reverse(); // No longer needed for array splice order
-
-            // コスト
-            source.rice -= 10; source.gold -= world.valGold; source.rice -= world.valRice;
-
-            if (target.factionId === PLAYER_ID || source.allies.includes(target.factionId)) {
-                // Move to own or allied territory
-                movingBushos.forEach(b => moveBusho(b, target.id));
-
-                target.gold += world.valGold; target.rice += world.valRice;
-                log(`武将${movingBushos.length}名が${target.name} へ移動完了。`, 'success');
-                updateUI();
-            } else {
-                // Move attackers to target province immediately
-                movingBushos.forEach(b => moveBusho(b, target.id));
-
-                // Queue for End-of-Month Resolution
-                world.pendingBattles.push({
-                    attackers: movingBushos,
-                    targetProvince: target,
-                    carriedGold: world.valGold,
-                    carriedRice: world.valRice,
-                    sourceProvince: source,
-                    isCivilWar: false
-                });
-                log(`【出陣】武将${movingBushos.length}名が${target.name} へ向けて出陣しました。戦闘は月末に行われます。`, 'info');
-                updateUI();
-            }
-        }
+        // Legacy wrapper → ActionController.targetClick
+        function onTargetClick(target) { actionController.targetClick(target); }
 
         // 戦闘処理 & レポート (Async)
-        function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
-            // Apply hierarchy morale bonus before combat
-            if (!resumeData) {
-                applyHierarchyBonuses(targetProvince.id);
-                if (sourceProvince) applyHierarchyBonuses(sourceProvince.id);
-            }
-            return new Promise((resolve) => {
-                if (resumeData) {
-                    // Resume an ongoing war from saved state
-                    battleSystem.resumeBattle(resumeData, targetProvince, sourceProvince, isCivilWar, () => {
-                        resolve();
-                    }, explicitDefenders);
-                } else {
-                    // All battles are now visual (or Auto-Play visual)
-                    battleSystem.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
-                        resolve();
-                    }, false, explicitDefenders);
-                }
-            });
-        }
+        // Legacy wrapper → BattleController.process
+        function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) { return battleController.process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, explicitDefenders, resumeData); }
 
         // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleSystem.autoPlay
-        function autoResolveBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince) {
-            console.warn("Legacy autoResolve called unexpectedly");
-        }
+        // Legacy wrapper → BattleController.autoResolve (DEPRECATED)
+        function autoResolveBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince) { battleController.autoResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince); }
         function showReport() { reportView.show(); }
         function closeReport() { reportView.close(); }
 
 
-        async function resolvePendingBattles() {
-            // First, merge reinforcements: pendingBattles targeting same province as activeWar
-            if (world.activeWars && world.activeWars.length > 0 && world.pendingBattles && world.pendingBattles.length > 0) {
-                let remainingPending = [];
-                for (let pb of world.pendingBattles) {
-                    let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
-                    if (existingWar) {
-                        // Merge attackers as new units into the existing war (skip 0-soldier advisors)
-                        pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
-                            existingWar.units.push({
-                                bushoUid: busho.uid,
-                                factionId: busho.factionId,
-                                r: 0, c: 0, // Will be placed by resumeBattle
-                                hp: busho.soldiers,
-                                maxHp: busho.soldiers,
-                                rice: Math.floor(pb.carriedRice / Math.max(1, pb.attackers.length)),
-                                gold: Math.floor(pb.carriedGold / Math.max(1, pb.attackers.length)),
-                                type: 'inf', range: 1, move: 2,
-                                isReinforcement: true // Flag for resumeBattle to place on edge
-                            });
-                        });
-                        log(`【援軍到着】${pb.targetProvince.name}の戦場に${pb.attackers.length}部隊の援軍が合流しました！`, 'success');
-                    } else {
-                        remainingPending.push(pb);
-                    }
-                }
-                world.pendingBattles = remainingPending;
-            }
-
-            // Process continuing wars (activeWars)
-            if (world.activeWars && world.activeWars.length > 0) {
-                let wars = [...world.activeWars];
-                world.activeWars = []; // Clear before processing (stalemate will re-add)
-
-                for (let war of wars) {
-                    let targetProv = mapData.find(p => p.id === war.targetProvinceId);
-                    let sourceProv = mapData.find(p => p.id === war.sourceProvinceId);
-                    if (!targetProv || !sourceProv) continue;
-
-                    // Alliance check: if target province is now owned by an ally or self, cancel war
-                    let attackerFactions = [...new Set(war.units.filter(u => u.factionId !== war.targetFactionId).map(u => u.factionId))];
-                    let allAllied = attackerFactions.every(fid => {
-                        if (fid === targetProv.factionId) return true;
-                        let p = mapData.find(mp => mp.factionId === fid);
-                        return p && p.allies.includes(targetProv.factionId);
-                    });
-                    if (allAllied) {
-                        log(`【戦争終結】${targetProv.name}は同盟国の支配下に。戦争は終結しました。`, 'info');
-                        continue;
-                    }
-
-                    // Check if any attackers are still alive
-                    let hasLiveAttackers = war.units.some(u => u.factionId !== war.targetFactionId && u.hp > 0);
-                    if (!hasLiveAttackers) {
-                        log(`【戦争終結】${targetProv.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
-                        continue;
-                    }
-
-                    log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
-                    await processBattle([], targetProv, 0, 0, sourceProv, false, null, war);
-                }
-            }
-
-            if (!world.pendingBattles || world.pendingBattles.length === 0) return;
-
-            // Group by target province IDs to allow joint attacks
-            let battlesByTarget = {};
-            for (let b of world.pendingBattles) {
-                let tid = b.targetProvince.id;
-                if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
-                battlesByTarget[tid].push(b);
-            }
-
-            // Resolve each target sequentially so the UI doesn't overlap
-            for (let tid in battlesByTarget) {
-                let group = battlesByTarget[tid];
-                let targetProv = group[0].targetProvince;
-
-                // Combine attackers, gold, rice
-                let jointAttackers = [];
-                let jointGold = 0;
-                let jointRice = 0;
-                let primarySource = group[0].sourceProvince;
-
-                for (let b of group) {
-                    jointAttackers.push(...b.attackers);
-                    jointGold += b.carriedGold;
-                    jointRice += b.carriedRice;
-                }
-
-                if (jointAttackers.length > 0) {
-                    log(`【合戦開始】${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
-                    await processBattle(jointAttackers, targetProv, jointGold, jointRice, primarySource, false);
-                }
-            }
-
-            world.pendingBattles = [];
-            updateUI();
-        }
+        // Legacy wrapper → BattleController.resolvePending
+        async function resolvePendingBattles() { return battleController.resolvePending(); }
 
         // Legacy wrapper → TurnController.endTurn
         async function endTurn() { return turnController.endTurn(); }
@@ -9864,296 +10996,12 @@ const diplomacyController = new DiplomacyController();
         function ensureDaimyoExists() { world.ensureDaimyoExists(); }
 
         // 忠誠イベント（謀反・寝返り）
-        async function checkLoyaltyEvents() {
-            ensureDaimyoExists();
-
-            // Find all Daimyos first
-            let daimyoMap = {}; // factionId -> {daimyo: Busho, powerTotal: num}
-            mapData.forEach(p => {
-                if (!daimyoMap[p.factionId]) daimyoMap[p.factionId] = { maxCha: 0, power: 0 };
-                daimyoMap[p.factionId].power += p.power;
-                let d = getFactionCommanders(p.id, p.factionId).find(c => c.isDaimyo);
-                if (d) daimyoMap[p.factionId].daimyo = d;
-            });
-
-            // Check Alliance Expiry
-            if (world.alliances) {
-                let currentTotal = world.year * 12 + world.month;
-                world.alliances = world.alliances.filter(a => {
-                    if (a.expires <= currentTotal) {
-                        log(`【同盟満了】${getFactionName(a.f1)}と${getFactionName(a.f2)} の同盟が期限切れとなりました。`, 'info');
-                        // Remove from province allies list
-                        mapData.forEach(p => {
-                            if (p.factionId === a.f1) p.allies = p.allies.filter(id => id !== a.f2);
-                            if (p.factionId === a.f2) p.allies = p.allies.filter(id => id !== a.f1);
-                        });
-                        return false;
-                    }
-                    return true;
-                });
-            }
-
-            for (let p of mapData) {
-                let pCommanders = getFactionCommanders(p.id, p.factionId);
-                for (let idx = 0; idx < pCommanders.length; idx++) {
-                    let c = pCommanders[idx];
-                    if (c.factionId !== p.factionId) continue;
-                    if (getLoyalty(c) > 90) continue; // High loyalty busho safe
-
-                    // 1. 独立 or 国ごと寝返り (Governor & !Daimyo & Low Loyalty)
-                    // Governor is usually first in list (idx === 0) by convention? 
-                    // Let's assume idx 0 is governor for now, or just highest Pol?
-                    // Original code used idx === 0.
-                    if (idx === 0 && !c.isDaimyo && getLoyalty(c) < 40) {
-
-                        // Helper to process subordinates decision
-                        const processSubordinatesDecision = (gov, oldFactionId) => {
-                            let loyalistHaven = mapData.find(m => m.factionId === oldFactionId && m.id !== p.id);
-                            let fleers = [];
-
-                            getFactionCommanders(p.id, oldFactionId).filter(sub => sub !== gov).forEach(sub => {
-                                // Decision: Stay (Join Gov) vs Flee (Return to Old Lord)
-                                let oldLord = getDaimyo(oldFactionId);
-                                let oldLordCha = oldLord ? oldLord.cha : 0;
-                                let joinScore = gov.cha + sub.amb;
-                                let fleeScore = oldLordCha + getLoyalty(sub);
-
-                                if (fleeScore > joinScore && loyalistHaven) {
-                                    fleers.push(sub);
-                                } else {
-                                    // Stay: Relation resets towards new leader (gov)
-                                    // Gov becomes new factionId/leader
-                                    modRelation(sub.uid, gov.uid, 50);
-                                    // Faction update handled by province flip
-                                    setBushoFaction(sub, gov.factionId);
-                                }
-                            });
-
-                            // Execute Flees
-                            if (fleers.length > 0) {
-                                fleers.forEach(f => moveBusho(f, loyalistHaven.id));
-                                log(`${fleers.length}名の武将は${gov.name} の謀反に加担せず、本国へ逃げ帰りました！`, 'info');
-                            }
-                        };
-
-                        // A. Try Defection (Merge to Neighbor) first
-                        if (c.amb < 80) {
-                            let bestTarget = null;
-                            let maxScore = 0;
-
-                            // Check neighbors
-                            PROVINCES[p.id].adj.forEach(nid => {
-                                let n = mapData[nid];
-                                if (n.factionId !== p.factionId) {
-                                    let nDaimyo = getDaimyo(n.factionId);
-                                    if (nDaimyo) {
-                                        let score = nDaimyo.cha + (n.power / 10);
-                                        if (score > 100 && score > maxScore) {
-                                            maxScore = score;
-                                            bestTarget = n;
-                                        }
-                                    }
-                                }
-                            });
-
-                            if (bestTarget) {
-                                let oldFactionId = p.factionId;
-                                p.factionId = bestTarget.factionId; // Province Flip
-
-                                let newBoss = getDaimyo(bestTarget.factionId);
-                                if (newBoss) modRelation(c.uid, newBoss.uid, 50);
-
-                                c.isDaimyo = false;
-                                setBushoFaction(c, bestTarget.factionId); // Governor joins new faction
-                                log(`【開城】${p.name}の国守${c.name}は${newBoss ? newBoss.name : '敵'} の威光に降伏！領地を献上しました！`, 'danger');
-
-                                // Subordinates decide (using oldFactionId)
-                                // We need to update their factionId to new one OR flee.
-                                // If they stay, they become new factionId's. 
-                                // processSubordinatesDecision handles fleeing.
-                                // Those who stay need setBushoFaction.
-                                // Actually processSubordinatesDecision logic above assumes they stay with GOV.
-                                // So we should update their factionId to bestTarget.factionId if they stay.
-                                // Updated processSubordinatesDecision slightly to rely on gov.factionId?
-                                // Yes, if we set Gov factionId first.
-                                processSubordinatesDecision(c, oldFactionId);
-
-                                // Update stayers to new factionId?
-                                getFactionCommanders(p.id, oldFactionId).forEach(sub => {
-                                    if (sub.factionId === oldFactionId) setBushoFaction(sub, bestTarget.factionId);
-                                });
-                                continue;
-                            }
-                        }
-
-                        // B. Independence (High Ambition)
-                        if (c.amb > 70) {
-                            await triggerRebellionBattle(p, c);
-                            continue;
-                        }
-                    }
-
-                    // 2. 寝返り (Subordinate & Low Loyalty)
-                    if (idx > 0) {
-                        if (getLoyalty(c) < 50 && c.amb > 60) {
-                            let curDaimyo = getDaimyo(p.factionId);
-                            let currentLeaderStats = curDaimyo ? (curDaimyo.cha + p.power / 10) : 0;
-                            let maxScore = currentLeaderStats * 1.5;
-                            let bestTarget = null;
-
-                            PROVINCES[p.id].adj.forEach(nid => {
-                                let n = mapData[nid];
-                                if (n.factionId !== p.factionId) {
-                                    let nDaimyo = getDaimyo(n.factionId);
-                                    if (nDaimyo) {
-                                        let score = nDaimyo.cha + (n.power / 10);
-                                        if (score > maxScore) {
-                                            maxScore = score;
-                                            bestTarget = n;
-                                        }
-                                    }
-                                }
-                            });
-
-                            if (bestTarget) {
-                                // Defect
-                                let newBoss = getDaimyo(bestTarget.factionId);
-                                if (newBoss) modRelation(c.uid, newBoss.uid, 50);
-
-                                c.isDaimyo = false;
-                                setBushoFaction(c, bestTarget.factionId);
-                                moveBusho(c, bestTarget.id);
-
-                                log(`【離反】${c.name}が${bestTarget.factionId === PLAYER_ID ? '我が軍' : '他国'}の${newBoss ? newBoss.name : '君主'} の魅力に惹かれ寝返りました！`, 'danger');
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Legacy wrapper → AIController.checkLoyalty
+        async function checkLoyaltyEvents() { return aiController.checkLoyalty(); }
 
         // Rebellion Battle Trigger
-        async function triggerRebellionBattle(p, governor) {
-            log(`【謀反】${p.name}で${governor.name} が独立を画策！`, 'danger');
-
-            // 1. Faction Split
-            let rebels = [governor]; // Leader
-            let loyalists = [];
-
-            // Stats
-            // Governor Score: Cha + Ambition (He is Charismatic and Ambitious)
-            let govScore = governor.cha + (governor.amb * 0.5);
-
-            // Old Lord Score
-            let oldDaimyo = getDaimyo(p.factionId);
-            let daimyoScore = oldDaimyo ? (oldDaimyo.cha * 1.5) : 50;
-
-            // Sort subordinates
-            getFactionCommanders(p.id, p.factionId).forEach(sub => {
-                if (sub === governor) return;
-
-                // Decision: Ambition vs Loyalty
-                let rebelAppeal = govScore + (sub.amb * 0.8) + (Math.random() * 40);
-                let loyalAppeal = daimyoScore + (getLoyalty(sub) * 1.0) + (Math.random() * 40);
-
-                if (rebelAppeal > loyalAppeal) {
-                    rebels.push(sub);
-                    log(` -> ${sub.name} は謀反に加担しました(野心${sub.amb})`, 'danger');
-                } else {
-                    loyalists.push(sub);
-                    log(` -> ${sub.name} は忠義を尽くし、鎮圧に向かいます(忠誠${getLoyalty(sub)})`, 'info');
-                }
-            });
-
-            // 2. Resolve Instant Win (No Loyalists)
-            if (loyalists.length === 0) {
-                // Instant Independence
-                let newFactionId = createFaction(governor.uid, governor.name + "軍"); // New Faction via registry
-                p.factionId = newFactionId;
-                governor.isDaimyo = true;
-
-                // Relations set for rebels (High with new boss governor)
-                // Also set factionId
-                rebels.forEach(r => {
-                    setBushoFaction(r, newFactionId);
-                    if (r !== governor) modRelation(r.uid, governor.uid, 90);
-                });
-
-                log(`${p.name} は完全に制圧され、${governor.name} が独立しました！(忠義の士なし)`, 'danger');
-                return;
-            }
-
-            // 3. Battle Setup Logic
-            let oldFactionId = p.factionId;
-            // Does Daimyo exist in Loyalists?
-            let daimyoInCastle = loyalists.some(c => c.isDaimyo);
-
-            // Determine Roles
-            let newRebelFactionId = createFaction(governor.uid, governor.name + "軍");
-
-            // Fix loyalist masterUid: if their master joined the rebellion, reassign to daimyo
-            let rebelUids = new Set(rebels.map(r => r.uid));
-            let daimyo = getDaimyo(p.factionId);
-            loyalists.forEach(loy => {
-                if (loy.masterUid && rebelUids.has(loy.masterUid)) {
-                    loy.masterUid = daimyo ? daimyo.uid : null;
-                }
-            });
-
-            if (daimyoInCastle) {
-                // A. Loyalists Defend (Daimyo holds Castle)
-                // Rebels Attack from within the same province
-                let attackerList = rebels;
-                let defenderList = loyalists;
-
-                // Set rebel faction (no location change - they stay at p.id)
-                attackerList.forEach(a => {
-                    setBushoFaction(a, newRebelFactionId);
-                });
-
-                // Use actual province as rebel source (same province, different factionId)
-                let rebelSource = { id: p.id, factionId: newRebelFactionId, name: p.name + '(反乱軍)' };
-
-                // Resources Split (Rebels steal some)
-                let rebelGold = Math.floor(p.gold * 0.3);
-                let rebelRice = Math.floor(p.rice * 0.3);
-                p.gold -= rebelGold; p.rice -= rebelRice;
-
-                log(`【内乱勃発】鎮圧軍${defenderList.length} 名(城 / 大名) vs 反乱軍${attackerList.length} 名(野戦)`, 'battle');
-
-                // Rebels Attack, pass explicit defenders to avoid getCommanders including rebels
-                await processBattle(attackerList, p, rebelGold, rebelRice, rebelSource, true, defenderList);
-
-            } else {
-                // B. Rebels Defend (Governor seized Castle)
-                // Loyalists Attack from within the same province
-                let attackerList = loyalists;
-                let defenderList = rebels;
-
-                // Flip Faction membership IMMEDIATELY to Rebels (since they hold castle)
-                p.factionId = newRebelFactionId;
-                governor.isDaimyo = true;
-
-                // Update rebel faction membership (no location change)
-                defenderList.forEach(r => {
-                    setBushoFaction(r, newRebelFactionId);
-                    if (r !== governor) modRelation(r.uid, governor.uid, 90);
-                });
-
-                // Loyalists keep oldFactionId and stay at p.id
-                let loyalistSource = { id: p.id, factionId: oldFactionId, name: p.name + '(鎮圧軍)' };
-
-                // Resources Split
-                let loyalGold = Math.floor(p.gold * 0.3);
-                let loyalRice = Math.floor(p.rice * 0.3);
-                p.gold -= loyalGold; p.rice -= loyalRice;
-
-                log(`【内乱勃発】反乱軍${defenderList.length} 名(城) vs 鎮圧軍${attackerList.length} 名(野戦)`, 'battle');
-
-                // Loyalists Attack, pass explicit defenders to avoid getCommanders mixing factions
-                await processBattle(attackerList, p, loyalGold, loyalRice, loyalistSource, true, defenderList);
-            }
-        }
+        // Legacy wrapper → BattleController.triggerRebellion
+        async function triggerRebellionBattle(p, governor) { return battleController.triggerRebellion(p, governor); }
 
         // 委任・AIターン
         // Legacy wrapper → TurnController.runDelegatedActions
@@ -10161,811 +11009,8 @@ const diplomacyController = new DiplomacyController();
 
         // AI Turn Logic (Async)
         // Shared AI Logic for Factions and Delegated Commanders
-        async function executeActionAI(p, availableCommanders, policy = 'neutral') {
-            // Loop until no commanders can act or beneficial actions exhausted
-            while (true) {
-                // Filter for available actors
-                let activeC = availableCommanders.filter(c => !c.acted);
-                if (activeC.length === 0) break;
-
-                let bestAction = { type: 'wait', score: -999, perceivedScore: -999, actor: null, data: null };
-
-                // Helper to handle Int-based noise
-                const submitAction = (type, realScore, actor, data = null) => {
-                    let noiseRange = (100 - actor.int) * 0.5;
-                    let noise = (Math.random() * 2 - 1) * noiseRange;
-                    let pScore = realScore + noise;
-
-                    if (pScore > bestAction.perceivedScore) {
-                        bestAction = { type, score: realScore, perceivedScore: pScore, actor, data };
-                    }
-                };
-
-                // AI Decision Logic
-                activeC.forEach(c => {
-                    let myPolicy = (c.policy && c.policy !== 'neutral') ? c.policy : policy;
-
-                    // Apply Policy Bonuses
-                    const getPolicyBonus = (actionType) => {
-                        if (myPolicy === 'agri' && actionType === 'farm') return 50;
-                        if (myPolicy === 'comm' && actionType === 'commerce') return 50;
-                        if (myPolicy === 'military') {
-                            if (['recruit', 'equip_gun', 'equip_horse', 'train'].includes(actionType)) return 50;
-                        }
-                        if (myPolicy === 'attack') {
-                            if (actionType === 'attack') return 50;
-                            if (actionType === 'recruit') return 30; // Recruit to attack
-                        }
-                        return 0;
-                    };
-
-
-                    let currentS = getFactionCommanders(p.id, p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
-                    let cap = p.power * 2;
-                    let totalSoldiers = currentS;
-
-                    // Dynamic Thresholds
-                    let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
-                    if (turnsToHarvest === 0) turnsToHarvest = 12;
-
-                    // Defense Stockpile: 50 rice per commander (min) or 0.2 per soldier (approx 40 battle turns)
-                    let pCommanders = getFactionCommanders(p.id, p.factionId);
-                    let defenseStockpile = Math.max(pCommanders.length * 50, Math.ceil(totalSoldiers * 0.2));
-                    // Base Safe Rice = Seasonal Consumption + Defense Stockpile
-                    let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1) + defenseStockpile;
-
-                    // Saving Penalty
-                    let spendingPenalty = (p.rice < safeRice) ? 20 : 0;
-
-                    // 1. Recruit
-                    if (currentS < cap && p.gold >= 30) {
-                        let score = 50 + ((1 - currentS / cap) * 100);
-
-                        // Pop & Loyalty Check
-                        let recruitAmt = Math.min(10, cap - currentS);
-                        let popCost = recruitAmt * 100;
-                        if (p.population < popCost) {
-                            score = -999; // Cannot recruit
-                        } else {
-                            let projectedPop = p.population - popCost;
-                            let projectedMil = (totalSoldiers + recruitAmt) * 100;
-                            let ratio = projectedMil / projectedPop;
-                            if (ratio > 0.3) score -= 50; // High militarization penalty
-                            if (p.civil_loyalty < 40) score -= 50; // Risk of riot
-                        }
-
-                        // Rice Sustainability Check
-                        let futureSoldiers = totalSoldiers + 10;
-                        let futureDefense = Math.max(pCommanders.length * 50, Math.ceil(futureSoldiers * 0.2));
-                        let futureWar = futureDefense;
-                        let futureSafeRice = Math.ceil(futureSoldiers * turnsToHarvest * 1.1) + futureDefense + futureWar;
-
-                        // Strict Block if we can't sustain Harvest + Defense + War
-                        if (p.rice < futureSafeRice) {
-                            score -= 300;
-                        }
-
-                        score -= spendingPenalty;
-                        score += getPolicyBonus('recruit');
-                        submitAction('recruit', score, c, recruitAmt);
-                    }
-
-                    // 1. Charity (Ikki Prevention)
-                    if (p.civil_loyalty < 50 && p.rice > 300) {
-                        let risk = 50 - p.civil_loyalty;
-                        let score = 80 + risk * 2;
-                        if (p.rice < 100) score = -999;
-                        submitAction('charity', score, c);
-                    }
-
-                    // 2. Economy
-                    if (p.gold >= 20) {
-                        // Farm
-                        let fScore = 60 + (p.commerce > p.power * 1.5 ? 30 : 0);
-                        if (currentS > cap * 0.8) fScore += 40;
-                        fScore -= spendingPenalty;
-                        fScore += getPolicyBonus('farm');
-                        submitAction('farm', fScore, c);
-
-                        // Commerce
-                        let cScore = 60 + (p.power > p.commerce * 1.5 ? 30 : 0);
-                        if (p.gold < 100) cScore += 50;
-                        cScore -= spendingPenalty;
-                        cScore += getPolicyBonus('commerce');
-
-                        // Skip commercial actions if province is under attack
-                        let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
-                        if (!isUnderAttack) {
-                            submitAction('commerce', cScore, c);
-                        }
-
-                        // Kufu
-                        if (p.gold >= 60) {
-                            let kScore = 50 - ((p.hiden || 0) / 2);
-                            if (c.int > 80) kScore += 20;
-                            if ((p.hiden || 0) < 50) kScore += 20;
-                            kScore -= spendingPenalty;
-                            submitAction('kufu', kScore, c);
-                        }
-
-                        // Suiri
-                        if (p.gold >= 70) {
-                            let sScore = 50 - ((p.kawayoke || 0) / 2);
-                            // Summer (6-8) or Autumn (9-11)
-                            if (world.month >= 6 && world.month <= 11) sScore += 40;
-                            if ((p.kawayoke || 0) < 50) sScore += 30;
-                            sScore -= spendingPenalty;
-                            submitAction('suiri', sScore, c);
-                        }
-                    }
-
-                    // Train
-                    if (p.gold >= 15 && (c.morale < 80 || c.proficiency.inf < 80 || c.proficiency.cav < 80 || c.proficiency.gun < 80)) {
-                        let tScore = 40;
-                        if (c.morale < 50) tScore += 30;
-                        tScore -= spendingPenalty;
-                        submitAction('train', tScore, c);
-                    }
-
-                    // Succession (Daimyo Only)
-                    if (c.isDaimyo && p.gold >= 0) {
-                        let currentDaimyo = c;
-                        // AI considers succession if: Age > 60 OR (Age > 50 and Stats are low)
-                        let isOld = currentDaimyo.age >= 60;
-                        let isWeakAndOld = currentDaimyo.age >= 50 && (currentDaimyo.war + currentDaimyo.int + currentDaimyo.cha) < 180;
-
-                        if (isOld || isWeakAndOld) {
-                            // Find candidates in the same province
-                            let candidates = allBushos.filter(b => b.factionId === p.factionId && b.location === p.id && !b.isDaimyo && b.status === 'alive' && b.age >= 15);
-
-                            candidates.forEach(candidate => {
-                                let sScore = 0;
-
-                                // Bloodline check (Highest priority)
-                                let isChild = candidate.parentId === currentDaimyo.uid;
-                                let isSibling = currentDaimyo.parentId && candidate.parentId === currentDaimyo.parentId;
-
-                                if (isChild) sScore += 150;
-                                else if (isSibling) sScore += 100;
-                                else {
-                                    // Not direct family, check stats to see if they are a prodigy
-                                    let candStats = candidate.war + candidate.int + candidate.cha;
-                                    let daimyoStats = currentDaimyo.war + currentDaimyo.int + currentDaimyo.cha;
-                                    if (candStats > daimyoStats + 30) {
-                                        sScore += 80;
-                                    } else {
-                                        sScore = 0; // Don't give it to strangers unless they are way better
-                                    }
-                                }
-
-                                if (sScore > 0) {
-                                    sScore -= spendingPenalty;
-                                    submitAction('succession', sScore, currentDaimyo, candidate);
-                                }
-                            });
-                        }
-                    }
-
-                    // Fortify
-                    if (p.gold >= 40 && p.defense < 300) {
-                        let defScore = 40;
-                        let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
-                        if (neighbors.length > 0) defScore += 40; // Frontline
-                        defScore -= spendingPenalty;
-                        submitAction('fortify', defScore, c);
-                    }
-
-                    // Search
-                    if (p.gold >= 50 && c.int > 60) {
-                        const hiddenBushos = allBushos.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.age >= 15 && !hb.isDiscovered);
-                        if (hiddenBushos.length > 0) {
-                            let sScore = 70; // High value to find bushos
-                            sScore -= spendingPenalty;
-                            submitAction('search', sScore, c);
-                        }
-                    }
-
-                    // Hire
-                    let ronins = allBushos.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.isDiscovered && hb.factionId === null);
-                    ronins.forEach(ronin => {
-                        let hireCost = ronin.war + ronin.int + ronin.cha;
-                        if (p.gold >= hireCost + 100) { // Keep buffer
-                            let hScore = 90 + (ronin.war + ronin.int + ronin.cha) / 5; // Very high priority
-                            hScore -= spendingPenalty;
-                            submitAction('hire', hScore, c, ronin);
-                        }
-                    });
-
-                    // 3. Market Logic
-                    if (p.rice > safeRice + 100) {
-                        let rate = getMarketRate(c, p, 'sell');
-                        let sellScore = 30 + (rate * 20);
-                        if (p.gold < totalSoldiers * 0.5) sellScore += 40;
-                        let sellAmt = Math.min(p.rice - safeRice, 200);
-                        submitAction('market_sell', sellScore, c, sellAmt);
-                    }
-
-                    if (p.rice < safeRice && p.gold > 200) {
-                        let rate = getMarketRate(c, p, 'buy');
-                        let buyScore = 40 - (rate * 10);
-                        let deficit = safeRice - p.rice;
-                        if (deficit > 0) buyScore += (deficit / (totalSoldiers || 1)) * 50;
-                        let buyAmt = Math.min(deficit + 50, Math.floor(p.gold / rate));
-                        submitAction('market_buy', buyScore, c, buyAmt);
-                    }
-
-                    // Equip
-                    let safeGold = totalSoldiers * 0.5 + 200;
-                    if (p.gold > safeGold) {
-                        if (c.troops.inf > 20 && c.troops.gun < c.soldiers * 0.3) {
-                            let gScore = 40 + (c.war / 5);
-                            gScore -= spendingPenalty;
-                            gScore += getPolicyBonus('equip_gun');
-                            if ((p.guns || 0) >= 10) {
-                                submitAction('equip_gun', gScore, c, 10);
-                            } else if (p.gold > 80) {
-                                submitAction('buy_gun', gScore - 10, c, 10);
-                            }
-                        }
-                        if (c.troops.inf > 20 && c.troops.cav < c.soldiers * 0.3) {
-                            let hScore = 40 + (c.war / 5);
-                            hScore -= spendingPenalty;
-                            hScore += getPolicyBonus('equip_horse');
-                            if ((p.horses || 0) >= 10) {
-                                submitAction('equip_horse', hScore, c, 10);
-                            } else if (p.gold > 50) {
-                                submitAction('buy_horse', hScore - 10, c, 10);
-                            }
-                        }
-                    }
-
-                    // 4. Talent (Reward)
-                    if (p.gold >= 100 && getLoyalty(c) < 70) {
-                        let score = 60 + ((100 - getLoyalty(c)) / 2) + (c.war / 5);
-                        score -= spendingPenalty;
-                        submitAction('reward', score, c);
-                    }
-
-                    // 5. Diplomacy
-                    if (p.factionId !== PLAYER_ID) {
-                        let myTotalSoldiers = mapData.filter(pr => pr.factionId === p.factionId).reduce((s, prov) => s + getFactionCommanders(prov.id, p.factionId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
-
-                        // Alliance
-                        if (p.gold >= 150 && myTotalSoldiers < 300) {
-                            let score = 70;
-                            score -= spendingPenalty;
-                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
-                            neighbors.forEach(n => {
-                                let nSoldiers = getFactionCommanders(n.id, n.factionId).reduce((s, cm) => s + cm.soldiers, 0);
-                                if (nSoldiers > myTotalSoldiers * 1.5) {
-                                    submitAction('alliance', score, c, n.factionId);
-                                }
-                            });
-                        }
-
-                        // Gift
-                        if (p.gold >= 200) {
-                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
-                            neighbors.forEach(n => {
-                                let targetDaimyo = getDaimyo(n.factionId);
-                                let myDaimyo = getDaimyo(p.factionId);
-                                if (targetDaimyo && myDaimyo) {
-                                    let rel = getRelation(targetDaimyo.uid, myDaimyo.uid);
-                                    if (rel < 40) {
-                                        submitAction('gift', 50 - spendingPenalty, c, { target: targetDaimyo, amount: 100 });
-                                    }
-                                }
-                            });
-                        }
-
-                        // Bribe
-                        if (p.gold >= 600) {
-                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
-                            neighbors.forEach(n => {
-                                getFactionCommanders(n.id, n.factionId).forEach(targetC => {
-                                    let loy = getLoyalty(targetC);
-                                    if (loy < 40 && !targetC.isDaimyo) {
-                                        submitAction('bribe', 80 - spendingPenalty, c, { target: targetC, province: n });
-                                    }
-                                });
-                            });
-                        }
-
-                        // Spy Deployment (AI uses busho command like player)
-                        if (p.gold >= 20 && c.int >= 50) {
-                            let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
-                            neighbors.forEach(n => {
-                                // Don't deploy if already have a spy there
-                                if (world.enemySpies && world.enemySpies[n.id]) return;
-                                // Higher score for high-INT busho, adjacent player provinces prioritized
-                                let spyScore = 20 + (c.int - 50) * 0.3;
-                                if (n.factionId === PLAYER_ID) spyScore += 15; // Prefer spying on player
-                                spyScore -= spendingPenalty;
-                                submitAction('deploy_spy', spyScore, c, { targetProvince: n });
-                            });
-                        }
-                    }
-
-                    // 5.5 Disband
-                    if (p.rice < safeRice * 0.5 && c.soldiers > 30) {
-                        let score = 90;
-                        submitAction('disband', score, c, 20);
-                    }
-
-                    // 6. Attack
-                    let battleCostPerTurn = Math.ceil(totalSoldiers * 0.005) + (activeC.length * 1);
-                    // 7. Reinforce Move
-                    if (pCommanders.length > 1 && p.rice >= 10) {
-                        let myNeighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId === p.factionId);
-                        myNeighbors.forEach(n => {
-                            let nEnemies = PROVINCES[n.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
-                            if (nEnemies) {
-                                let nCmdCount = getFactionCommanders(n.id, p.factionId).length;
-                                let nStrength = getFactionCommanders(n.id, p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
-
-                                if (nCmdCount === 0 || nStrength < 50) {
-                                    let myEnemies = PROVINCES[p.id].adj.some(nid => mapData[nid].factionId !== p.factionId);
-                                    let mySafety = myEnemies ? 0 : 50;
-
-                                    let score = 40 + mySafety;
-                                    if (nCmdCount === 0) score += 60;
-                                    else if (nStrength < 30) score += 30;
-
-                                    score -= spendingPenalty;
-                                    submitAction('move', score, c, { targetId: n.id });
-                                }
-                            }
-                        });
-                    }
-                    let neededCarried = battleCostPerTurn * 5;
-                    let neededStoredWar = Math.ceil(neededCarried / 0.3);
-
-                    if (c.soldiers > 15 && p.rice > (safeRice + neededStoredWar) && p.gold > (neededStoredWar + 50)) {
-                        let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => {
-                            if (n.factionId === p.factionId) return false;
-                            if (p.allies.includes(n.factionId)) return false;
-                            // Vassal constraint: don't attack fellow vassals of same overlord
-                            let myOverlord = getOverlord(p.factionId);
-                            if (myOverlord && getOverlord(n.factionId) === myOverlord) return false;
-                            // Don't attack own overlord (redundant with allies, but safety)
-                            if (myOverlord && n.factionId == myOverlord) return false;
-                            return true;
-                        });
-                        neighbors.forEach(target => {
-                            let totalAtkSoldiers = pCommanders.filter(friend => !friend.acted && friend.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
-                            let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
-
-                            let targetDaimyoProv = mapData.find(m => m.factionId === target.factionId && getFactionCommanders(m.id, target.factionId).some(cmd => cmd.isDaimyo));
-                            let targetDaimyo = targetDaimyoProv ? getFactionCommanders(targetDaimyoProv.id, target.factionId).find(cmd => cmd.isDaimyo) : mapData.filter(m => m.factionId === target.factionId).map(m => getFactionCommanders(m.id, target.factionId)[0]).filter(Boolean)[0];
-
-                            if (targetDaimyo) {
-                                let rel = getRelation(c.uid, targetDaimyo.uid);
-                                if (rel > 60) return;
-                            }
-
-                            let atkPower = totalAtkSoldiers * (avgWar / 40);
-
-                            let defPower = getFactionCommanders(target.id, target.factionId).reduce((s, cm) => s + cm.soldiers, 0) + (target.power / 5) + (target.defense);
-                            let ratio = atkPower / (defPower + 1);
-                            if (ratio > 1.0) {
-                                let score = 100 + (ratio > 1.3 ? 50 : 0);
-                                if (target.defense < 50) score += 30;
-
-                                // Vassal bonus: prioritize attacking overlord's enemies
-                                let myOverlord = getOverlord(p.factionId);
-                                if (myOverlord) {
-                                    // Check if target is adjacent to overlord's territory
-                                    let overlordProvs = mapData.filter(pp => pp.factionId == myOverlord);
-                                    let adjToOverlord = overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id));
-                                    if (adjToOverlord) score += 40; // Strong bonus for protecting/assisting overlord
-                                }
-
-                                let myAllies = p.allies || [];
-                                if (myAllies.length > 0) {
-                                    let allyAdj = PROVINCES[target.id].adj.some(nid => mapData[nid].factionId !== target.factionId && myAllies.includes(mapData[nid].factionId));
-                                    if (allyAdj) score += 40;
-                                }
-
-                                let warRiceC = (p.rice - safeRice) * 0.3;
-                                let warGoldC = p.gold * 0.3;
-                                let turnsSustain = Math.min(warRiceC, warGoldC) / (battleCostPerTurn || 1);
-                                if (turnsSustain > 10) score += 20;
-                                else if (turnsSustain < 6) score -= 10;
-
-                                score += Math.random() * 20;
-                                score += getPolicyBonus('attack');
-
-                                submitAction('attack', score, c, target);
-                            }
-                        });
-                    }
-                });
-
-                // Execute Best Action
-                if (bestAction.type === 'wait' || bestAction.score < 0) break;
-                let actor = bestAction.actor;
-
-                if (bestAction.type === 'attack') {
-                    let target = bestAction.data;
-                    let moving = [actor];
-                    getFactionCommanders(p.id, p.factionId).forEach(friend => {
-                        if (!friend.acted && friend !== actor && friend.soldiers > 10) {
-                            friend.acted = true;
-                            moving.push(friend);
-                        }
-                    });
-
-                    // Move attackers to target province immediately
-                    moving.forEach(b => moveBusho(b, target.id));
-
-                    let cGold = Math.floor(p.gold * 0.3);
-                    let cRice = Math.floor(p.rice * 0.3);
-                    p.gold -= cGold; p.rice = Math.max(0, p.rice - 10 - cRice);
-                    actor.acted = true;
-
-                    // Queue for End-of-Month Resolution
-                    world.pendingBattles.push({
-                        attackers: moving,
-                        targetProvince: target,
-                        carriedGold: cGold,
-                        carriedRice: cRice,
-                        sourceProvince: p,
-                        isCivilWar: false
-                    });
-
-                    updateUI(); // LIVE UPDATE
-                    log(`【AI出陣】${p.name}の${actor.name}軍が${target.name} へ向けて出陣しました。`, 'danger');
-
-                    break;
-                }
-                else if (bestAction.type === 'recruit') {
-                    let amount = bestAction.data;
-                    // AI prefers ashigaru when affordable, peasant when gold is low
-                    let usePeasant = p.gold < amount * 3;
-                    let costPerUnit = usePeasant ? 1 : 3;
-                    let cost = amount * costPerUnit;
-                    let popCost = amount * 100;
-
-                    if (p.gold >= cost && p.population >= popCost) {
-                        p.gold -= cost;
-                        p.population -= popCost;
-
-                        // Blend troop loyalty
-                        let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
-                        let oldMorale = actor.morale || 50;
-                        let oldSoldiers = actor.soldiers;
-
-                        if (usePeasant) {
-                            actor.troops.peasant = (actor.troops.peasant || 0) + amount;
-                        } else {
-                            actor.troops.inf += amount;
-                        }
-                        actor.soldiers += amount;
-                        actor.morale = Math.round((oldSoldiers * oldMorale + amount * newRecMorale) / actor.soldiers);
-
-                        // Loyalty calc
-                        let totalSoldiers = getFactionCommanders(p.id, p.factionId).reduce((s, c) => s + c.soldiers, 0);
-                        let milPop = totalSoldiers * 100;
-                        let ratio = milPop / (p.population || 1);
-                        let drop = Math.ceil(ratio * 15);
-                        p.civil_loyalty = Math.max(0, p.civil_loyalty - drop);
-
-                        let typeLabel = usePeasant ? '農兵' : '足軽';
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${popCost} 民忠-${drop})`, 'info');
-                        updateUI();
-                    }
-                }
-                else if (bestAction.type === 'charity') {
-                    p.rice -= 100;
-                    p.civil_loyalty = Math.min(100, p.civil_loyalty + 15);
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が施しを実行(民忠回復)`, 'info');
-                    updateUI();
-                }
-                else if (bestAction.type === 'farm') {
-                    let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                    let gain = Math.floor((actor.int / 10) * getTerrainEconomicMod(p.terrain, 'farm') * hidenBonus);
-                    p.gold -= 20; p.power += gain; actor.acted = true;
-                    log(`[AI] ${actor.name} が開墾を実行(石高 + ${gain})`, 'info');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'commerce') {
-                    let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                    let gain = Math.floor((actor.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce') * hidenBonus);
-                    p.gold -= 20; p.commerce += gain; actor.acted = true;
-                    log(`[AI] ${actor.name} が商業発展を実行(商値 + ${gain})`, 'info');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'kufu') {
-                    let cost = 30;
-                    if (p.gold >= cost) {
-                        p.gold -= cost;
-                        let gain = Math.floor(actor.int * 0.15) + Math.floor(Math.random() * 5);
-                        p.hiden = (p.hiden || 0) + gain;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${gain})`, 'info');
-                        updateUI();
-                    }
-                }
-                else if (bestAction.type === 'suiri') {
-                    let cost = 40;
-                    if (p.gold >= cost) {
-                        p.gold -= cost;
-                        let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                        let gain = Math.floor((Math.floor(actor.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
-                        p.kawayoke = (p.kawayoke || 0) + gain;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が水利工事を実施(川除 + ${gain})`, 'info');
-                        updateUI();
-                    }
-                }
-                else if (bestAction.type === 'train') {
-                    p.gold -= 15;
-                    actor.war = Math.min(100, actor.war + 2);
-                    actor.morale = Math.min(100, actor.morale + 5);
-                    actor.proficiency.inf = Math.min(100, actor.proficiency.inf + 5);
-                    actor.proficiency.cav = Math.min(100, actor.proficiency.cav + 5);
-                    actor.proficiency.gun = Math.min(100, actor.proficiency.gun + 5);
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が訓練を実施(兵忠・練度上昇)`, 'info');
-                    updateUI();
-                }
-                else if (bestAction.type === 'fortify') {
-                    p.gold -= 40;
-                    let gain = Math.floor(actor.war / 5) + Math.floor(actor.int / 10);
-                    p.defense = Math.min(999, p.defense + gain);
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が普請を実施(城防御 + ${gain})`, 'info');
-                    updateUI();
-                }
-                else if (bestAction.type === 'succession') {
-                    const oldDaimyo = actor;
-                    const newDaimyo = bestAction.data;
-
-                    if (oldDaimyo && newDaimyo && oldDaimyo.uid !== newDaimyo.uid) {
-                        // 1. Swap Daimyo flags
-                        oldDaimyo.isDaimyo = false;
-                        newDaimyo.isDaimyo = true;
-                        newDaimyo.masterUid = null;
-
-                        // 2. Update faction registry
-                        if (world.factions[p.factionId]) {
-                            world.factions[p.factionId].daimyoUid = newDaimyo.uid;
-                            world.factions[p.factionId].name = newDaimyo.name + "家";
-                        }
-
-                        // 3. Only reassign direct subordinates of old daimyo
-                        oldDaimyo.masterUid = newDaimyo.uid;
-                        allBushos.filter(b => b.factionId === p.factionId && b.status === 'alive' && b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
-                            b.masterUid = newDaimyo.uid;
-                        });
-
-                        oldDaimyo.acted = true;
-                        log(`[AI] 【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
-                        updateUI();
-                    }
-                }
-                else if (bestAction.type === 'search') {
-                    p.gold -= 10;
-                    actor.acted = true;
-                    const hiddenBushos = allBushos.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.age >= 15 && !hb.isDiscovered);
-                    const successRate = 0.2 + (actor.int / 100) * 0.6;
-                    if (hiddenBushos.length > 0 && Math.random() < successRate) {
-                        const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
-                        found.isDiscovered = true;
-                        log(`[AI] ${actor.name} が未発見の武将【${found.name}】を見出しました`, 'success');
-                    } else {
-                        log(`[AI] ${actor.name} が尋出を行いましたが、未発見の武将は見つかりませんでした`, 'info');
-                    }
-                    updateUI();
-                }
-                else if (bestAction.type === 'hire') {
-                    let ronin = bestAction.data;
-                    let hireCost = ronin.war + ronin.int + ronin.cha;
-                    p.gold -= hireCost;
-                    setBushoFaction(ronin, p.factionId);
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(hireCost)}貫で召抱えました`, 'success');
-                    updateUI();
-                }
-                else if (bestAction.type === 'market_sell') {
-                    let amount = bestAction.data;
-                    let rate = getMarketRate(actor, p, 'sell');
-                    p.rice -= amount;
-                    p.gold += Math.floor(amount * rate);
-                    actor.acted = true;
-                    log(`[AI] ${actor.name}が米${amount} を売却(金 + ${strKan(amount * rate)}貫)`, 'trade');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'market_buy') {
-                    let amount = bestAction.data;
-                    let rate = getMarketRate(actor, p, 'buy');
-                    let cost = Math.ceil(amount * rate);
-                    p.gold -= cost; p.rice += amount;
-                    actor.acted = true;
-                    log(`[AI] ${actor.name}が米${amount} を購入(金 - ${strKan(cost)}貫)`, 'trade');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'buy_gun') {
-                    let cost = 80;
-                    p.gold -= cost;
-                    p.guns = (p.guns || 0) + 10;
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が鉄砲在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
-                    updateUI();
-                }
-                else if (bestAction.type === 'buy_horse') {
-                    let cost = 50;
-                    p.gold -= cost;
-                    p.horses = (p.horses || 0) + 10;
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が騎馬在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
-                    updateUI();
-                }
-                else if (bestAction.type === 'equip_gun') {
-                    let num = 10;
-                    p.guns = Math.max(0, (p.guns || 0) - num);
-                    actor.troops.inf = Math.max(0, actor.troops.inf - num);
-                    actor.troops.gun += num;
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が鉄砲を装備(在庫 - 10)`, 'info');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'equip_horse') {
-                    let num = 10;
-                    p.horses = Math.max(0, (p.horses || 0) - num);
-                    actor.troops.inf = Math.max(0, actor.troops.inf - num);
-                    actor.troops.cav += num;
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が騎馬を装備(在庫 - 10)`, 'info');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'reward') {
-                    p.gold -= 50;
-                    let leader = getDaimyo(p.factionId);
-                    let bonus = 0;
-                    if (leader) {
-                        bonus = 10 + Math.floor(leader.cha / 20);
-                        modRelation(actor.uid, leader.uid, bonus);
-                    }
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} への恩賞(忠誠 + ${bonus})`, 'info');
-                    updateUI(); // LIVE UPDATE
-                }
-                else if (bestAction.type === 'alliance') {
-                    p.gold -= 150;
-                    let targetFactionId = bestAction.data;
-
-                    let targetDaimyo = getDaimyo(targetFactionId);
-                    let targetP = mapData.find(pr => pr.factionId === targetFactionId);
-
-                    if (targetP && targetDaimyo) {
-                        let dist = world.getProvinceDistance(p.id, targetP.id);
-                        let delay = Math.max(1, dist);
-
-                        world.queueMail({
-                            type: 'alliance_req',
-                            fromFactionId: p.factionId,
-                            fromProvId: p.id,
-                            toFactionId: targetFactionId,
-                            toProvId: targetP.id,
-                            actorUid: actor.uid,
-                            targetUid: targetDaimyo.uid,
-                            data: {}
-                        }, delay);
-                        log(`[AI] ${actor.name} が ${getFactionName(targetFactionId)} へ同盟打診の使者を送りました。`, 'info');
-                    }
-                    actor.acted = true;
-                    updateUI();
-                }
-                else if (bestAction.type === 'gift') {
-                    let { target, amount } = bestAction.data;
-                    p.gold -= amount;
-
-                    let targetP = mapData.find(pr => getCommanders(pr.id).includes(target));
-
-                    if (targetP) {
-                        let dist = world.getProvinceDistance(p.id, targetP.id);
-                        let delay = Math.max(1, dist);
-
-                        world.queueMail({
-                            type: 'gift',
-                            fromFactionId: p.factionId,
-                            fromProvId: p.id,
-                            toFactionId: targetP.factionId,
-                            toProvId: targetP.id,
-                            actorUid: actor.uid,
-                            targetUid: target.uid,
-                            data: { amount: amount, giftType: 'gold' }
-                        }, delay);
-                        log(`[AI] ${actor.name} が ${target.name} (勢力: ${getFactionName(targetP.factionId)}) へ贈物を送りました。`, 'info');
-                    }
-
-                    actor.acted = true;
-                    updateUI();
-                }
-                else if (bestAction.type === 'bribe') {
-                    let { target, province } = bestAction.data;
-                    p.gold -= 500;
-
-                    let dist = world.getProvinceDistance(p.id, province.id);
-                    let delay = Math.max(1, dist);
-
-                    world.queueMail({
-                        type: 'bribe_req',
-                        fromFactionId: p.factionId,
-                        fromProvId: p.id,
-                        toFactionId: province.factionId,
-                        toProvId: province.id,
-                        actorUid: actor.uid,
-                        targetUid: target.uid,
-                        data: { amount: 500 }
-                    }, delay);
-                    log(`[AI] ${actor.name} が ${target.name} (勢力: ${getFactionName(province.factionId)}) への引抜工作を開始しました。`, 'info');
-
-                    actor.acted = true;
-                    updateUI();
-                }
-                else if (bestAction.type === 'deploy_spy') {
-                    let { targetProvince } = bestAction.data;
-                    p.gold -= 20;
-                    if (!world.enemySpies) world.enemySpies = {};
-                    world.enemySpies[targetProvince.id] = {
-                        factionId: p.factionId,
-                        bushoName: actor.name,
-                        cost: 5,
-                        turnsActive: 0
-                    };
-                    log(`[AI] ${actor.name}(${getFactionName(p.factionId)})が${targetProvince.name}に密偵を派遣しました`, 'info');
-                    actor.acted = true;
-                    updateUI();
-                }
-                else if (bestAction.type === 'disband') {
-                    let amount = bestAction.data;
-                    let remaining = amount;
-                    let refundGuns = 0; let refundHorses = 0;
-
-                    let peasReduce = Math.min(remaining, actor.troops.peasant || 0);
-                    actor.troops.peasant = (actor.troops.peasant || 0) - peasReduce; remaining -= peasReduce;
-
-                    let infReduce = Math.min(remaining, actor.troops.inf);
-                    actor.troops.inf -= infReduce; remaining -= infReduce;
-
-                    if (remaining > 0) {
-                        let gunReduce = Math.min(remaining, actor.troops.gun);
-                        actor.troops.gun -= gunReduce; refundGuns = gunReduce; remaining -= gunReduce;
-                    }
-                    if (remaining > 0) {
-                        let cavReduce = Math.min(remaining, actor.troops.cav);
-                        actor.troops.cav -= cavReduce; refundHorses = cavReduce; remaining -= cavReduce;
-                    }
-
-                    if (refundGuns > 0) p.guns = (p.guns || 0) + refundGuns;
-                    if (refundHorses > 0) p.horses = (p.horses || 0) + refundHorses;
-
-                    actor.soldiers -= amount;
-                    p.population += amount * 100;
-                    p.civil_loyalty = Math.min(100, p.civil_loyalty + 5);
-
-                    actor.acted = true;
-                    log(`[AI] ${actor.name} が帰農を実施(兵 - ${amount}, 食料確保)`, 'info');
-                    updateUI();
-                }
-                else if (bestAction.type === 'move') {
-                    let targetId = bestAction.data.targetId;
-                    let target = mapData[targetId];
-                    if (target && target.factionId === p.factionId) {
-                        p.rice = Math.max(0, p.rice - 10);
-                        // Move Actor
-                        moveBusho(actor, targetId);
-                        actor.acted = true;
-                        log(`[AI] ${actor.name}が${p.name}から国${targetId} へ移動（防衛強化）`, 'info');
-                        updateUI(); // LIVE UPDATE
-                    }
-                }
-            }
-        }
+        // Legacy wrapper → AIController.executeAction
+        async function executeActionAI(p, availableCommanders, policy = 'neutral') { return aiController.executeAction(p, availableCommanders, policy); }
 
         // Legacy wrapper → AIController.aiTurn
         async function aiTurn() { return aiController.aiTurn(); }
