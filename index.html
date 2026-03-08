@@ -5272,16 +5272,6 @@
                 return new Officer(data.uid);
             }
 
-            /** Get faction display color */
-            getFactionColor(id) {
-                if (colors[id]) return colors[id];
-                let hash = id * 137;
-                let r = (hash % 127 + 127).toString(16);
-                let g = ((hash >> 2) % 127 + 127).toString(16);
-                let b = ((hash >> 4) % 127 + 127).toString(16);
-                return `#${r}${g}${b}`;
-            }
-
             /** Check if two provinces are adjacent */
             isAdjacent(id1, id2) { return PROVINCES[id1].adj.includes(id2); }
 
@@ -6844,7 +6834,7 @@
                 html += '<div class="busho-list" style="overflow-y:auto; max-height:200px;">';
                 factions.forEach(fid => {
                     let fName = getFactionName(fid);
-                    let color = world.getFactionColor(fid);
+                    let color = mapView.getFactionColor(fid);
                     html += `<div class="cmd-btn" onclick="selectDiplomacyFaction('${fid}')" style="border-left:4px solid ${color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
                         <div style="font-weight:bold;">${fName}</div>
                     </div>`;
@@ -6960,6 +6950,172 @@
         }
 
         const reportView = new ReportView();
+
+        class MapView {
+            /** Get faction display color */
+            getFactionColor(id) {
+                if (colors[id]) return colors[id];
+                let hash = id * 137;
+                let r = (hash % 127 + 127).toString(16).padStart(2, '0');
+                let g = ((hash >> 2) % 127 + 127).toString(16).padStart(2, '0');
+                let b = ((hash >> 4) % 127 + 127).toString(16).padStart(2, '0');
+                return `#${r}${g}${b}`;
+            }
+
+            render() {
+                const mapGrid = document.getElementById('map-grid');
+
+                // Draw Adjacency SVG Lines Behind Provinces
+                let svgHTML = '<svg width="100%" height="100%" style="position:absolute; top:0; left:0; pointer-events:none; z-index:0;">';
+                for (const [iStr, pData] of Object.entries(PROVINCES)) {
+                    const neighbors = pData.adj;
+                    let i = parseInt(iStr);
+                    if (!PROVINCES[i]) continue;
+                    let nx1 = ((PROVINCES[i].x - 0) / 87) * 90 + 5;
+                    let ny1 = ((PROVINCES[i].y - 15) / 73) * 90 + 5;
+
+                    for (let j of neighbors) {
+                        if (j > i) { // Prevent drawing same line twice
+                            if (!PROVINCES[j]) continue;
+                            let nx2 = ((PROVINCES[j].x - 0) / 87) * 90 + 5;
+                            let ny2 = ((PROVINCES[j].y - 15) / 73) * 90 + 5;
+                            svgHTML += `<line x1="${nx1}%" y1="${ny1}%" x2="${nx2}%" y2="${ny2}%" stroke="rgba(255, 255, 255, 0.2)" stroke-width="2" stroke-dasharray="4,4" />`;
+                        }
+                    }
+                }
+                svgHTML += '</svg>';
+                mapGrid.innerHTML = svgHTML;
+
+                let tGold = 0, tRice = 0, tSoldiers = 0, acts = 0;
+
+                mapData.forEach(p => {
+                    const div = document.createElement('div');
+                    div.className = 'province';
+                    div.style.backgroundColor = this.getFactionColor(p.factionId);
+                    if (PROVINCES[p.id]) {
+                        // Normalize X and Y to spread the nodes elegantly
+                        // X bounds: [0, 87] -> maps to [5, 95]
+                        // Y bounds: [15, 88] -> maps to [5, 95]
+                        let nx = ((PROVINCES[p.id].x - 0) / 87) * 90 + 5;
+                        let ny = ((PROVINCES[p.id].y - 15) / 73) * 90 + 5;
+                        div.style.left = nx + '%';
+                        div.style.top = ny + '%';
+                    }
+
+                    let pCommanders = getCommanders(p.id);
+                    let pSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
+                    let activeCount = pCommanders.filter(c => !c.acted).length;
+
+                    if (p.factionId === PLAYER_ID) {
+                        div.style.border = "3px solid #fff";
+                        tGold += p.gold; tRice += p.rice; tSoldiers += pSoldiers;
+                        acts += activeCount;
+                        if (activeCount === 0) div.classList.add('all-acted');
+                    } else if (isVassalOf(p.factionId, PLAYER_ID)) {
+                        // Vassal of player: show with cyan dashed border
+                        div.style.border = "3px dashed #9b59b6";
+                        div.style.opacity = "0.95";
+                    } else if (isVassalOf(PLAYER_ID, p.factionId)) {
+                        // Player is vassal of this faction: show overlord with gold border
+                        div.style.border = "3px dashed #f1c40f";
+                        div.style.opacity = "0.95";
+                    } else {
+                        div.style.opacity = "0.95";
+                        if (p.allies.includes(PLAYER_ID)) {
+                            div.style.border = "3px dashed #2ecc71"; // Ally Visual
+                        }
+                    }
+
+                    if (uiState.selectingTarget) {
+                        let isTargetable = false;
+                        if (world.commandType === 'gift') {
+                            // Legacy gift (Target-centric), kept for safety or if mixed
+                            if (p.id !== uiState.sourceProvinceId) isTargetable = true;
+                        } else {
+                            // Move/Attack: Adjacent only
+                            if (world.isAdjacent(uiState.sourceProvinceId, p.id)) isTargetable = true;
+                        }
+
+                        if (isTargetable) {
+                            div.classList.add('targetable');
+                            div.onclick = () => {
+                                onTargetClick(p);
+                            };
+                        } else if (p.id === uiState.sourceProvinceId) {
+                            div.classList.add('selected');
+                        }
+                    } else {
+                        div.onclick = () => {
+                            updateSidebarProvince(p);
+                            if (p.factionId === PLAYER_ID) {
+                                uiState.currentProvince = p;
+                                uiState.activeBushoUid = null;
+                                renderSidebarBushoList(p);
+                                hideSidebarCommands();
+                            } else {
+                                // Enemy province: show info in sidebar, show diplomacy if busho selected
+                                uiState.currentProvince = p;
+                                updateSidebarProvince(p);
+                                hideSidebarCommands();
+                                // Hide busho list for enemy provinces
+                                const bushoSec = document.getElementById('sidebar-busho-section');
+                                if (bushoSec) bushoSec.style.display = 'none';
+                                // If a busho is selected, show diplomacy commands
+                                if (uiState.activeBushoUid) {
+                                    showSidebarDiplomacy(p);
+                                }
+                            }
+                        };
+                    }
+
+                    let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
+
+                    let battleIcon = "";
+                    if (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) {
+                        battleIcon = "<span style='color:#e74c3c; animation:pulse 1s infinite;'>⚔️</span>";
+                    }
+
+                    // Spy and intel indicators on map
+                    let spyIcon = "";
+                    let mapStats = `石${p.power} 商${p.commerce}`;
+                    if (p.factionId !== PLAYER_ID) {
+                        const intel = world.getIntelLevel(p.id);
+                        if (world.spies && world.spies[p.id]) {
+                            spyIcon = "<span style='font-size:0.7em;'>🕵️</span>";
+                            div.style.boxShadow = '0 0 4px #9b59b6';
+                        }
+                        if (intel === 0) {
+                            div.style.opacity = '0.55';
+                            mapStats = `<span style="color:#555">???</span>`;
+                        } else if (intel === 1) {
+                            // Round to nearest 10k for rumor level
+                            let approxPower = Math.round(p.power / 10000) * 10000;
+                            let approxPowerStr = approxPower >= 100000 ? `~${Math.round(approxPower / 10000)}万` : `~${approxPower}`;
+                            mapStats = `石${approxPowerStr}`;
+                        }
+                    }
+
+                    div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">${mapStats}</div>`;
+                    mapGrid.appendChild(div);
+                });
+
+                document.getElementById('total-gold').innerText = tGold;
+                document.getElementById('total-rice').innerText = tRice;
+                document.getElementById('total-soldiers').innerText = tSoldiers;
+                document.getElementById('val-actions-left').innerText = acts;
+                document.getElementById('season-display').innerText = `${world.year}年目 ${world.month}月`;
+
+                // Riot Check (Visual Warning)
+                if (mapData.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
+                    document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
+                }
+
+                // Update spy overview
+                renderSpyOverview();
+            }
+        }
+
+        const mapView = new MapView();
 
         class ModalView {
             renderList() {
@@ -10579,157 +10735,7 @@
 
 
         // UI更新
-        function updateUI() {
-            const mapGrid = document.getElementById('map-grid');
-
-            // Draw Adjacency SVG Lines Behind Provinces
-            let svgHTML = '<svg width="100%" height="100%" style="position:absolute; top:0; left:0; pointer-events:none; z-index:0;">';
-            for (const [iStr, pData] of Object.entries(PROVINCES)) {
-                const neighbors = pData.adj;
-                let i = parseInt(iStr);
-                if (!PROVINCES[i]) continue;
-                let nx1 = ((PROVINCES[i].x - 0) / 87) * 90 + 5;
-                let ny1 = ((PROVINCES[i].y - 15) / 73) * 90 + 5;
-
-                for (let j of neighbors) {
-                    if (j > i) { // Prevent drawing same line twice
-                        if (!PROVINCES[j]) continue;
-                        let nx2 = ((PROVINCES[j].x - 0) / 87) * 90 + 5;
-                        let ny2 = ((PROVINCES[j].y - 15) / 73) * 90 + 5;
-                        svgHTML += `<line x1="${nx1}%" y1="${ny1}%" x2="${nx2}%" y2="${ny2}%" stroke="rgba(255, 255, 255, 0.2)" stroke-width="2" stroke-dasharray="4,4" />`;
-                    }
-                }
-            }
-            svgHTML += '</svg>';
-            mapGrid.innerHTML = svgHTML;
-
-            let tGold = 0, tRice = 0, tSoldiers = 0, acts = 0;
-
-            mapData.forEach(p => {
-                const div = document.createElement('div');
-                div.className = 'province';
-                div.style.backgroundColor = world.getFactionColor(p.factionId);
-                if (PROVINCES[p.id]) {
-                    // Normalize X and Y to spread the nodes elegantly
-                    // X bounds: [0, 87] -> maps to [5, 95]
-                    // Y bounds: [15, 88] -> maps to [5, 95]
-                    let nx = ((PROVINCES[p.id].x - 0) / 87) * 90 + 5;
-                    let ny = ((PROVINCES[p.id].y - 15) / 73) * 90 + 5;
-                    div.style.left = nx + '%';
-                    div.style.top = ny + '%';
-                }
-
-                let pCommanders = getCommanders(p.id);
-                let pSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
-                let activeCount = pCommanders.filter(c => !c.acted).length;
-
-                if (p.factionId === PLAYER_ID) {
-                    div.style.border = "3px solid #fff";
-                    tGold += p.gold; tRice += p.rice; tSoldiers += pSoldiers;
-                    acts += activeCount;
-                    if (activeCount === 0) div.classList.add('all-acted');
-                } else if (isVassalOf(p.factionId, PLAYER_ID)) {
-                    // Vassal of player: show with cyan dashed border
-                    div.style.border = "3px dashed #9b59b6";
-                    div.style.opacity = "0.95";
-                } else if (isVassalOf(PLAYER_ID, p.factionId)) {
-                    // Player is vassal of this faction: show overlord with gold border
-                    div.style.border = "3px dashed #f1c40f";
-                    div.style.opacity = "0.95";
-                } else {
-                    div.style.opacity = "0.95";
-                    if (p.allies.includes(PLAYER_ID)) {
-                        div.style.border = "3px dashed #2ecc71"; // Ally Visual
-                    }
-                }
-
-                if (uiState.selectingTarget) {
-                    let isTargetable = false;
-                    if (world.commandType === 'gift') {
-                        // Legacy gift (Target-centric), kept for safety or if mixed
-                        if (p.id !== uiState.sourceProvinceId) isTargetable = true;
-                    } else {
-                        // Move/Attack: Adjacent only
-                        if (world.isAdjacent(uiState.sourceProvinceId, p.id)) isTargetable = true;
-                    }
-
-                    if (isTargetable) {
-                        div.classList.add('targetable');
-                        div.onclick = () => {
-                            onTargetClick(p);
-                        };
-                    } else if (p.id === uiState.sourceProvinceId) {
-                        div.classList.add('selected');
-                    }
-                } else {
-                    div.onclick = () => {
-                        updateSidebarProvince(p);
-                        if (p.factionId === PLAYER_ID) {
-                            uiState.currentProvince = p;
-                            uiState.activeBushoUid = null;
-                            renderSidebarBushoList(p);
-                            hideSidebarCommands();
-                        } else {
-                            // Enemy province: show info in sidebar, show diplomacy if busho selected
-                            uiState.currentProvince = p;
-                            updateSidebarProvince(p);
-                            hideSidebarCommands();
-                            // Hide busho list for enemy provinces
-                            const bushoSec = document.getElementById('sidebar-busho-section');
-                            if (bushoSec) bushoSec.style.display = 'none';
-                            // If a busho is selected, show diplomacy commands
-                            if (uiState.activeBushoUid) {
-                                showSidebarDiplomacy(p);
-                            }
-                        }
-                    };
-                }
-
-                let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
-
-                let battleIcon = "";
-                if (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) {
-                    battleIcon = "<span style='color:#e74c3c; animation:pulse 1s infinite;'>⚔️</span>";
-                }
-
-                // Spy and intel indicators on map
-                let spyIcon = "";
-                let mapStats = `石${p.power} 商${p.commerce}`;
-                if (p.factionId !== PLAYER_ID) {
-                    const intel = world.getIntelLevel(p.id);
-                    if (world.spies && world.spies[p.id]) {
-                        spyIcon = "<span style='font-size:0.7em;'>🕵️</span>";
-                        div.style.boxShadow = '0 0 4px #9b59b6';
-                    }
-                    if (intel === 0) {
-                        div.style.opacity = '0.55';
-                        mapStats = `<span style="color:#555">???</span>`;
-                    } else if (intel === 1) {
-                        // Round to nearest 10k for rumor level
-                        let approxPower = Math.round(p.power / 10000) * 10000;
-                        let approxPowerStr = approxPower >= 100000 ? `~${Math.round(approxPower / 10000)}万` : `~${approxPower}`;
-                        mapStats = `石${approxPowerStr}`;
-                    }
-                }
-
-                div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">${mapStats}</div>`;
-                mapGrid.appendChild(div);
-            });
-
-            document.getElementById('total-gold').innerText = tGold;
-            document.getElementById('total-rice').innerText = tRice;
-            document.getElementById('total-soldiers').innerText = tSoldiers;
-            document.getElementById('val-actions-left').innerText = acts;
-            document.getElementById('season-display').innerText = `${world.year}年目 ${world.month}月`;
-
-            // Riot Check (Visual Warning)
-            if (mapData.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
-                document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
-            }
-
-            // Update spy overview
-            renderSpyOverview();
-        }
+        function updateUI() { mapView.render(); }
 
         // --- Drag to Scroll Map ---
         document.addEventListener('DOMContentLoaded', () => {
@@ -11906,7 +11912,7 @@
                         if (isVisible) {
                             let div = document.createElement('div');
                             div.className = `battle-unit ${u.acted ? 'acted' : ''}`;
-                            div.style.backgroundColor = world.getFactionColor(u.factionId);
+                            div.style.backgroundColor = mapView.getFactionColor(u.factionId);
                             // Icon
                             let icon = (u.type === 'gun') ? '🔫' : (u.type === 'bow') ? '🏹' : (u.move > 3) ? '🐎' : '⚔️';
                             div.innerHTML = `<span>${icon}</span><span>${u.busho.name[0]}</span>`;
