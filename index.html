@@ -6334,6 +6334,47 @@
 
         const sidebarView = new SidebarView();
 
+        class MailboxView {
+            constructor() {
+                this._overlay = null;
+                this._btn = null;
+                this._badge = null;
+            }
+
+            get overlay() { return this._overlay || (this._overlay = document.getElementById('mailbox-list-overlay')); }
+            get btn() { return this._btn || (this._btn = document.getElementById('sys-mailbox-btn')); }
+            get badge() { return this._badge || (this._badge = document.getElementById('sys-mailbox-badge')); }
+
+            updateBadge() {
+                let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
+                let readyCount = playerInbox ? playerInbox.filter(m => world.isMailReady(m)).length : 0;
+                if (readyCount > 0) {
+                    this.btn.style.display = 'block';
+                    this.badge.style.display = 'flex';
+                    this.badge.innerText = readyCount;
+                } else {
+                    this.btn.style.display = 'block';
+                    this.badge.style.display = 'none';
+                }
+            }
+
+            open() {
+                if (world.factions[PLAYER_ID] && !world.factions[PLAYER_ID].inbox) world.factions[PLAYER_ID].inbox = [];
+                this.updateBadge();
+                renderMailboxList();
+                this.overlay.style.display = 'flex';
+            }
+
+            close() {
+                this.overlay.style.display = 'none';
+                if (mailboxResolve) { mailboxResolve(); mailboxResolve = null; }
+                this.updateBadge();
+                updateUI();
+            }
+        }
+
+        const mailboxView = new MailboxView();
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -8893,37 +8934,14 @@
             });
         }
 
-        function updateMailboxBadge() {
-            const btn = document.getElementById('sys-mailbox-btn');
-            const badge = document.getElementById('sys-mailbox-badge');
-            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyCount = playerInbox ? playerInbox.filter(m => world.isMailReady(m)).length : 0;
-            if (readyCount > 0) {
-                btn.style.display = 'block';
-                badge.style.display = 'flex';
-                badge.innerText = readyCount;
-            } else {
-                btn.style.display = 'block'; // Keep button visible even if empty
-                badge.style.display = 'none';
-            }
-        }
+        // Legacy wrapper → MailboxView.updateBadge
+        function updateMailboxBadge() { mailboxView.updateBadge(); }
 
-        function openMailboxList() {
-            if (world.factions[PLAYER_ID] && !world.factions[PLAYER_ID].inbox) world.factions[PLAYER_ID].inbox = [];
-            updateMailboxBadge();
-            renderMailboxList();
-            document.getElementById('mailbox-list-overlay').style.display = 'flex';
-        }
+        // Legacy wrapper → MailboxView.open
+        function openMailboxList() { mailboxView.open(); }
 
-        function closeMailboxListOverlay() {
-            document.getElementById('mailbox-list-overlay').style.display = 'none';
-            if (mailboxResolve) {
-                mailboxResolve();
-                mailboxResolve = null;
-            }
-            updateMailboxBadge();
-            updateUI();
-        }
+        // Legacy wrapper → MailboxView.close
+        function closeMailboxListOverlay() { mailboxView.close(); }
 
         function renderMailboxList() {
             const container = document.getElementById('mailbox-list-container');
