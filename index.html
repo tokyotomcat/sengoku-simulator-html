@@ -6237,6 +6237,103 @@
             }
         }
 
+        // ===== View Layer =====
+
+        class SidebarView {
+            constructor() {
+                // DOM references cached on first access
+                this._sidebar = null;
+                this._bushoSection = null;
+                this._detailSection = null;
+                this._cmdSection = null;
+                this._actionArea = null;
+            }
+
+            get sidebar() { return this._sidebar || (this._sidebar = document.getElementById('sidebar')); }
+            get bushoSection() { return this._bushoSection || (this._bushoSection = document.getElementById('sidebar-busho-section')); }
+            get detailSection() { return this._detailSection || (this._detailSection = document.getElementById('sidebar-busho-detail')); }
+            get cmdSection() { return this._cmdSection || (this._cmdSection = document.getElementById('sidebar-cmd-section')); }
+            get actionArea() { return this._actionArea || (this._actionArea = document.getElementById('sidebar-action-area')); }
+
+            hideCommands() {
+                if (this.cmdSection) this.cmdSection.style.display = 'none';
+                if (this.actionArea) this.actionArea.style.display = 'none';
+                if (this.detailSection) this.detailSection.style.display = 'none';
+            }
+
+            showDiplomacy(targetP) {
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                if (!busho || !targetP || targetP.factionId === PLAYER_ID) return;
+                const cmdSec = document.getElementById('sidebar-cmd-section');
+                const cmdArea = document.getElementById('sidebar-cmd-area');
+                if (!cmdSec || !cmdArea) return;
+                cmdSec.style.display = 'block';
+
+                const fName = world.factions[targetP.factionId] ? world.factions[targetP.factionId].name : '?';
+                let html = `<div style="font-size:0.8em; color:#9b59b6; padding:4px; background:#222; border-bottom:1px solid #333;">
+                    \ud83d\udd4a\ufe0f 外交対象: <b>${targetP.name}</b> (${fName})
+                </div>`;
+                html += '<div style="padding:4px;">';
+
+                if (busho.acted) {
+                    html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
+                } else {
+                    html += '<div class="cmd-grid">';
+                    html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('gift', ${targetP.id})">
+                        <span class="cmd-icon">\ud83c\udf81</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('bribe', ${targetP.id})">
+                        <span class="cmd-icon">\ud83e\udd2b</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('alliance', ${targetP.id})">
+                        <span class="cmd-icon">\ud83e\udd1d</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    const hasSpy = world.spies && world.spies[targetP.id];
+                    if (hasSpy) {
+                        html += `<div class="cmd-btn" onclick="recallSpy(${targetP.id})">
+                            <span class="cmd-icon">\ud83d\udce4</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span>
+                        </div>`;
+                    } else {
+                        html += `<div class="cmd-btn" onclick="deploySpy(${targetP.id})">
+                            <span class="cmd-icon">\ud83d\udd75\ufe0f</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金20</span>
+                        </div>`;
+                    }
+                    html += '</div>';
+                }
+                html += '</div>';
+                cmdArea.innerHTML = html;
+            }
+
+            renderSpyOverview() {
+                const el = document.getElementById('sidebar-spy-overview');
+                if (!el) return;
+                const spyEntries = world.spies ? Object.entries(world.spies) : [];
+                if (spyEntries.length === 0) { el.style.display = 'none'; return; }
+                el.style.display = 'block';
+                let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
+                let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="toggleSpyList()">
+                    <span>\ud83d\udd75\ufe0f 密偵活動中: <b>${spyEntries.length}</b></span>
+                    <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
+                </div>`;
+                if (world.showSpyList) {
+                    html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
+                    spyEntries.forEach(([provId, spy]) => {
+                        const p = mapData.find(pp => pp.id == provId);
+                        const pName = p ? p.name : `国${provId}`;
+                        const fName = p ? getFactionName(p.factionId) : '不明';
+                        html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
+                            <span>${pName} <small style="color:#777">(${fName})</small></span>
+                            <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
+                        </div>`;
+                    });
+                    html += '</div>';
+                }
+                el.innerHTML = html;
+            }
+        }
+
+        const sidebarView = new SidebarView();
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -6467,64 +6564,10 @@
         let currentTab = 'generals';
 
         // モーダル
-        function hideSidebarCommands() {
-            const cmdSec = document.getElementById('sidebar-cmd-section');
-            const actArea = document.getElementById('sidebar-action-area');
-            const detailArea = document.getElementById('sidebar-busho-detail');
-            if (cmdSec) cmdSec.style.display = 'none';
-            if (actArea) actArea.style.display = 'none';
-            if (detailArea) detailArea.style.display = 'none';
-        }
+        function hideSidebarCommands() { sidebarView.hideCommands(); }
 
-        function showSidebarDiplomacy(targetP) {
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            if (!busho || !targetP || targetP.factionId === PLAYER_ID) return;
+        function showSidebarDiplomacy(targetP) { sidebarView.showDiplomacy(targetP); }
 
-            // Check if any player province is adjacent to target (for spy range info)
-            const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
-
-            const cmdSec = document.getElementById('sidebar-cmd-section');
-            const cmdArea = document.getElementById('sidebar-cmd-area');
-            if (!cmdSec || !cmdArea) return;
-            cmdSec.style.display = 'block';
-
-            // Hide tab bar, show diplomacy header instead
-            const fName = world.factions[targetP.factionId] ? world.factions[targetP.factionId].name : '?';
-            let html = `<div style="font-size:0.8em; color:#9b59b6; padding:4px; background:#222; border-bottom:1px solid #333;">
-                🕊️ 外交対象: <b>${targetP.name}</b> (${fName})
-            </div>`;
-            html += '<div style="padding:4px;">';
-
-            if (busho.acted) {
-                html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
-            } else {
-                html += '<div class="cmd-grid">';
-                // Diplomacy commands
-                html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('gift', ${targetP.id})">
-                    <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
-                </div>`;
-                html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('bribe', ${targetP.id})">
-                    <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
-                </div>`;
-                html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('alliance', ${targetP.id})">
-                    <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
-                </div>`;
-                // Spy commands
-                const hasSpy = world.spies && world.spies[targetP.id];
-                if (hasSpy) {
-                    html += `<div class="cmd-btn" onclick="recallSpy(${targetP.id})">
-                        <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span>
-                    </div>`;
-                } else {
-                    html += `<div class="cmd-btn" onclick="deploySpy(${targetP.id})">
-                        <span class="cmd-icon">🕵️</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金20</span>
-                    </div>`;
-                }
-                html += '</div>';
-            }
-            html += '</div>';
-            cmdArea.innerHTML = html;
-        }
 
         // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
         function sidebarDiplomacyAction(type, targetProvinceId) {
@@ -6582,40 +6625,7 @@
         }
 
         // Render spy overview in sidebar header
-        function renderSpyOverview() {
-            const el = document.getElementById('sidebar-spy-overview');
-            if (!el) return;
-
-            const spyEntries = world.spies ? Object.entries(world.spies) : [];
-            if (spyEntries.length === 0) {
-                el.style.display = 'none';
-                return;
-            }
-
-            el.style.display = 'block';
-            let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
-
-            let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="toggleSpyList()">
-                <span>🕵️ 密偵活動中: <b>${spyEntries.length}</b></span>
-                <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
-            </div>`;
-
-            if (world.showSpyList) {
-                html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
-                spyEntries.forEach(([provId, spy]) => {
-                    const p = mapData.find(pp => pp.id == provId);
-                    const pName = p ? p.name : `国${provId}`;
-                    const fName = p ? getFactionName(p.factionId) : '不明';
-                    html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
-                        <span>${pName} <small style="color:#777">(${fName})</small></span>
-                        <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
-                    </div>`;
-                });
-                html += '</div>';
-            }
-
-            el.innerHTML = html;
-        }
+        function renderSpyOverview() { sidebarView.renderSpyOverview(); }
 
         function toggleSpyList() {
             world.showSpyList = !world.showSpyList;
