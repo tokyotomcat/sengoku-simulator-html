@@ -4761,9 +4761,9 @@
 
 
         function createFaction(daimyoUid, name) {
-            let keys = Object.keys(state.factions).map(Number);
+            let keys = Object.keys(world.factions).map(Number);
             let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-            state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null, inbox: [] };
+            world.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null, inbox: [] };
             return id;
         }
 
@@ -4784,15 +4784,15 @@
             let loc = busho.location;
 
             // Attacker in pending battles (this month's declared attacks)
-            if (state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
+            if (world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
 
             // Defender: province is target of pending battle AND busho belongs to defending faction
-            if (state.pendingBattles && state.pendingBattles.some(b =>
+            if (world.pendingBattles && world.pendingBattles.some(b =>
                 b.targetProvince.id === loc && b.targetProvince.factionId === busho.factionId
             )) return true;
 
             // Active war (ongoing from previous month): attacker, castle advisor, or defender
-            if (state.activeWars && state.activeWars.some(w =>
+            if (world.activeWars && world.activeWars.some(w =>
                 w.units.some(u => u.bushoUid === uid) ||
                 (w.castleAdvisorUids || []).includes(uid) ||
                 (w.targetProvinceId === loc && w.targetFactionId === busho.factionId)
@@ -4824,8 +4824,8 @@
                     let successor = candidates[0];
                     successor.isDaimyo = true;
                     successor.masterUid = null;
-                    if (state.factions[oldFactionId]) {
-                        state.factions[oldFactionId].daimyoUid = successor.uid;
+                    if (world.factions[oldFactionId]) {
+                        world.factions[oldFactionId].daimyoUid = successor.uid;
                     }
                     // Only reassign direct subordinates of departing daimyo
                     candidates.filter(c => c.masterUid === busho.uid).forEach(c => {
@@ -4862,8 +4862,8 @@
                     if (successor) {
                         successor.isDaimyo = true;
                         successor.masterUid = null;
-                        if (state.factions[busho.factionId]) {
-                            state.factions[busho.factionId].daimyoUid = successor.uid;
+                        if (world.factions[busho.factionId]) {
+                            world.factions[busho.factionId].daimyoUid = successor.uid;
                         }
                         // Only reassign direct subordinates of dead daimyo
                         candidates.filter(c => c.masterUid === busho.uid).forEach(c => {
@@ -4875,7 +4875,7 @@
                         let factionName = getFactionName(busho.factionId);
                         // Release vassals before deleting
                         cleanupFactionVassals(busho.factionId);
-                        delete state.factions[busho.factionId];
+                        delete world.factions[busho.factionId];
                         log(`💀 ${busho.name}の死により、${factionName}は滅亡しました。`, 'warning');
                     }
                 }
@@ -4979,12 +4979,12 @@
 
             /** @returns {Array<Clan>} All registered factions */
             get all() {
-                return Object.keys(state.factions).map(fid => new Clan(parseInt(fid)));
+                return Object.keys(world.factions).map(fid => new Clan(parseInt(fid)));
             }
 
             /** @returns {number} Total number of factions */
             get count() {
-                return Object.keys(state.factions).length;
+                return Object.keys(world.factions).length;
             }
 
             /** @returns {Clan} Player faction */
@@ -5026,8 +5026,8 @@
              * @returns {Clan|null}
              */
             byDaimyo(daimyoUid) {
-                for (let fid in state.factions) {
-                    if (state.factions[fid].daimyoUid === daimyoUid) {
+                for (let fid in world.factions) {
+                    if (world.factions[fid].daimyoUid === daimyoUid) {
                         return new Clan(parseInt(fid));
                     }
                 }
@@ -5050,9 +5050,9 @@
              * @returns {Clan}
              */
             create(daimyoUid, name) {
-                let keys = Object.keys(state.factions).map(Number);
+                let keys = Object.keys(world.factions).map(Number);
                 let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-                state.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
+                world.factions[id] = { id: id, daimyoUid: daimyoUid, name: name, parentFactionId: null };
                 return new Clan(id);
             }
 
@@ -5061,7 +5061,7 @@
              * @param {number} factionId
              */
             delete(factionId) {
-                delete state.factions[factionId];
+                delete world.factions[factionId];
             }
         }
 
@@ -5148,21 +5148,13 @@
             /** @returns {ProvinceRepository} Province repository */
             get provinces() { return this._provinces; }
 
-            /** @returns {number} Current turn number */
-            get turn() { return state.turn || 0; }
-
-            /** @returns {number} Current year */
-            get year() { return state.year || 0; }
-
-            /** @returns {number} Current month */
-            get month() { return state.month || 0; }
-
             // --- Methods ---
 
             /** Initialize world from historical data */
             init() {
-                Object.keys(state).forEach(k => delete state[k]);
-                Object.assign(state, {
+                // Clear any existing game properties
+                ['year', 'month', 'gameOver', 'turnOrder', 'pendingBattles', 'factions', 'activeWars', 'spies', 'provinces', 'officers'].forEach(k => delete this[k]);
+                Object.assign(this, {
                     year: 1, month: 1, gameOver: false,
                     turnOrder: [],
                     pendingBattles: [],
@@ -5173,8 +5165,8 @@
                 uiState.sourceProvinceId = null;
                 uiState.activeBushoUid = null;
                 uiState.followers = [];
-                mapData = state.provinces;
-                allBushos = state.officers;
+                mapData = this.provinces;
+                allBushos = this.officers;
 
                 const tactics = ["突撃", "斉射", "鉄壁", "奇襲", "混乱"];
                 const rand = (base, range) => base + Math.floor(Math.random() * range);
@@ -5200,9 +5192,9 @@
 
                 // Pass 2: Resolve name-based references to UIDs
                 const lookup = {};
-                state.officers.forEach(b => { lookup[b.name] = b.uid; });
+                world.officers.forEach(b => { lookup[b.name] = b.uid; });
 
-                state.officers.forEach(b => {
+                world.officers.forEach(b => {
                     b.parentId = b.parentName ? lookup[b.parentName] : null;
 
                     if (b.isDaimyo) {
@@ -5217,12 +5209,12 @@
 
                 // Pass 3: Create clans and remap factionIds from daimyo UID to stable clan ID
                 let uidToClanId = {};
-                state.officers.filter(b => b.isDaimyo).forEach(b => {
+                world.officers.filter(b => b.isDaimyo).forEach(b => {
                     let officer = new Officer(b.uid);
                     let clan = this.addClan(officer, b.name + "家");
                     uidToClanId[b.uid] = clan.id;
                 });
-                state.officers.forEach(b => {
+                world.officers.forEach(b => {
                     if (b.factionId != null && uidToClanId[b.factionId] !== undefined) {
                         b.factionId = uidToClanId[b.factionId];
                     }
@@ -5231,7 +5223,7 @@
                 // Pass 4: Initialize provinces and assign troops
                 Object.entries(PROVINCES).forEach(([id, hist]) => {
                     let provinceId = parseInt(id);
-                    let localDaimyo = state.officers.find(b => b.location === provinceId && b.isDaimyo);
+                    let localDaimyo = world.officers.find(b => b.location === provinceId && b.isDaimyo);
 
                     let prov = this.addProvince({
                         name: hist.name,
@@ -5286,8 +5278,8 @@
              * @returns {Province}
              */
             addProvince(data) {
-                data.id = state.provinces.length;
-                state.provinces.push(data);
+                data.id = world.provinces.length;
+                world.provinces.push(data);
                 return new Province(data.id);
             }
 
@@ -5298,9 +5290,9 @@
              * @returns {Clan}
              */
             addClan(daimyoOfficer, name) {
-                let keys = Object.keys(state.factions).map(Number);
+                let keys = Object.keys(world.factions).map(Number);
                 let id = keys.length > 0 ? Math.max(...keys) + 1 : 1;
-                state.factions[id] = { id, daimyoUid: daimyoOfficer.id, name, parentFactionId: null, inbox: [] };
+                world.factions[id] = { id, daimyoUid: daimyoOfficer.id, name, parentFactionId: null, inbox: [] };
                 return new Clan(id);
             }
 
@@ -5311,7 +5303,7 @@
              */
             addOfficer(data) {
                 if (!data.uid) data.uid = 'b' + Math.random().toString(36).substr(2, 9);
-                state.officers.push(data);
+                world.officers.push(data);
                 return new Officer(data.uid);
             }
         }
@@ -5402,7 +5394,7 @@
 
             /** @returns {object|null} Raw faction data */
             get data() {
-                return state.factions[this.factionId] || null;
+                return world.factions[this.factionId] || null;
             }
 
             // --- Property Accessors ---
@@ -5633,8 +5625,8 @@
             // --- Private helpers ---
 
             _removeAlliance(clan1, clan2) {
-                if (state.alliances) {
-                    state.alliances = state.alliances.filter(a =>
+                if (world.alliances) {
+                    world.alliances = world.alliances.filter(a =>
                         !((a.f1 == clan1.id && a.f2 == clan2.id) || (a.f1 == clan2.id && a.f2 == clan1.id))
                     );
                 }
@@ -5980,23 +5972,23 @@
             // Standard start allows viewing map first.
         }
 
-        let state = {};
         let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell' };
-        let mapData = state.provinces || [];
-        let allBushos = state.officers || [];
+        let mapData = world.provinces || [];
+        let allBushos = world.officers || [];
         let reportLog = [];
 
         // --- Save / Load ---
         function saveGame() {
             try {
+                const gameData = { year: world.year, month: world.month, gameOver: world.gameOver, turnOrder: world.turnOrder, pendingBattles: world.pendingBattles, factions: world.factions, activeWars: world.activeWars, spies: world.spies, provinces: world.provinces, officers: world.officers };
                 const saveData = JSON.stringify({
-                    state: state,
+                    state: gameData,
                     PLAYER_ID: PLAYER_ID,
                     version: 2
                 });
                 localStorage.setItem('gunyu_save', saveData);
                 const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
-                log(`💾 セーブしました (${state.year}年${state.month}月, ${sizeMB}MB)`, 'success');
+                log(`💾 セーブしました (${world.year}年${world.month}月, ${sizeMB}MB)`, 'success');
             } catch (e) {
                 alert('セーブに失敗しました: ' + e.message);
             }
@@ -6013,26 +6005,25 @@
 
                 const data = JSON.parse(saveData);
 
-                // Restore state
-                Object.keys(state).forEach(k => delete state[k]);
-                Object.assign(state, data.state);
+                // Restore state onto world instance
+                Object.assign(world, data.state);
 
                 // Migration: old saves (version 1) stored mapData/allBushos separately
                 if (data.version < 2) {
-                    state.provinces = data.provinces || [];
-                    state.officers = data.officers || [];
+                    world.provinces = data.provinces || [];
+                    world.officers = data.officers || [];
                 }
 
                 // Update global aliases
-                mapData = state.provinces;
-                allBushos = state.officers;
+                mapData = world.provinces;
+                allBushos = world.officers;
 
                 // Restore PLAYER_ID
                 PLAYER_ID = data.PLAYER_ID;
 
                 // Reconnect pendingBattles object references (JSON.parse breaks them)
-                if (state.pendingBattles) {
-                    state.pendingBattles.forEach(pb => {
+                if (world.pendingBattles) {
+                    world.pendingBattles.forEach(pb => {
                         pb.targetProvince = mapData.find(p => p.id === pb.targetProvince.id);
                         pb.sourceProvince = mapData.find(p => p.id === pb.sourceProvince.id);
                         pb.attackers = pb.attackers.map(a => allBushos.find(b => b.uid === a.uid)).filter(Boolean);
@@ -6043,10 +6034,10 @@
                 uiState.selectingTarget = false;
                 uiState.activeBushoUid = null;
                 uiState.followers = [];
-                delete state.selectingTarget;
-                delete state.sourceProvinceId;
-                delete state.activeBushoUid;
-                delete state.followers;
+                delete world.selectingTarget;
+                delete world.sourceProvinceId;
+                delete world.activeBushoUid;
+                delete world.followers;
 
                 // Migration: add masterUid if missing
                 allBushos.forEach(b => {
@@ -6061,26 +6052,26 @@
                 });
 
                 // Migration: add parentFactionId and inbox if missing on factions
-                for (let fid in state.factions) {
-                    if (state.factions[fid].parentFactionId === undefined) {
-                        state.factions[fid].parentFactionId = null;
+                for (let fid in world.factions) {
+                    if (world.factions[fid].parentFactionId === undefined) {
+                        world.factions[fid].parentFactionId = null;
                     }
-                    if (!state.factions[fid].inbox) {
-                        state.factions[fid].inbox = [];
+                    if (!world.factions[fid].inbox) {
+                        world.factions[fid].inbox = [];
                     }
                 }
 
                 // Migration: move playerInbox to player faction inbox
-                if (state.playerInbox && state.playerInbox.length > 0) {
-                    if (state.factions[PLAYER_ID]) {
-                        state.factions[PLAYER_ID].inbox.push(...state.playerInbox);
+                if (world.playerInbox && world.playerInbox.length > 0) {
+                    if (world.factions[PLAYER_ID]) {
+                        world.factions[PLAYER_ID].inbox.push(...world.playerInbox);
                     }
                 }
-                delete state.playerInbox;
+                delete world.playerInbox;
 
-                // Migration: move state.mailbox items to faction/busho inboxes
-                if (state.mailbox && state.mailbox.length > 0) {
-                    state.mailbox.forEach(mail => {
+                // Migration: move old mailbox items to faction/busho inboxes
+                if (world.mailbox && world.mailbox.length > 0) {
+                    world.mailbox.forEach(mail => {
                         if (mail.type === 'bribe_req') {
                             let targetB = allBushos.find(b => b.uid === mail.targetUid);
                             if (targetB) {
@@ -6088,7 +6079,7 @@
                                 targetB.inbox.push(mail);
                             }
                         } else {
-                            let faction = state.factions[mail.toFactionId];
+                            let faction = world.factions[mail.toFactionId];
                             if (faction) {
                                 if (!faction.inbox) faction.inbox = [];
                                 faction.inbox.push(mail);
@@ -6096,16 +6087,16 @@
                         }
                     });
                 }
-                delete state.mailbox;
+                delete world.mailbox;
 
                 // Migration: remove obsolete isEndOfMonth
-                delete state.isEndOfMonth;
+                delete world.isEndOfMonth;
 
                 // Hide start screen, show game
                 document.getElementById('start-screen').style.display = 'none';
 
                 updateUI();
-                log(`📂 ロードしました (${state.year}年${state.month}月)`, 'success');
+                log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
             } catch (e) {
                 alert('ロードに失敗しました: ' + e.message);
             }
@@ -6178,7 +6169,7 @@
 
                 if (uiState.selectingTarget) {
                     let isTargetable = false;
-                    if (state.commandType === 'gift') {
+                    if (world.commandType === 'gift') {
                         // Legacy gift (Target-centric), kept for safety or if mixed
                         if (p.id !== uiState.sourceProvinceId) isTargetable = true;
                     } else {
@@ -6221,7 +6212,7 @@
                 let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
 
                 let battleIcon = "";
-                if (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) {
+                if (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) {
                     battleIcon = "<span style='color:#e74c3c; animation:pulse 1s infinite;'>⚔️</span>";
                 }
 
@@ -6230,7 +6221,7 @@
                 let mapStats = `石${p.power} 商${p.commerce}`;
                 if (p.factionId !== PLAYER_ID) {
                     const intel = getIntelLevel(p.id);
-                    if (state.spies && state.spies[p.id]) {
+                    if (world.spies && world.spies[p.id]) {
                         spyIcon = "<span style='font-size:0.7em;'>🕵️</span>";
                         div.style.boxShadow = '0 0 4px #9b59b6';
                     }
@@ -6253,7 +6244,7 @@
             document.getElementById('total-rice').innerText = tRice;
             document.getElementById('total-soldiers').innerText = tSoldiers;
             document.getElementById('val-actions-left').innerText = acts;
-            document.getElementById('season-display').innerText = `${state.year}年目 ${state.month}月`;
+            document.getElementById('season-display').innerText = `${world.year}年目 ${world.month}月`;
 
             // Riot Check (Visual Warning)
             if (mapData.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
@@ -6311,7 +6302,7 @@
             // Own province = full intel
             if (p.factionId === PLAYER_ID) return 3;
             // Spy stationed = full intel
-            if (state.spies && state.spies[provinceId]) return 3;
+            if (world.spies && world.spies[provinceId]) return 3;
             // Adjacent to any player province = rumor
             const playerProvinces = mapData.filter(pp => pp.factionId === PLAYER_ID);
             for (let pp of playerProvinces) {
@@ -6341,7 +6332,7 @@
             const area = document.getElementById('log-area');
             const div = document.createElement('div');
             div.className = `log-entry ${type}`;
-            div.innerText = `[${state.month}月] ${msg}`;
+            div.innerText = `[${world.month}月] ${msg}`;
             area.prepend(div);
         }
 
@@ -6403,7 +6394,7 @@
             cmdSec.style.display = 'block';
 
             // Hide tab bar, show diplomacy header instead
-            const fName = state.factions[targetP.factionId] ? state.factions[targetP.factionId].name : '?';
+            const fName = world.factions[targetP.factionId] ? world.factions[targetP.factionId].name : '?';
             let html = `<div style="font-size:0.8em; color:#9b59b6; padding:4px; background:#222; border-bottom:1px solid #333;">
                 🕊️ 外交対象: <b>${targetP.name}</b> (${fName})
             </div>`;
@@ -6424,7 +6415,7 @@
                     <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
                 </div>`;
                 // Spy commands
-                const hasSpy = state.spies && state.spies[targetP.id];
+                const hasSpy = world.spies && world.spies[targetP.id];
                 if (hasSpy) {
                     html += `<div class="cmd-btn" onclick="recallSpy(${targetP.id})">
                         <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span>
@@ -6474,8 +6465,8 @@
             if (sourceP.gold < 20) { alert('資金が不足しています (必要: 金20)'); return; }
 
             sourceP.gold -= 20;
-            if (!state.spies) state.spies = {};
-            state.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
+            if (!world.spies) world.spies = {};
+            world.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
             busho.acted = true;
 
             const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
@@ -6486,8 +6477,8 @@
 
         // Recall spy from a province
         function recallSpy(targetProvinceId) {
-            if (state.spies && state.spies[targetProvinceId]) {
-                delete state.spies[targetProvinceId];
+            if (world.spies && world.spies[targetProvinceId]) {
+                delete world.spies[targetProvinceId];
                 const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
                 log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
                 updateSidebarProvince(targetP);
@@ -6500,7 +6491,7 @@
             const el = document.getElementById('sidebar-spy-overview');
             if (!el) return;
 
-            const spyEntries = state.spies ? Object.entries(state.spies) : [];
+            const spyEntries = world.spies ? Object.entries(world.spies) : [];
             if (spyEntries.length === 0) {
                 el.style.display = 'none';
                 return;
@@ -6514,7 +6505,7 @@
                 <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
             </div>`;
 
-            if (state.showSpyList) {
+            if (world.showSpyList) {
                 html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
                 spyEntries.forEach(([provId, spy]) => {
                     const p = mapData.find(pp => pp.id == provId);
@@ -6532,7 +6523,7 @@
         }
 
         function toggleSpyList() {
-            state.showSpyList = !state.showSpyList;
+            world.showSpyList = !world.showSpyList;
             renderSpyOverview();
         }
 
@@ -6553,14 +6544,14 @@
             let detected = Math.random() * 100 < detectChance;
 
             // Also check if we HAVE an AI spy counter (create random enemy spies rarely)
-            if (!state.enemySpies) state.enemySpies = {};
+            if (!world.enemySpies) world.enemySpies = {};
 
-            if (state.enemySpies[provinceId]) {
+            if (world.enemySpies[provinceId]) {
                 if (detected) {
-                    const spy = state.enemySpies[provinceId];
+                    const spy = world.enemySpies[provinceId];
                     const fName = getFactionName(spy.factionId);
                     const bName = spy.bushoName || '不明';
-                    delete state.enemySpies[provinceId];
+                    delete world.enemySpies[provinceId];
                     log(`🔍 ${busho.name}が${p.name}で${fName}の忍び(${bName}配下)を発見し、追放しました！`, 'success');
                 } else {
                     log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
@@ -6625,7 +6616,7 @@
                 if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
 
                 let badges = '';
-                let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
                 if (c.isDaimyo) badges += '👑';
                 if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
                 else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
@@ -6837,8 +6828,8 @@
             const intel = getIntelLevel(p.id);
             const cmdrs = getCommanders(p.id);
             const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
-            const fName = state.factions[p.factionId] ? state.factions[p.factionId].name : '?';
-            const hasSpy = state.spies && state.spies[p.id];
+            const fName = world.factions[p.factionId] ? world.factions[p.factionId].name : '?';
+            const hasSpy = world.spies && world.spies[p.id];
             el.style.display = 'block';
 
             // Province name header with vassal info
@@ -6893,7 +6884,7 @@
         }
 
         function onProvinceClick(p) {
-            if (state.gameOver) return;
+            if (world.gameOver) return;
             uiState.currentProvince = p;
             uiState.activeBushoUid = null; // Reset selection
             currentTab = 'generals'; // Reset tab
@@ -7077,7 +7068,7 @@
 
                 let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
 
-                let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
 
                 if (c.factionId == null) {
                     nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
@@ -7311,10 +7302,10 @@
             if (panel && !modalVisible) panel.style.display = 'block';
 
             // Check if marching (in pendingBattles)
-            let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
+            let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
 
             // Check if province is under attack
-            let isUnderAttack = (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) || (state.activeWars && state.activeWars.some(w => w.targetProvinceId === p.id));
+            let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
 
             // Check if busho is in a province that belongs to their faction
             let isInOwnTerritory = p.factionId === busho.factionId;
@@ -7413,8 +7404,8 @@
                 html = `
                     <div class="action-desc">徴兵 残枠:${room}</div>
                     <div style="display:flex; gap:4px; margin-bottom:4px;">
-                        <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="state.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金1/人</button>
-                        <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="state.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金3/人</button>
+                        <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="world.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金1/人</button>
+                        <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="world.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金3/人</button>
                     </div>
                     <div class="action-controls">
                         <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
@@ -7422,7 +7413,7 @@
                         <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
                         <button class="confirm-btn" onclick="executeAction()">実行</button>
                     </div>`;
-                state.recruitType = 'ashigaru'; // Default
+                world.recruitType = 'ashigaru'; // Default
             }
             else if (cmd === 'farm') {
                 let max = p.gold;
@@ -7535,25 +7526,25 @@
             }
 
             else if (cmd === 'gift') {
-                if (!state.giftType) state.giftType = 'gold';
-                const btnStyle = (t) => (state.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+                if (!world.giftType) world.giftType = 'gold';
+                const btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
 
                 let max = 0;
-                if (state.giftType === 'gold') max = p.gold;
-                else if (state.giftType === 'rice') max = p.rice;
-                else if (state.giftType === 'gun') max = p.guns || 0;
-                else if (state.giftType === 'horse') max = p.horses || 0;
+                if (world.giftType === 'gold') max = p.gold;
+                else if (world.giftType === 'rice') max = p.rice;
+                else if (world.giftType === 'gun') max = p.guns || 0;
+                else if (world.giftType === 'horse') max = p.horses || 0;
                 if (max < 1) max = 1;
 
                 html = `
                     <div class="action-desc" style="font-size:0.9em;">贈物: 友好度を上げます</div>
                     <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="state.giftType='gold'; prepCommand('gift')">金</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="state.giftType='rice'; prepCommand('gift')">米</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="state.giftType='gun'; prepCommand('gift')">鉄</button>
-                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="state.giftType='horse'; prepCommand('gift')">馬</button>
+                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; prepCommand('gift')">金</button>
+                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; prepCommand('gift')">米</button>
+                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; prepCommand('gift')">鉄</button>
+                        <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; prepCommand('gift')">馬</button>
                     </div>
-                    <div class="action-desc" style="margin-top:0; font-size:0.8em;">贈る${state.giftType === 'gold' ? '金' : state.giftType === 'rice' ? '米' : state.giftType === 'gun' ? '鉄砲' : '騎馬'}の量</div>
+                    <div class="action-desc" style="margin-top:0; font-size:0.8em;">贈る${world.giftType === 'gold' ? '金' : world.giftType === 'rice' ? '米' : world.giftType === 'gun' ? '鉄砲' : '騎馬'}の量</div>
                     <div class="action-controls">
                         <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-gift').innerText = this.value">
                         <span style="font-weight:bold; width:50px;"><span id="slider-val-gift">1</span></span>
@@ -7795,7 +7786,7 @@
                     let daimyoProv = mapData.find(p => p.id === daimyoLoc);
                     if (!daimyoProv || (daimyoProv.factionId !== fallenFactionId)) {
                         let factionProv = mapData.find(mp => mp.factionId === fallenFactionId);
-                        let allies = factionProv ? factionProv.allies : (state.factions[fallenFactionId] ? state.factions[fallenFactionId].allies || [] : []);
+                        let allies = factionProv ? factionProv.allies : (world.factions[fallenFactionId] ? world.factions[fallenFactionId].allies || [] : []);
                         let alliedProv = mapData.find(p => allies.includes(p.factionId));
                         if (alliedProv) {
                             rallyPoint = alliedProv.id;
@@ -7820,7 +7811,7 @@
                     setBushoFaction(b, conquerorFactionId);
                 });
                 cleanupFactionVassals(fallenFactionId);
-                delete state.factions[fallenFactionId];
+                delete world.factions[fallenFactionId];
             }
         }
 
@@ -7846,9 +7837,9 @@
                 newDaimyo.masterUid = null;
 
                 // 2. Update faction registry
-                if (state.factions[PLAYER_ID]) {
-                    state.factions[PLAYER_ID].daimyoUid = newDaimyo.uid;
-                    state.factions[PLAYER_ID].name = newDaimyo.name + "家";
+                if (world.factions[PLAYER_ID]) {
+                    world.factions[PLAYER_ID].daimyoUid = newDaimyo.uid;
+                    world.factions[PLAYER_ID].name = newDaimyo.name + "家";
                 }
 
                 // 3. Only reassign direct subordinates of old daimyo
@@ -7893,7 +7884,7 @@
                 }
             }
             else if (uiState.pendingCommand === 'recruit') {
-                let isPeasant = state.recruitType === 'peasant';
+                let isPeasant = world.recruitType === 'peasant';
                 // Wartime cost penalty: 2x gold
                 let isWartime = isBushoInBattle(busho);
                 let baseGoldPerUnit = isPeasant ? 1 : 3;
@@ -8198,8 +8189,8 @@
         function executeMove() {
             const checkboxes = document.querySelectorAll('.move-follower:checked');
             uiState.followers = Array.from(checkboxes).map(cb => cb.value);
-            state.valGold = parseInt(document.getElementById('ms-gold').value);
-            state.valRice = parseInt(document.getElementById('ms-rice').value);
+            world.valGold = parseInt(document.getElementById('ms-gold').value);
+            world.valRice = parseInt(document.getElementById('ms-rice').value);
 
             closeModal();
             uiState.selectingTarget = true;
@@ -8211,9 +8202,9 @@
 
         function onTargetClick(target) {
 
-            if (state.commandType === 'gift') {
+            if (world.commandType === 'gift') {
                 uiState.selectingTarget = false;
-                state.commandType = null;
+                world.commandType = null;
                 const source = mapData[uiState.sourceProvinceId];
 
                 if (target.factionId === source.factionId) { alert("自国へは送れません"); updateUI(); return; }
@@ -8224,8 +8215,8 @@
                 // We have target province 'target'.
                 // Let's show a modal or overlay to pick a busho from 'target.commanders'.
 
-                let amount = state.giftAmount;
-                let type = state.giftType;
+                let amount = world.giftAmount;
+                let type = world.giftType;
                 let boost = 0;
                 if (type === 'gold' || type === 'rice') boost = Math.ceil(amount / 50);
                 else boost = Math.ceil(amount / 5);
@@ -8252,13 +8243,13 @@
             // movingBushos.reverse(); // No longer needed for array splice order
 
             // コスト
-            source.rice -= 10; source.gold -= state.valGold; source.rice -= state.valRice;
+            source.rice -= 10; source.gold -= world.valGold; source.rice -= world.valRice;
 
             if (target.factionId === PLAYER_ID || source.allies.includes(target.factionId)) {
                 // Move to own or allied territory
                 movingBushos.forEach(b => moveBusho(b, target.id));
 
-                target.gold += state.valGold; target.rice += state.valRice;
+                target.gold += world.valGold; target.rice += world.valRice;
                 log(`武将${movingBushos.length}名が${target.name} へ移動完了。`, 'success');
                 updateUI();
             } else {
@@ -8266,11 +8257,11 @@
                 movingBushos.forEach(b => moveBusho(b, target.id));
 
                 // Queue for End-of-Month Resolution
-                state.pendingBattles.push({
+                world.pendingBattles.push({
                     attackers: movingBushos,
                     targetProvince: target,
-                    carriedGold: state.valGold,
-                    carriedRice: state.valRice,
+                    carriedGold: world.valGold,
+                    carriedRice: world.valRice,
                     sourceProvince: source,
                     isCivilWar: false
                 });
@@ -8315,10 +8306,10 @@
 
         async function resolvePendingBattles() {
             // First, merge reinforcements: pendingBattles targeting same province as activeWar
-            if (state.activeWars && state.activeWars.length > 0 && state.pendingBattles && state.pendingBattles.length > 0) {
+            if (world.activeWars && world.activeWars.length > 0 && world.pendingBattles && world.pendingBattles.length > 0) {
                 let remainingPending = [];
-                for (let pb of state.pendingBattles) {
-                    let existingWar = state.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
+                for (let pb of world.pendingBattles) {
+                    let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
                     if (existingWar) {
                         // Merge attackers as new units into the existing war (skip 0-soldier advisors)
                         pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
@@ -8339,13 +8330,13 @@
                         remainingPending.push(pb);
                     }
                 }
-                state.pendingBattles = remainingPending;
+                world.pendingBattles = remainingPending;
             }
 
             // Process continuing wars (activeWars)
-            if (state.activeWars && state.activeWars.length > 0) {
-                let wars = [...state.activeWars];
-                state.activeWars = []; // Clear before processing (stalemate will re-add)
+            if (world.activeWars && world.activeWars.length > 0) {
+                let wars = [...world.activeWars];
+                world.activeWars = []; // Clear before processing (stalemate will re-add)
 
                 for (let war of wars) {
                     let targetProv = mapData.find(p => p.id === war.targetProvinceId);
@@ -8376,11 +8367,11 @@
                 }
             }
 
-            if (!state.pendingBattles || state.pendingBattles.length === 0) return;
+            if (!world.pendingBattles || world.pendingBattles.length === 0) return;
 
             // Group by target province IDs to allow joint attacks
             let battlesByTarget = {};
-            for (let b of state.pendingBattles) {
+            for (let b of world.pendingBattles) {
                 let tid = b.targetProvince.id;
                 if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
                 battlesByTarget[tid].push(b);
@@ -8409,13 +8400,13 @@
                 }
             }
 
-            state.pendingBattles = [];
+            world.pendingBattles = [];
             updateUI();
         }
 
         async function endTurn() {
 
-            if (state.gameOver) return;
+            if (world.gameOver) return;
             await processMailboxAsync(); // Month-end mail
 
             // Wait for Player's Delegated Actions
@@ -8424,10 +8415,10 @@
             }
 
             // Spy Maintenance
-            if (state.spies) {
-                const spyKeys = Object.keys(state.spies);
+            if (world.spies) {
+                const spyKeys = Object.keys(world.spies);
                 for (let pid of spyKeys) {
-                    const spy = state.spies[pid];
+                    const spy = world.spies[pid];
                     if (spy.factionId !== PLAYER_ID) continue;
                     const targetP = mapData[pid] || mapData.find(pp => pp.id == pid);
 
@@ -8438,7 +8429,7 @@
 
                     if (!payingProv || payingProv.gold < spy.cost) {
                         // Not enough gold — recall spy
-                        delete state.spies[pid];
+                        delete world.spies[pid];
                         log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
                         continue;
                     }
@@ -8448,17 +8439,17 @@
 
                     // 5% detection chance
                     if (Math.random() < 0.05) {
-                        delete state.spies[pid];
+                        delete world.spies[pid];
                         log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
                     }
                 }
             }
 
             // AI Enemy Spy Maintenance (symmetric with player spy maintenance)
-            if (state.enemySpies) {
-                const enemySpyKeys = Object.keys(state.enemySpies);
+            if (world.enemySpies) {
+                const enemySpyKeys = Object.keys(world.enemySpies);
                 for (let pid of enemySpyKeys) {
-                    const spy = state.enemySpies[pid];
+                    const spy = world.enemySpies[pid];
                     const targetP = mapData.find(pp => pp.id == pid);
 
                     // Find an AI province of the spy's faction to deduct cost
@@ -8468,7 +8459,7 @@
 
                     if (!payingProv || payingProv.gold < (spy.cost || 5)) {
                         // AI can't afford — auto-recall
-                        delete state.enemySpies[pid];
+                        delete world.enemySpies[pid];
                         continue;
                     }
 
@@ -8482,7 +8473,7 @@
 
                     // 5% detection chance (same as player spies)
                     if (Math.random() < 0.05) {
-                        delete state.enemySpies[pid];
+                        delete world.enemySpies[pid];
                         if (targetP && targetP.factionId === PLAYER_ID) {
                             log(`⚠️ ${targetP.name}で${getFactionName(spy.factionId)}の密偵が発覚！追放しました`, 'warning');
                         }
@@ -8494,7 +8485,7 @@
             mapData.forEach(p => {
                 const pCmdrs = getFactionCommanders(p.id, p.factionId);
                 let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
-                let turnsToHarvest = (state.month <= 9) ? (9 - state.month) : (12 - state.month + 9);
+                let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
                 if (turnsToHarvest === 0) turnsToHarvest = 12;
                 let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
 
@@ -8510,7 +8501,7 @@
                     }
 
                     // Seasonal Peasant Departure (9-10月: harvest season)
-                    if ((state.month === 9 || state.month === 10) && (c.troops.peasant || 0) > 0) {
+                    if ((world.month === 9 || world.month === 10) && (c.troops.peasant || 0) > 0) {
                         let loyalty = c.morale || 50;
                         let retentionRate = Math.min(0.5, loyalty / 200); // 兵忠100→50% stay, 兵忠0→0% stay
                         let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
@@ -8527,8 +8518,8 @@
             });
 
             // Vassal Tribute Processing
-            for (let fid in state.factions) {
-                let faction = state.factions[fid];
+            for (let fid in world.factions) {
+                let faction = world.factions[fid];
                 if (!faction.parentFactionId) continue;
                 let overlordId = faction.parentFactionId;
 
@@ -8562,8 +8553,8 @@
             }
 
             // Vassal Independence Check
-            for (let fid in state.factions) {
-                let faction = state.factions[fid];
+            for (let fid in world.factions) {
+                let faction = world.factions[fid];
                 if (!faction.parentFactionId) continue;
                 let overlordId = faction.parentFactionId;
 
@@ -8595,8 +8586,8 @@
                     faction.parentFactionId = null;
 
                     // Remove alliance
-                    if (state.alliances) {
-                        state.alliances = state.alliances.filter(a => {
+                    if (world.alliances) {
+                        world.alliances = world.alliances.filter(a => {
                             if ((a.f1 == fid && a.f2 == overlordId) || (a.f1 == overlordId && a.f2 == fid)) {
                                 if (a.duration >= 9000) return false; // Remove vassal alliance
                             }
@@ -8624,13 +8615,13 @@
 
             // Prepare Turn Order
             let allFactions = [...new Set(mapData.map(p => p.factionId))];
-            state.turnOrder = allFactions.sort(() => Math.random() - 0.5);
+            world.turnOrder = allFactions.sort(() => Math.random() - 0.5);
             await aiTurn();
         }
 
         function queueMail(mailObj, delayMonths = 0) {
-            let openYear = state.year;
-            let openMonth = state.month + delayMonths;
+            let openYear = world.year;
+            let openMonth = world.month + delayMonths;
             while (openMonth > 12) {
                 openMonth -= 12;
                 openYear++;
@@ -8647,7 +8638,7 @@
                 }
             } else {
                 // Route to faction inbox
-                let faction = state.factions[mailObj.toFactionId];
+                let faction = world.factions[mailObj.toFactionId];
                 if (faction) {
                     if (!faction.inbox) faction.inbox = [];
                     faction.inbox.push(mailObj);
@@ -8656,16 +8647,16 @@
         }
 
         function isMailReady(mail) {
-            if (state.year > mail.openYear) return true;
-            if (state.year === mail.openYear && state.month >= mail.openMonth) return true;
+            if (world.year > mail.openYear) return true;
+            if (world.year === mail.openYear && world.month >= mail.openMonth) return true;
             return false;
         }
 
         async function processMailboxAsync() {
             // Process AI faction inboxes
-            for (let fid in state.factions) {
+            for (let fid in world.factions) {
                 if (parseInt(fid) === PLAYER_ID) continue;
-                let faction = state.factions[fid];
+                let faction = world.factions[fid];
                 if (!faction.inbox || faction.inbox.length === 0) continue;
 
                 let ready = faction.inbox.filter(m => isMailReady(m));
@@ -8677,7 +8668,7 @@
             processBushoMailboxes();
 
             // Show mailbox if player faction has ready mail
-            let playerFaction = state.factions[PLAYER_ID];
+            let playerFaction = world.factions[PLAYER_ID];
             if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => isMailReady(m))) {
                 await showMailboxListOverlayAsync();
             }
@@ -8751,9 +8742,9 @@
             else if (mail.type === 'alliance_reply') {
                 if (mail.data.accepted) {
                     log(`[同盟締結] ${getFactionName(fromFaction)} と ${getFactionName(toFaction)} が同盟を結びました！`, 'success');
-                    if (!state.alliances) state.alliances = [];
+                    if (!world.alliances) world.alliances = [];
                     let duration = 24;
-                    state.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: state.year * 12 + state.month + duration });
+                    world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
                     // Update province allies arrays
                     mapData.forEach(p => {
                         if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
@@ -8794,13 +8785,13 @@
             else if (mail.type === 'vassalize_reply') {
                 if (mail.data.accepted) {
                     // Set parentFactionId
-                    let vassal = state.factions[fromFaction];
+                    let vassal = world.factions[fromFaction];
                     if (vassal) {
                         vassal.parentFactionId = toFaction;
                         log(`[臣従] ${getFactionName(fromFaction)} が ${getFactionName(toFaction)} に臣従しました！`, 'success');
                         // Also add alliance entries so they can move through territory
-                        if (!state.alliances) state.alliances = [];
-                        state.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
+                        if (!world.alliances) world.alliances = [];
+                        world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
                         mapData.forEach(p => {
                             if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                             if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
@@ -8876,7 +8867,7 @@
         function updateMailboxBadge() {
             const btn = document.getElementById('sys-mailbox-btn');
             const badge = document.getElementById('sys-mailbox-badge');
-            let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
+            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
             let readyCount = playerInbox ? playerInbox.filter(m => isMailReady(m)).length : 0;
             if (readyCount > 0) {
                 btn.style.display = 'block';
@@ -8889,7 +8880,7 @@
         }
 
         function openMailboxList() {
-            if (state.factions[PLAYER_ID] && !state.factions[PLAYER_ID].inbox) state.factions[PLAYER_ID].inbox = [];
+            if (world.factions[PLAYER_ID] && !world.factions[PLAYER_ID].inbox) world.factions[PLAYER_ID].inbox = [];
             updateMailboxBadge();
             renderMailboxList();
             document.getElementById('mailbox-list-overlay').style.display = 'flex';
@@ -8914,7 +8905,7 @@
             document.getElementById('mailbox-detail-body').innerHTML = '<div style="text-align: center; color: #7f8c8d; margin-top: 50px;">左から書状を選んでください</div>';
             document.getElementById('mailbox-detail-actions').innerHTML = '';
 
-            let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
+            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
             let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
             if (readyMail.length === 0) {
                 container.innerHTML = '<div style="padding: 20px; text-align: center; color: #aaa;">未読の書状はありません</div>';
@@ -8966,7 +8957,7 @@
         }
 
         function selectMail(index) {
-            let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
+            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
             let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
             let mail = readyMail[index];
             if (!mail) return;
@@ -9039,7 +9030,7 @@
         }
 
         function handleMailAction(index, accept) {
-            let playerInbox = state.factions[PLAYER_ID] ? state.factions[PLAYER_ID].inbox : [];
+            let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
             let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
             if (!readyMail[index]) return;
 
@@ -9072,9 +9063,9 @@
             } else if (mail.type === 'alliance_reply') {
                 if (mail.data.accepted) {
                     log(`[同盟締結] ${getFactionName(fromFaction)} との同盟が成立しました！`, 'success');
-                    if (!state.alliances) state.alliances = [];
+                    if (!world.alliances) world.alliances = [];
                     let duration = 24;
-                    state.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: state.year * 12 + state.month + duration });
+                    world.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: world.year * 12 + world.month + duration });
                     // Update province allies arrays
                     mapData.forEach(p => {
                         if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
@@ -9107,12 +9098,12 @@
                 }
             } else if (mail.type === 'vassalize_reply') {
                 if (mail.data.accepted) {
-                    let vassal = state.factions[fromFaction];
+                    let vassal = world.factions[fromFaction];
                     if (vassal) {
                         vassal.parentFactionId = toFaction;
                         log(`[臣従] ${getFactionName(fromFaction)} が当家に臣従しました！`, 'success');
-                        if (!state.alliances) state.alliances = [];
-                        state.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
+                        if (!world.alliances) world.alliances = [];
+                        world.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
                         mapData.forEach(p => {
                             if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                             if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
@@ -9186,11 +9177,11 @@
 
             ensureDaimyoExists();
             processSeasonalEvents();
-            state.month++;
-            if (state.month > 12) {
-                state.month = 1;
-                state.year++;
-                log(`=== ${state.year} 年目 ===`, 'battle');
+            world.month++;
+            if (world.month > 12) {
+                world.month = 1;
+                world.year++;
+                log(`=== ${world.year} 年目 ===`, 'battle');
 
                 // Process aging and gempuku
                 allBushos.forEach(c => {
@@ -9253,9 +9244,9 @@
 
             // Reset Action Flags for new turn (skip bushos in provinces under attack or marching)
             mapData.forEach(p => {
-                let isUnderAttack = (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) || (state.activeWars && state.activeWars.some(w => w.targetProvinceId === p.id));
+                let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
                 getCommanders(p.id).forEach(c => {
-                    let isMarching = state.pendingBattles && state.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
                     if (!isUnderAttack && !isMarching) {
                         c.acted = false;
                         // inBattle is dynamically derived - no flag to reset
@@ -9320,7 +9311,7 @@
                 }
 
                 // Autumn Harvest (September - Month 9)
-                if (state.month === 9) {
+                if (world.month === 9) {
                     // Base Yield is Kokudaka (p.power)
                     let baseHarvest = p.power;
 
@@ -9340,7 +9331,7 @@
                 }
 
                 // Spring Tax (March - Month 3)
-                if (state.month === 3) {
+                if (world.month === 3) {
                     // Spring Gold is scaled off commerce and half-power (roughly) in Kan
                     // 1 Kan = 1000 Mon. 
                     let baseTax = Math.floor(p.commerce * 10 + (p.power * 0.005));
@@ -9372,13 +9363,13 @@
             });
             if (PLAYER_ID !== -1) {
                 const pCount = mapData.filter(p => p.factionId === PLAYER_ID).length;
-                if (pCount === 0) { state.gameOver = true; alert("ゲームオーバー"); }
-                else if (pCount === mapData.length) { state.gameOver = true; alert("天下統一！"); }
+                if (pCount === 0) { world.gameOver = true; alert("ゲームオーバー"); }
+                else if (pCount === mapData.length) { world.gameOver = true; alert("天下統一！"); }
             } else {
                 // Spectator Check: Game Over if one faction owns all
                 const uniqueFactionIds = new Set(mapData.map(p => p.factionId));
                 if (uniqueFactionIds.size === 1) {
-                    state.gameOver = true;
+                    world.gameOver = true;
                     let winner = getFactionName([...uniqueFactionIds][0]);
                     alert(`天下統一！ 勝者: ${winner} `);
                 }
@@ -9388,8 +9379,8 @@
 
         function ensureDaimyoExists() {
             // Fallback check: if setBushoStatus didn't fire (e.g. edge cases), ensure each faction has a daimyo
-            for (let fid in state.factions) {
-                let faction = state.factions[fid];
+            for (let fid in world.factions) {
+                let faction = world.factions[fid];
                 let daimyo = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
 
                 if (!daimyo) {
@@ -9429,9 +9420,9 @@
             });
 
             // Check Alliance Expiry
-            if (state.alliances) {
-                let currentTotal = state.year * 12 + state.month;
-                state.alliances = state.alliances.filter(a => {
+            if (world.alliances) {
+                let currentTotal = world.year * 12 + world.month;
+                world.alliances = world.alliances.filter(a => {
                     if (a.expires <= currentTotal) {
                         log(`【同盟満了】${getFactionName(a.f1)}と${getFactionName(a.f2)} の同盟が期限切れとなりました。`, 'info');
                         // Remove from province allies list
@@ -9770,7 +9761,7 @@
                     let totalSoldiers = currentS;
 
                     // Dynamic Thresholds
-                    let turnsToHarvest = (state.month <= 9) ? (9 - state.month) : (12 - state.month + 9);
+                    let turnsToHarvest = (world.month <= 9) ? (9 - world.month) : (12 - world.month + 9);
                     if (turnsToHarvest === 0) turnsToHarvest = 12;
 
                     // Defense Stockpile: 50 rice per commander (min) or 0.2 per soldier (approx 40 battle turns)
@@ -9839,7 +9830,7 @@
                         cScore += getPolicyBonus('commerce');
 
                         // Skip commercial actions if province is under attack
-                        let isUnderAttack = (state.pendingBattles && state.pendingBattles.some(b => b.targetProvince.id === p.id)) || (state.activeWars && state.activeWars.some(w => w.targetProvinceId === p.id));
+                        let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
                         if (!isUnderAttack) {
                             submitAction('commerce', cScore, c);
                         }
@@ -9857,7 +9848,7 @@
                         if (p.gold >= 70) {
                             let sScore = 50 - ((p.kawayoke || 0) / 2);
                             // Summer (6-8) or Autumn (9-11)
-                            if (state.month >= 6 && state.month <= 11) sScore += 40;
+                            if (world.month >= 6 && world.month <= 11) sScore += 40;
                             if ((p.kawayoke || 0) < 50) sScore += 30;
                             sScore -= spendingPenalty;
                             submitAction('suiri', sScore, c);
@@ -10041,7 +10032,7 @@
                             let neighbors = PROVINCES[p.id].adj.map(nid => mapData[nid]).filter(n => n.factionId !== p.factionId);
                             neighbors.forEach(n => {
                                 // Don't deploy if already have a spy there
-                                if (state.enemySpies && state.enemySpies[n.id]) return;
+                                if (world.enemySpies && world.enemySpies[n.id]) return;
                                 // Higher score for high-INT busho, adjacent player provinces prioritized
                                 let spyScore = 20 + (c.int - 50) * 0.3;
                                 if (n.factionId === PLAYER_ID) spyScore += 15; // Prefer spying on player
@@ -10169,7 +10160,7 @@
                     actor.acted = true;
 
                     // Queue for End-of-Month Resolution
-                    state.pendingBattles.push({
+                    world.pendingBattles.push({
                         attackers: moving,
                         targetProvince: target,
                         carriedGold: cGold,
@@ -10295,9 +10286,9 @@
                         newDaimyo.masterUid = null;
 
                         // 2. Update faction registry
-                        if (state.factions[p.factionId]) {
-                            state.factions[p.factionId].daimyoUid = newDaimyo.uid;
-                            state.factions[p.factionId].name = newDaimyo.name + "家";
+                        if (world.factions[p.factionId]) {
+                            world.factions[p.factionId].daimyoUid = newDaimyo.uid;
+                            world.factions[p.factionId].name = newDaimyo.name + "家";
                         }
 
                         // 3. Only reassign direct subordinates of old daimyo
@@ -10475,8 +10466,8 @@
                 else if (bestAction.type === 'deploy_spy') {
                     let { targetProvince } = bestAction.data;
                     p.gold -= 20;
-                    if (!state.enemySpies) state.enemySpies = {};
-                    state.enemySpies[targetProvince.id] = {
+                    if (!world.enemySpies) world.enemySpies = {};
+                    world.enemySpies[targetProvince.id] = {
                         factionId: p.factionId,
                         bushoName: actor.name,
                         cost: 5,
@@ -10535,7 +10526,7 @@
         async function aiTurn() {
             log("--- 敵勢力のターン ---", "info");
 
-            for (let id of state.turnOrder) {
+            for (let id of world.turnOrder) {
                 if (id === PLAYER_ID) continue;
                 await processFactionTurn(id);
             }
@@ -10566,7 +10557,7 @@
             if (!targetDaimyo) {
                 alert("対象勢力の大名が見つかりません。");
                 uiState.selectingTarget = false;
-                state.commandType = null;
+                world.commandType = null;
                 updateUI();
                 return;
             }
@@ -10585,7 +10576,7 @@
 
             log(`${senderBusho.name} が ${targetDaimyo.name} へ${type === 'gold' ? '金' + amount + '貫' : '米' + amount + '石'}を贈りました。(友好+${boost})`, 'success');
             uiState.selectingTarget = false;
-            state.commandType = null;
+            world.commandType = null;
             updateUI();
         }
 
@@ -10614,7 +10605,7 @@
 
         function getDaimyo(factionId) {
             // Look up daimyo via faction registry
-            let faction = state.factions[factionId];
+            let faction = world.factions[factionId];
             if (!faction) return null;
             let d = allBushos.find(b => b.uid === faction.daimyoUid && b.status === 'alive');
             return d || null;
@@ -10715,7 +10706,7 @@
         }
 
         function getFactionName(factionId) {
-            let faction = state.factions[factionId];
+            let faction = world.factions[factionId];
             if (faction) return faction.name;
             let d = getDaimyo(factionId);
             return d ? d.name + "家" : "独立勢力";
@@ -10725,8 +10716,8 @@
         function getVassalFactions(overlordFactionId) {
             // Returns array of factionIds that are direct vassals of given faction
             let vassals = [];
-            for (let fid in state.factions) {
-                if (state.factions[fid].parentFactionId == overlordFactionId) {
+            for (let fid in world.factions) {
+                if (world.factions[fid].parentFactionId == overlordFactionId) {
                     vassals.push(parseInt(fid));
                 }
             }
@@ -10735,32 +10726,32 @@
 
         function isVassalOf(factionId, overlordId) {
             // Check if factionId is a vassal (direct or indirect) of overlordId
-            let f = state.factions[factionId];
+            let f = world.factions[factionId];
             if (!f) return false;
             let visited = new Set();
             while (f && f.parentFactionId != null) {
                 if (f.parentFactionId == overlordId) return true;
                 if (visited.has(f.parentFactionId)) return false; // prevent infinite loop
                 visited.add(f.parentFactionId);
-                f = state.factions[f.parentFactionId];
+                f = world.factions[f.parentFactionId];
             }
             return false;
         }
 
         function getOverlord(factionId) {
             // Get the direct overlord faction ID, or null
-            let f = state.factions[factionId];
+            let f = world.factions[factionId];
             return (f && f.parentFactionId != null) ? f.parentFactionId : null;
         }
 
         // Release all vassals of a faction (call before deleting a faction)
         function cleanupFactionVassals(fallenFactionId) {
-            for (let fid in state.factions) {
-                if (state.factions[fid].parentFactionId == fallenFactionId) {
-                    state.factions[fid].parentFactionId = null;
+            for (let fid in world.factions) {
+                if (world.factions[fid].parentFactionId == fallenFactionId) {
+                    world.factions[fid].parentFactionId = null;
                     // Remove vassal alliance
-                    if (state.alliances) {
-                        state.alliances = state.alliances.filter(a =>
+                    if (world.alliances) {
+                        world.alliances = world.alliances.filter(a =>
                             !((a.f1 == fid && a.f2 == fallenFactionId) ||
                                 (a.f1 == fallenFactionId && a.f2 == fid))
                         );
@@ -10829,7 +10820,7 @@
         }
 
         function processSeasonalEvents() {
-            let m = state.month;
+            let m = world.month;
             // Spring: 3-5, Summer: 6-8, Autumn: 9-11, Winter: 12-2
             let isSpring = (m >= 3 && m <= 5);
             let isSummer = (m >= 6 && m <= 8);
@@ -11131,7 +11122,7 @@
                 this.pendingCaptives = [];
 
                 // Determine Weather based on Season and Region
-                let m = typeof state !== 'undefined' ? state.month : 1;
+                let m = typeof world !== 'undefined' ? world.month : 1;
                 let isWinter = (m === 11 || m === 12 || m === 1 || m === 2);
                 let isSummerTsuyu = (m === 5 || m === 6 || m === 7);
 
@@ -12377,7 +12368,7 @@
 
 
             resolveBattle(winner, retreatDest = null) {
-                // Stalemate: serialize battle state to state.activeWars
+                // Stalemate: serialize battle state to world.activeWars
                 if (winner === 'stalemate') {
                     // Serialize surviving units
                     let serializedUnits = this.units
@@ -12398,8 +12389,8 @@
                         }));
 
                     if (serializedUnits.some(u => u.factionId !== this.targetProvince.factionId)) {
-                        if (!state.activeWars) state.activeWars = [];
-                        state.activeWars.push({
+                        if (!world.activeWars) world.activeWars = [];
+                        world.activeWars.push({
                             targetProvinceId: this.targetProvince.id,
                             sourceProvinceId: this.sourceProvince.id,
                             units: serializedUnits,
@@ -13399,7 +13390,7 @@
             diploSource = { province: bestProv, agent: bestAgent };
 
             // Render Slider Panel
-            state.commandType = type;
+            world.commandType = type;
             renderDiplomacyPanel(type);
         }
 
@@ -13407,15 +13398,15 @@
             const panel = document.getElementById('action-execution-panel');
             let html = '';
 
-            let btnStyle = (t) => (state.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-            if (!state.giftType) state.giftType = 'gold';
+            let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+            if (!world.giftType) world.giftType = 'gold';
 
             let max = 0;
             if (type === 'gift') {
-                if (state.giftType === 'gold') max = diploSource.province.gold;
-                else if (state.giftType === 'rice') max = diploSource.province.rice;
-                else if (state.giftType === 'gun') max = diploSource.province.guns || 0;
-                else if (state.giftType === 'horse') max = diploSource.province.horses || 0;
+                if (world.giftType === 'gold') max = diploSource.province.gold;
+                else if (world.giftType === 'rice') max = diploSource.province.rice;
+                else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
+                else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
             } else {
                 max = diploSource.province.gold;
             }
@@ -13428,13 +13419,13 @@
     <div class="action-desc">贈物 (担当: ${sourceName})</div>
     <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}"
-            onclick="state.giftType='gold'; renderDiplomacyPanel('gift')">金</button>
+            onclick="world.giftType='gold'; renderDiplomacyPanel('gift')">金</button>
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}"
-            onclick="state.giftType='rice'; renderDiplomacyPanel('gift')">米</button>
+            onclick="world.giftType='rice'; renderDiplomacyPanel('gift')">米</button>
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}"
-            onclick="state.giftType='gun'; renderDiplomacyPanel('gift')">鉄</button>
+            onclick="world.giftType='gun'; renderDiplomacyPanel('gift')">鉄</button>
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}"
-            onclick="state.giftType='horse'; renderDiplomacyPanel('gift')">馬</button>
+            onclick="world.giftType='horse'; renderDiplomacyPanel('gift')">馬</button>
     </div>
     <div class="action-controls">
         <input type="range" id="diplo-slider" min="1" max="${max}" step="1" value="10"
@@ -13489,16 +13480,16 @@
                 log(`[使節出発] ${sA.name} が ${tB.name} (勢力: ${getFactionName(diploTarget.province.factionId)}) へ同盟を打診するため出発しました。(到着予定: ${delayStr})`, 'info');
 
             } else if (type === 'gift') {
-                if (state.giftType === 'gold') {
+                if (world.giftType === 'gold') {
                     if (sP.gold < val) { alert("資金不足"); sA.acted = false; return; }
                     sP.gold -= val;
-                } else if (state.giftType === 'rice') {
+                } else if (world.giftType === 'rice') {
                     if (sP.rice < val) { alert("米兵不足"); sA.acted = false; return; }
                     sP.rice -= val;
-                } else if (state.giftType === 'gun') {
+                } else if (world.giftType === 'gun') {
                     if ((sP.guns || 0) < val) { alert("鉄砲不足"); sA.acted = false; return; }
                     sP.guns -= val;
-                } else if (state.giftType === 'horse') {
+                } else if (world.giftType === 'horse') {
                     if ((sP.horses || 0) < val) { alert("騎馬不足"); sA.acted = false; return; }
                     sP.horses -= val;
                 }
@@ -13513,7 +13504,7 @@
                     toProvId: diploTarget.province.id,
                     actorUid: sA.uid,
                     targetUid: tB.uid,
-                    data: { amount: val, giftType: state.giftType }
+                    data: { amount: val, giftType: world.giftType }
                 }, delay);
 
                 let delayStr = (delay === 0) ? '即座(月末)' : (delay === 1) ? '翌月初' : `${Math.floor(delay / 2)}ヶ月後`;
@@ -13577,7 +13568,7 @@
 
             // Create new faction
             let newFactionId = createFaction(busho.uid, busho.name + '家');
-            state.factions[newFactionId].parentFactionId = PLAYER_ID;
+            world.factions[newFactionId].parentFactionId = PLAYER_ID;
 
             // Promote busho to daimyo of new faction
             let oldMasterUid = busho.masterUid;
@@ -13597,8 +13588,8 @@
             collectDescendants(bushoUid);
 
             // Create vassal alliance
-            if (!state.alliances) state.alliances = [];
-            state.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
+            if (!world.alliances) world.alliances = [];
+            world.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
             mapData.forEach(p => {
                 if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
                 if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
@@ -13776,8 +13767,8 @@
             });
 
             // Remove alliance
-            if (state.alliances) {
-                state.alliances = state.alliances.filter(a => {
+            if (world.alliances) {
+                world.alliances = world.alliances.filter(a => {
                     if ((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)) {
                         return false;
                     }
@@ -13791,10 +13782,10 @@
             // Decrease relation (humiliation of dissolving house)
             if (vassalDaimyo && playerDaimyo) modRelation(playerDaimyo.uid, vassalDaimyo.uid, -15);
 
-            let vName = state.factions[vassalFactionId] ? state.factions[vassalFactionId].name : '?家';
+            let vName = world.factions[vassalFactionId] ? world.factions[vassalFactionId].name : '?家';
 
             // Delete faction
-            delete state.factions[vassalFactionId];
+            delete world.factions[vassalFactionId];
 
             log(`📥【取立】${vName}を解体しました。${memberNames.join('、')}が家臣に復帰しました。`, 'info');
 
@@ -14039,15 +14030,15 @@
             if (!panel) return;
             panel.style.display = 'block';
 
-            let btnStyle = (t) => (state.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-            if (!state.giftType) state.giftType = 'gold';
+            let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+            if (!world.giftType) world.giftType = 'gold';
 
             let max = 0;
             if (diploType === 'gift') {
-                if (state.giftType === 'gold') max = diploSource.province.gold;
-                else if (state.giftType === 'rice') max = diploSource.province.rice;
-                else if (state.giftType === 'gun') max = diploSource.province.guns || 0;
-                else if (state.giftType === 'horse') max = diploSource.province.horses || 0;
+                if (world.giftType === 'gold') max = diploSource.province.gold;
+                else if (world.giftType === 'rice') max = diploSource.province.rice;
+                else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
+                else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
             } else {
                 max = diploSource.province.gold;
             }
@@ -14062,10 +14053,10 @@
                 html = `
                     <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
                     <div style="display:flex; gap:3px; margin-bottom:4px;">
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="state.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="state.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="state.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="state.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
+                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
                     </div>
                     <div style="display:flex; align-items:center; gap:4px;">
                         <input type="range" id="diplo-slider" style="flex:1;" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
