@@ -6939,6 +6939,94 @@
 
         const turnController = new TurnController();
 
+        class SpyController {
+            deploy(targetProvinceId) {
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                if (!busho) return;
+                const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
+                if (!sourceP) return;
+                if (sourceP.gold < 20) { alert('資金が不足しています (必要: 金20)'); return; }
+                sourceP.gold -= 20;
+                if (!world.spies) world.spies = {};
+                world.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
+                busho.acted = true;
+                const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
+                updateSidebarProvince(targetP || mapData[targetProvinceId]);
+                updateUI();
+            }
+
+            recall(targetProvinceId) {
+                if (world.spies && world.spies[targetProvinceId]) {
+                    delete world.spies[targetProvinceId];
+                    const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
+                    log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
+                    updateSidebarProvince(targetP);
+                    updateUI();
+                }
+            }
+
+            counterEspionage(provinceId) {
+                const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
+                if (!busho) return;
+                const p = mapData.find(pp => pp.id === provinceId);
+                if (!p || p.factionId !== PLAYER_ID) return;
+                if (p.gold < 10) { alert('資金が不足しています (必要: 金10)'); return; }
+                p.gold -= 10;
+                busho.acted = true;
+                let detectChance = Math.min(80, 20 + busho.int * 0.5);
+                let detected = Math.random() * 100 < detectChance;
+                if (!world.enemySpies) world.enemySpies = {};
+                if (world.enemySpies[provinceId]) {
+                    if (detected) {
+                        const spy = world.enemySpies[provinceId];
+                        const fName = getFactionName(spy.factionId);
+                        const bName = spy.bushoName || '不明';
+                        delete world.enemySpies[provinceId];
+                        log(`🔍 ${busho.name}が${p.name}で${fName}の忍び(${bName}配下)を発見し、追放しました！`, 'success');
+                    } else {
+                        log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
+                    }
+                } else {
+                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行いました。異常なし`, 'info');
+                }
+                updateUI();
+            }
+
+            toggleList() {
+                world.showSpyList = !world.showSpyList;
+                renderSpyOverview();
+            }
+        }
+
+        const spyController = new SpyController();
+
+        class AIController {
+            async aiTurn() {
+                log("--- 敵勢力のターン ---", "info");
+                for (let id of world.turnOrder) {
+                    if (id === PLAYER_ID) continue;
+                    await this.processFactionTurn(id);
+                }
+                await checkLoyaltyEvents();
+                await nextTurn();
+            }
+
+            async processFactionTurn(factionId) {
+                let provinces = mapData.filter(p => p.factionId === factionId);
+                provinces.sort((a, b) => {
+                    let aRisk = PROVINCES[a.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
+                    let bRisk = PROVINCES[b.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
+                    return bRisk - aRisk;
+                });
+                for (let p of provinces) {
+                    await executeActionAI(p, getFactionCommanders(p.id, factionId), 'neutral');
+                }
+            }
+        }
+
+        const aiController = new AIController();
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -7199,79 +7287,20 @@
             }
         }
 
-        // Deploy spy to a province
-        function deploySpy(targetProvinceId) {
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            if (!busho) return;
-            const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
-            if (!sourceP) return;
-            if (sourceP.gold < 20) { alert('資金が不足しています (必要: 金20)'); return; }
+        // Legacy wrapper → SpyController.deploy
+        function deploySpy(targetProvinceId) { spyController.deploy(targetProvinceId); }
 
-            sourceP.gold -= 20;
-            if (!world.spies) world.spies = {};
-            world.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
-            busho.acted = true;
-
-            const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
-            log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
-            updateSidebarProvince(targetP || mapData[targetProvinceId]);
-            updateUI();
-        }
-
-        // Recall spy from a province
-        function recallSpy(targetProvinceId) {
-            if (world.spies && world.spies[targetProvinceId]) {
-                delete world.spies[targetProvinceId];
-                const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
-                log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
-                updateSidebarProvince(targetP);
-                updateUI();
-            }
-        }
+        // Legacy wrapper → SpyController.recall
+        function recallSpy(targetProvinceId) { spyController.recall(targetProvinceId); }
 
         // Render spy overview in sidebar header
         function renderSpyOverview() { sidebarView.renderSpyOverview(); }
 
-        function toggleSpyList() {
-            world.showSpyList = !world.showSpyList;
-            renderSpyOverview();
-        }
+        // Legacy wrapper → SpyController.toggleList
+        function toggleSpyList() { spyController.toggleList(); }
 
-        // Counter-espionage: detect and expel enemy spies from own province
-        function executeCounterEspionage(provinceId) {
-            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
-            if (!busho) return;
-            const p = mapData.find(pp => pp.id === provinceId);
-            if (!p || p.factionId !== PLAYER_ID) return;
-            if (p.gold < 10) { alert('資金が不足しています (必要: 金10)'); return; }
-
-            p.gold -= 10;
-            busho.acted = true;
-
-            // Check if any AI has spies here (simulated: AI spies are implicit)
-            // Detection chance based on busho's 知 stat
-            let detectChance = Math.min(80, 20 + busho.int * 0.5);
-            let detected = Math.random() * 100 < detectChance;
-
-            // Also check if we HAVE an AI spy counter (create random enemy spies rarely)
-            if (!world.enemySpies) world.enemySpies = {};
-
-            if (world.enemySpies[provinceId]) {
-                if (detected) {
-                    const spy = world.enemySpies[provinceId];
-                    const fName = getFactionName(spy.factionId);
-                    const bName = spy.bushoName || '不明';
-                    delete world.enemySpies[provinceId];
-                    log(`🔍 ${busho.name}が${p.name}で${fName}の忍び(${bName}配下)を発見し、追放しました！`, 'success');
-                } else {
-                    log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
-                }
-            } else {
-                log(`🔍 ${busho.name}が${p.name}で防諜活動を行いました。異常なし`, 'info');
-            }
-
-            updateUI();
-        }
+        // Legacy wrapper → SpyController.counterEspionage
+        function executeCounterEspionage(provinceId) { spyController.counterEspionage(provinceId); }
 
         function executeAssign(newMasterUid) {
             const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
@@ -10677,33 +10706,11 @@
             }
         }
 
-        async function aiTurn() {
-            log("--- 敵勢力のターン ---", "info");
+        // Legacy wrapper → AIController.aiTurn
+        async function aiTurn() { return aiController.aiTurn(); }
 
-            for (let id of world.turnOrder) {
-                if (id === PLAYER_ID) continue;
-                await processFactionTurn(id);
-            }
-
-            await checkLoyaltyEvents();
-            await nextTurn();
-        }
-
-        async function processFactionTurn(factionId) {
-            let provinces = mapData.filter(p => p.factionId === factionId);
-            // Sort by priority (e.g. at war, then resource rich)
-            provinces.sort((a, b) => {
-                let aRisk = PROVINCES[a.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
-                let bRisk = PROVINCES[b.id].adj.some(nid => mapData[nid].factionId !== factionId) ? 1 : 0;
-                return bRisk - aRisk; // Focus on frontlines
-            });
-
-            for (let p of provinces) {
-                // Execute AI actions for all commanders in province (Faction AI controls everyone)
-                await executeActionAI(p, getFactionCommanders(p.id, factionId), 'neutral');
-
-            }
-        }
+        // Legacy wrapper → AIController.processFactionTurn
+        async function processFactionTurn(factionId) { return aiController.processFactionTurn(factionId); }
 
         function showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
             // Find the daimyo of the target province to receive the gift
