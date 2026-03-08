@@ -6375,6 +6375,134 @@
 
         const mailboxView = new MailboxView();
 
+        class DiplomacyView {
+            showFactionSelector() {
+                const container = document.getElementById('busho-list-container');
+                let factions = [];
+                mapData.forEach(p => {
+                    if (p.factionId !== PLAYER_ID && !factions.includes(p.factionId)) factions.push(p.factionId);
+                });
+                let html = '<div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">勢力選択:</div>';
+                html += '<div class="busho-list" style="overflow-y:auto; max-height:200px;">';
+                factions.forEach(fid => {
+                    let fName = getFactionName(fid);
+                    let color = world.getFactionColor(fid);
+                    html += `<div class="cmd-btn" onclick="selectDiplomacyFaction('${fid}')" style="border-left:4px solid ${color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
+                        <div style="font-weight:bold;">${fName}</div>
+                    </div>`;
+                });
+                html += '</div>';
+                html += '<div style="margin-top:10px; text-align:center;"><button class="modal-menu-btn" onclick="renderBushoList()" style="width:100%">自軍一覧に戻る</button></div>';
+                container.innerHTML = html;
+            }
+
+            showTargetBushoList(fid) {
+                const container = document.getElementById('sidebar-action-area');
+                if (!container) return;
+                container.style.display = 'block';
+                let commanders = [];
+                mapData.forEach(p => {
+                    if (p.factionId === fid) {
+                        getCommanders(p.id).forEach(c => { c.provinceName = getProvinceName(p.id); commanders.push(c); });
+                    }
+                });
+                let html = `<div style="font-size:0.8em; color:#9b59b6; padding:2px 0; border-bottom:1px solid #333; margin-bottom:3px;">🎯 ${getFactionName(fid)} 武将選択:</div>`;
+                html += '<div style="overflow-y:auto; max-height:150px;">';
+                commanders.forEach(c => {
+                    let bg = (diploTarget && diploTarget.busho === c) ? '#444' : 'transparent';
+                    html += `<div class="cmd-btn" onclick="selectDiplomacyTargetBusho('${c.uid}')" style="padding:3px 6px; margin-bottom:2px; flex-direction:column; align-items:flex-start; background:${bg}; font-size:0.85em;">
+                        <div style="font-weight:bold; color:var(--accent-gold)">${c.name}</div>
+                        <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers} / 忠${getLoyalty(c)}</div>
+                    </div>`;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+            }
+
+            renderAgentPanel() {
+                const panel = document.getElementById('sidebar-action-area');
+                if (!panel) return;
+                panel.style.display = 'block';
+                let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+                if (!world.giftType) world.giftType = 'gold';
+                let max = 0;
+                if (diploType === 'gift') {
+                    if (world.giftType === 'gold') max = diploSource.province.gold;
+                    else if (world.giftType === 'rice') max = diploSource.province.rice;
+                    else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
+                    else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
+                } else { max = diploSource.province.gold; }
+                if (max < 1) max = 1;
+                let sourceName = `${diploSource.agent.name}`;
+                let targetName = `${diploTarget.busho.name} (${getFactionName(diploTarget.province.factionId)})`;
+                let html = '';
+                if (diploType === 'gift') {
+                    html = `
+                        <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
+                        <div style="display:flex; gap:3px; margin-bottom:4px;">
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <input type="range" id="diplo-slider" style="flex:1;" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
+                            <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">10</span></span>
+                            <button class="cmd-btn" style="padding:2px 8px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('gift')">贈る</button>
+                        </div>`;
+                } else if (diploType === 'alliance') {
+                    html = `
+                        <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (同盟)</div>
+                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金150)</div>
+                        <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('alliance')">使者を送る</button>`;
+                } else if (diploType === 'vassalize') {
+                    let playerPower = 0, targetPower = 0;
+                    let targetFid = diploTarget.province.factionId;
+                    mapData.forEach(p => {
+                        if (p.factionId === PLAYER_ID) playerPower += getFactionCommanders(p.id, PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
+                        if (p.factionId === targetFid) targetPower += getFactionCommanders(p.id, targetFid).reduce((s, c) => s + c.soldiers, 0);
+                    });
+                    let ratio = playerPower / (targetPower || 1);
+                    let chance = ratio >= 3 ? '高' : ratio >= 2 ? '中' : '低';
+                    let chanceColor = ratio >= 3 ? '#2ecc71' : ratio >= 2 ? '#f39c12' : '#e74c3c';
+                    html = `
+                        <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (臣従)</div>
+                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">臣従要求: 相手勢力を従属させる (金200)</div>
+                        <div style="font-size:0.75em; margin-bottom:4px;">兵力比: ${playerPower} vs ${targetPower} → 成功率: <span style="color:${chanceColor};font-weight:bold;">${chance}</span></div>
+                        <button class="cmd-btn" style="width:100%; padding:4px; background:#8e44ad; color:#fff;" onclick="executeDiplomacy('vassalize')">使者を送る</button>`;
+                } else {
+                    html = `
+                        <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
+                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">工作資金 (多いほど成功率UP)</div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <input type="range" id="diplo-slider" style="flex:1;" min="100" max="${max}" step="100" value="500" oninput="document.getElementById('diplo-val').innerText = this.value">
+                            <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">500</span></span>
+                            <button class="cmd-btn" style="padding:2px 8px; background:#e74c3c; color:#fff;" onclick="executeDiplomacy('bribe')">実行</button>
+                        </div>`;
+                }
+                panel.innerHTML = html;
+            }
+        }
+
+        const diplomacyView = new DiplomacyView();
+
+        class ReportView {
+            constructor() {
+                this._overlay = null;
+                this._body = null;
+            }
+            get overlay() { return this._overlay || (this._overlay = document.getElementById('report-overlay')); }
+            get body() { return this._body || (this._body = document.getElementById('report-body')); }
+
+            show() {
+                this.body.innerHTML = reportLog.map(l => `<div class="report-line">${l}</div>`).join("");
+                this.overlay.style.display = 'flex';
+            }
+            close() { this.overlay.style.display = 'none'; }
+        }
+
+        const reportView = new ReportView();
+
         // UI更新
         function updateUI() {
             const mapGrid = document.getElementById('map-grid');
@@ -8399,12 +8527,8 @@
         function autoResolveBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince) {
             console.warn("Legacy autoResolve called unexpectedly");
         }
-        function showReport() {
-            const body = document.getElementById('report-body');
-            body.innerHTML = reportLog.map(l => `<div class="report-line">${l}</div>`).join("");
-            document.getElementById('report-overlay').style.display = 'flex';
-        }
-        function closeReport() { document.getElementById('report-overlay').style.display = 'none'; }
+        function showReport() { reportView.show(); }
+        function closeReport() { reportView.close(); }
 
 
         async function resolvePendingBattles() {
@@ -13813,34 +13937,8 @@
             showFactionSelector();
         }
 
-        function showFactionSelector() {
-            const container = document.getElementById('busho-list-container');
-
-            let factions = [];
-            mapData.forEach(p => {
-                if (p.factionId !== PLAYER_ID && !factions.includes(p.factionId)) {
-                    factions.push(p.factionId);
-                }
-            });
-
-            let html = '<div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">勢力選択:</div>';
-            html += '<div class="busho-list" style="overflow-y:auto; max-height:200px;">';
-
-            factions.forEach(fid => {
-                let fName = getFactionName(fid);
-                let color = world.getFactionColor(fid);
-                html += `
-                    <div class="cmd-btn" onclick="selectDiplomacyFaction('${fid}')" style="border-left:4px solid ${color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
-                        <div style="font-weight:bold;">${fName}</div>
-                    </div>
-                `;
-            });
-
-            html += '</div>';
-            html += '<div style="margin-top:10px; text-align:center;"><button class="modal-menu-btn" onclick="renderBushoList()" style="width:100%">自軍一覧に戻る</button></div>';
-
-            container.innerHTML = html;
-        }
+        // Legacy wrapper → DiplomacyView.showFactionSelector
+        function showFactionSelector() { diplomacyView.showFactionSelector(); }
 
         function selectDiplomacyFaction(fid) {
             let diploFactionId = fid;
@@ -13859,38 +13957,8 @@
             }
         }
 
-        function showTargetBushoList(fid) {
-            const container = document.getElementById('sidebar-action-area');
-            if (!container) return;
-            container.style.display = 'block';
-
-            // Gather all commanders of this faction that are ALIVE and not player
-            let commanders = [];
-            mapData.forEach(p => {
-                if (p.factionId === fid) {
-                    getCommanders(p.id).forEach(c => {
-                        c.provinceName = getProvinceName(p.id);
-                        commanders.push(c);
-                    });
-                }
-            });
-
-            let html = `<div style="font-size:0.8em; color:#9b59b6; padding:2px 0; border-bottom:1px solid #333; margin-bottom:3px;">🎯 ${getFactionName(fid)} 武将選択:</div>`;
-            html += '<div style="overflow-y:auto; max-height:150px;">';
-
-            commanders.forEach(c => {
-                let bg = (diploTarget && diploTarget.busho === c) ? '#444' : 'transparent';
-                html += `
-                    <div class="cmd-btn" onclick="selectDiplomacyTargetBusho('${c.uid}')" style="padding:3px 6px; margin-bottom:2px; flex-direction:column; align-items:flex-start; background:${bg}; font-size:0.85em;">
-                        <div style="font-weight:bold; color:var(--accent-gold)">${c.name}</div>
-                        <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers} / 忠${getLoyalty(c)}</div>
-                    </div>
-               `;
-            });
-
-            html += '</div>';
-            container.innerHTML = html;
-        }
+        // Legacy wrapper → DiplomacyView.showTargetBushoList
+        function showTargetBushoList(fid) { diplomacyView.showTargetBushoList(fid); }
 
         function selectDiplomacyTargetBusho(buid) {
             // Find busho and province
@@ -13912,84 +13980,9 @@
             }
         }
 
-        function renderAgentDiplomacyPanel() {
-            const panel = document.getElementById('sidebar-action-area');
-            if (!panel) return;
-            panel.style.display = 'block';
+        // Legacy wrapper → DiplomacyView.renderAgentPanel
+        function renderAgentDiplomacyPanel() { diplomacyView.renderAgentPanel(); }
 
-            let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-            if (!world.giftType) world.giftType = 'gold';
-
-            let max = 0;
-            if (diploType === 'gift') {
-                if (world.giftType === 'gold') max = diploSource.province.gold;
-                else if (world.giftType === 'rice') max = diploSource.province.rice;
-                else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
-                else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
-            } else {
-                max = diploSource.province.gold;
-            }
-            if (max < 1) max = 1;
-
-            let sourceName = `${diploSource.agent.name}`;
-            let targetName = `${diploTarget.busho.name} (${getFactionName(diploTarget.province.factionId)})`;
-
-            let html = '';
-
-            if (diploType === 'gift') {
-                html = `
-                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
-                    <div style="display:flex; gap:3px; margin-bottom:4px;">
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
-                        <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:4px;">
-                        <input type="range" id="diplo-slider" style="flex:1;" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
-                        <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">10</span></span>
-                        <button class="cmd-btn" style="padding:2px 8px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('gift')">贈る</button>
-                    </div>
-                `;
-            } else if (diploType === 'alliance') {
-                html = `
-                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (同盟)</div>
-                    <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金150)</div>
-                    <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('alliance')">使者を送る</button>
-                `;
-            } else if (diploType === 'vassalize') {
-                // Calculate player's total military power vs target
-                let playerPower = 0;
-                let targetPower = 0;
-                let targetFid = diploTarget.province.factionId;
-                mapData.forEach(p => {
-                    if (p.factionId === PLAYER_ID) playerPower += getFactionCommanders(p.id, PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
-                    if (p.factionId === targetFid) targetPower += getFactionCommanders(p.id, targetFid).reduce((s, c) => s + c.soldiers, 0);
-                });
-                let ratio = playerPower / (targetPower || 1);
-                let chance = ratio >= 3 ? '高' : ratio >= 2 ? '中' : '低';
-                let chanceColor = ratio >= 3 ? '#2ecc71' : ratio >= 2 ? '#f39c12' : '#e74c3c';
-
-                html = `
-                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (臣従)</div>
-                    <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">臣従要求: 相手勢力を従属させる (金200)</div>
-                    <div style="font-size:0.75em; margin-bottom:4px;">兵力比: ${playerPower} vs ${targetPower} → 成功率: <span style="color:${chanceColor};font-weight:bold;">${chance}</span></div>
-                    <button class="cmd-btn" style="width:100%; padding:4px; background:#8e44ad; color:#fff;" onclick="executeDiplomacy('vassalize')">使者を送る</button>
-                `;
-            } else {
-                html = `
-                    <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
-                    <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">工作資金 (多いほど成功率UP)</div>
-                    <div style="display:flex; align-items:center; gap:4px;">
-                        <input type="range" id="diplo-slider" style="flex:1;" min="100" max="${max}" step="100" value="500" oninput="document.getElementById('diplo-val').innerText = this.value">
-                        <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">500</span></span>
-                        <button class="cmd-btn" style="padding:2px 8px; background:#e74c3c; color:#fff;" onclick="executeDiplomacy('bribe')">実行</button>
-                    </div>
-                `;
-            }
-
-            panel.innerHTML = html;
-        }
 
     </script>
     <style>
