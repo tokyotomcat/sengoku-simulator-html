@@ -7129,7 +7129,7 @@
                 let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(p => p.uid === c.masterUid));
                 let nonRoots = pCommanders.filter(c => !roots.includes(c));
 
-                function renderBushoCard(c, depth) {
+                const renderBushoCard = (c, depth) => {
                     const div = document.createElement('div');
                     div.className = 'busho-card';
                     if (c.acted) div.classList.add('acted');
