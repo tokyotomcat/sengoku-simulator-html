@@ -5164,12 +5164,15 @@
                 Object.keys(state).forEach(k => delete state[k]);
                 Object.assign(state, {
                     year: 1, month: 1, gameOver: false,
-                    selectingTarget: false, sourceProvinceId: null,
-                    activeBushoUid: null, followers: [], turnOrder: [],
+                    turnOrder: [],
                     pendingBattles: [],
                     factions: {}, activeWars: [], spies: {},
                     provinces: [], officers: []
                 });
+                uiState.selectingTarget = false;
+                uiState.sourceProvinceId = null;
+                uiState.activeBushoUid = null;
+                uiState.followers = [];
                 mapData = state.provinces;
                 allBushos = state.officers;
 
@@ -5978,6 +5981,7 @@
         }
 
         let state = {};
+        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [] };
         let mapData = state.provinces || [];
         let allBushos = state.officers || [];
         let currentProvince = null;
@@ -6038,10 +6042,14 @@
                     });
                 }
 
-                // Reset UI state
-                state.selectingTarget = false;
-                state.activeBushoUid = null;
-                state.followers = [];
+                // Reset UI state (and clean old UI properties from saved state)
+                uiState.selectingTarget = false;
+                uiState.activeBushoUid = null;
+                uiState.followers = [];
+                delete state.selectingTarget;
+                delete state.sourceProvinceId;
+                delete state.activeBushoUid;
+                delete state.followers;
 
                 // Migration: add masterUid if missing
                 allBushos.forEach(b => {
@@ -6171,14 +6179,14 @@
                     }
                 }
 
-                if (state.selectingTarget) {
+                if (uiState.selectingTarget) {
                     let isTargetable = false;
                     if (state.commandType === 'gift') {
                         // Legacy gift (Target-centric), kept for safety or if mixed
-                        if (p.id !== state.sourceProvinceId) isTargetable = true;
+                        if (p.id !== uiState.sourceProvinceId) isTargetable = true;
                     } else {
                         // Move/Attack: Adjacent only
-                        if (isAdjacent(state.sourceProvinceId, p.id)) isTargetable = true;
+                        if (isAdjacent(uiState.sourceProvinceId, p.id)) isTargetable = true;
                     }
 
                     if (isTargetable) {
@@ -6186,7 +6194,7 @@
                         div.onclick = () => {
                             onTargetClick(p);
                         };
-                    } else if (p.id === state.sourceProvinceId) {
+                    } else if (p.id === uiState.sourceProvinceId) {
                         div.classList.add('selected');
                     }
                 } else {
@@ -6194,7 +6202,7 @@
                         updateSidebarProvince(p);
                         if (p.factionId === PLAYER_ID) {
                             currentProvince = p;
-                            state.activeBushoUid = null;
+                            uiState.activeBushoUid = null;
                             renderSidebarBushoList(p);
                             hideSidebarCommands();
                         } else {
@@ -6206,7 +6214,7 @@
                             const bushoSec = document.getElementById('sidebar-busho-section');
                             if (bushoSec) bushoSec.style.display = 'none';
                             // If a busho is selected, show diplomacy commands
-                            if (state.activeBushoUid) {
+                            if (uiState.activeBushoUid) {
                                 showSidebarDiplomacy(p);
                             }
                         }
@@ -6386,7 +6394,7 @@
         }
 
         function showSidebarDiplomacy(targetP) {
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho || !targetP || targetP.factionId === PLAYER_ID) return;
 
             // Check if any player province is adjacent to target (for spy range info)
@@ -6439,7 +6447,7 @@
         function sidebarDiplomacyAction(type, targetProvinceId) {
             const targetP = mapData[targetProvinceId] || mapData.find(pp => pp.id === targetProvinceId);
             if (!targetP) return;
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho) return;
 
             // Find the province where the active busho is located
@@ -6462,7 +6470,7 @@
 
         // Deploy spy to a province
         function deploySpy(targetProvinceId) {
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho) return;
             const sourceP = mapData.find(pp => getCommanders(pp.id).some(c => c.uid === busho.uid));
             if (!sourceP) return;
@@ -6533,7 +6541,7 @@
 
         // Counter-espionage: detect and expel enemy spies from own province
         function executeCounterEspionage(provinceId) {
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho) return;
             const p = mapData.find(pp => pp.id === provinceId);
             if (!p || p.factionId !== PLAYER_ID) return;
@@ -6568,7 +6576,7 @@
         }
 
         function executeAssign(newMasterUid) {
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho || busho.isDaimyo) return;
             let newMaster = allBushos.find(b => b.uid === newMasterUid);
             if (!newMaster) return;
@@ -6616,7 +6624,7 @@
                 const div = document.createElement('div');
                 div.className = 'busho-card';
                 if (c.acted) div.classList.add('acted');
-                if (c.uid === state.activeBushoUid) div.classList.add('selected');
+                if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
                 if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
 
                 let badges = '';
@@ -6678,7 +6686,7 @@
         }
 
         function sidebarSelectBusho(uid, p) {
-            state.activeBushoUid = uid;
+            uiState.activeBushoUid = uid;
             renderSidebarBushoList(p);
             const busho = allBushos.find(b => b.uid === uid);
             if (!busho) return;
@@ -6728,7 +6736,7 @@
         function sidebarSwitchTab(tabId) {
             sidebarCurrentTab = tabId;
             const p = currentProvince;
-            const busho = state.activeBushoUid ? allBushos.find(b => b.uid === state.activeBushoUid) : null;
+            const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
 
             // Update tab buttons
             const domBtn = document.getElementById('stab-btn-domestic');
@@ -6890,7 +6898,7 @@
         function onProvinceClick(p) {
             if (state.gameOver) return;
             currentProvince = p;
-            state.activeBushoUid = null; // Reset selection
+            uiState.activeBushoUid = null; // Reset selection
             currentTab = 'generals'; // Reset tab
             updateSidebarProvince(p);
 
@@ -7067,7 +7075,7 @@
                 const div = document.createElement('div');
                 div.className = 'busho-card';
                 if (c.acted) div.classList.add('acted');
-                if (c.uid === state.activeBushoUid) div.classList.add('selected');
+                if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
                 if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
 
                 let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
@@ -7113,7 +7121,7 @@
         }
 
         function selectBusho(uid) {
-            state.activeBushoUid = uid;
+            uiState.activeBushoUid = uid;
             renderBushoList(); // Refresh highlighting
 
             // Re-render current tab content to reflect selection
@@ -7134,7 +7142,7 @@
 
             const p = currentProvince;
             const isOwn = (p.factionId === PLAYER_ID);
-            const busho = state.activeBushoUid ? allBushos.find(b => b.uid === state.activeBushoUid) : null;
+            const busho = uiState.activeBushoUid ? allBushos.find(b => b.uid === uiState.activeBushoUid) : null;
 
             if (tabId === 'generals') {
                 if (!busho) {
@@ -7285,7 +7293,7 @@
 
         function closeModal() {
             document.getElementById('modal-overlay').style.display = 'none';
-            state.selectingTarget = false;
+            uiState.selectingTarget = false;
             updateUI(); // Refresh map visuals
         }
 
@@ -7299,7 +7307,7 @@
             pendingCommand = cmd;
             const p = currentProvince;
             let pCommanders = getCommanders(p.id);
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             // Use sidebar action area if modal is not visible
             const modalVisible = document.getElementById('modal-overlay').style.display === 'flex';
             const panel = modalVisible ? document.getElementById('action-execution-panel') : document.getElementById('sidebar-action-area');
@@ -7355,7 +7363,7 @@
             if (cmd === 'move') {
                 let followersHtml = '';
                 pCommanders.forEach((c, idx) => {
-                    if (c.uid !== state.activeBushoUid && !c.acted && c.soldiers > 0) {
+                    if (c.uid !== uiState.activeBushoUid && !c.acted && c.soldiers > 0) {
                         followersHtml += `<label style="margin-right:10px; display:inline-block; font-size:0.85em; cursor:pointer;"><input type="checkbox" class="move-follower" value="${c.uid}"> ${c.name}(${c.soldiers})</label>`;
                     }
                 });
@@ -7687,7 +7695,7 @@
             const container = document.getElementById('equip-slider-area');
             const p = currentProvince;
             let pCommanders = getCommanders(p.id);
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
 
             if (mode === 'horse' || mode === 'gun') {
                 // Max based on Stock AND Infantry
@@ -7822,7 +7830,7 @@
         function executeAction() {
             const p = currentProvince;
             let pCommanders = getCommanders(p.id);
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             if (!busho) return;
             const val = parseInt(document.getElementById('amount-slider') ? document.getElementById('amount-slider').value : 0);
 
@@ -8192,14 +8200,14 @@
         // 移動実行
         function executeMove() {
             const checkboxes = document.querySelectorAll('.move-follower:checked');
-            state.followers = Array.from(checkboxes).map(cb => cb.value);
+            uiState.followers = Array.from(checkboxes).map(cb => cb.value);
             state.valGold = parseInt(document.getElementById('ms-gold').value);
             state.valRice = parseInt(document.getElementById('ms-rice').value);
 
             closeModal();
-            state.selectingTarget = true;
-            state.sourceProvinceId = currentProvince.id;
-            let activeBusho = allBushos.find(b => b.uid === state.activeBushoUid);
+            uiState.selectingTarget = true;
+            uiState.sourceProvinceId = currentProvince.id;
+            let activeBusho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             log(`${activeBusho ? activeBusho.name : '?'} 隊、出撃先を選択せよ`, 'info');
             updateUI();
         }
@@ -8207,9 +8215,9 @@
         function onTargetClick(target) {
 
             if (state.commandType === 'gift') {
-                state.selectingTarget = false;
+                uiState.selectingTarget = false;
                 state.commandType = null;
-                const source = mapData[state.sourceProvinceId];
+                const source = mapData[uiState.sourceProvinceId];
 
                 if (target.factionId === source.factionId) { alert("自国へは送れません"); updateUI(); return; }
                 if (target.factionId == null) { alert("中立地帯へは送れません"); updateUI(); return; }
@@ -8226,14 +8234,14 @@
                 else boost = Math.ceil(amount / 5);
                 if (boost < 1) boost = 1;
 
-                let sender = allBushos.find(b => b.uid === state.activeBushoUid);
+                let sender = allBushos.find(b => b.uid === uiState.activeBushoUid);
                 showBushoSelectorForGift(target, sender, amount, type, boost);
                 return;
             }
 
-            state.selectingTarget = false;
-            const source = mapData[state.sourceProvinceId];
-            let uids = [state.activeBushoUid, ...state.followers];
+            uiState.selectingTarget = false;
+            const source = mapData[uiState.sourceProvinceId];
+            let uids = [uiState.activeBushoUid, ...uiState.followers];
 
             let movingBushos = [];
             uids.forEach(uid => {
@@ -10560,14 +10568,14 @@
             let targetDaimyo = getDaimyo(targetProv.factionId);
             if (!targetDaimyo) {
                 alert("対象勢力の大名が見つかりません。");
-                state.selectingTarget = false;
+                uiState.selectingTarget = false;
                 state.commandType = null;
                 updateUI();
                 return;
             }
 
             // Send gift to the daimyo
-            let source = mapData[state.sourceProvinceId];
+            let source = mapData[uiState.sourceProvinceId];
             if (type === 'gold') {
                 source.gold -= amount;
             } else if (type === 'rice') {
@@ -10579,7 +10587,7 @@
             senderBusho.acted = true;
 
             log(`${senderBusho.name} が ${targetDaimyo.name} へ${type === 'gold' ? '金' + amount + '貫' : '米' + amount + '石'}を贈りました。(友好+${boost})`, 'success');
-            state.selectingTarget = false;
+            uiState.selectingTarget = false;
             state.commandType = null;
             updateUI();
         }
@@ -10637,7 +10645,7 @@
 
         function toggleDelegation() {
             const p = currentProvince;
-            const c = allBushos.find(b => b.uid === state.activeBushoUid);
+            const c = allBushos.find(b => b.uid === uiState.activeBushoUid);
             c.isDelegated = !c.isDelegated;
             const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
             if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
@@ -10660,7 +10668,7 @@
 
             // Update Slider Max dynamically
             const p = currentProvince;
-            const busho = allBushos.find(b => b.uid === state.activeBushoUid);
+            const busho = allBushos.find(b => b.uid === uiState.activeBushoUid);
             const slider = document.getElementById('amount-slider');
 
             if (mode === 'sell') {
@@ -13350,7 +13358,7 @@
         function prepDiplomacy(type) {
             // Target is current selected busho
             const targetP = currentProvince;
-            const targetB = allBushos.find(b => b.uid === state.activeBushoUid);
+            const targetB = allBushos.find(b => b.uid === uiState.activeBushoUid);
             diploTarget = { province: targetP, busho: targetB };
 
             // Find Best Sponsor (Nearest Player Province with resources)
@@ -13917,7 +13925,7 @@
         function prepAgentDiplomacy(type) {
             diploType = type;
             const p = currentProvince;
-            const b = allBushos.find(bb => bb.uid === state.activeBushoUid);
+            const b = allBushos.find(bb => bb.uid === uiState.activeBushoUid);
 
             // Set Source Agent
             diploSource = { province: p, agent: b };
