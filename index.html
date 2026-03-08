@@ -5342,6 +5342,39 @@
                 }
                 return 999;
             }
+
+            /** Queue a mail for delivery after a delay */
+            queueMail(mailObj, delayMonths = 0) {
+                let openYear = this.year;
+                let openMonth = this.month + delayMonths;
+                while (openMonth > 12) {
+                    openMonth -= 12;
+                    openYear++;
+                }
+                mailObj.openYear = openYear;
+                mailObj.openMonth = openMonth;
+
+                if (mailObj.type === 'bribe_req') {
+                    let targetB = allBushos.find(b => b.uid === mailObj.targetUid);
+                    if (targetB) {
+                        if (!targetB.inbox) targetB.inbox = [];
+                        targetB.inbox.push(mailObj);
+                    }
+                } else {
+                    let faction = this.factions[mailObj.toFactionId];
+                    if (faction) {
+                        if (!faction.inbox) faction.inbox = [];
+                        faction.inbox.push(mailObj);
+                    }
+                }
+            }
+
+            /** Check if a mail is ready to be opened */
+            isMailReady(mail) {
+                if (this.year > mail.openYear) return true;
+                if (this.year === mail.openYear && this.month >= mail.openMonth) return true;
+                return false;
+            }
         }
 
         class Province {
@@ -8621,39 +8654,6 @@
             await aiTurn();
         }
 
-        function queueMail(mailObj, delayMonths = 0) {
-            let openYear = world.year;
-            let openMonth = world.month + delayMonths;
-            while (openMonth > 12) {
-                openMonth -= 12;
-                openYear++;
-            }
-            mailObj.openYear = openYear;
-            mailObj.openMonth = openMonth;
-
-            if (mailObj.type === 'bribe_req') {
-                // Route directly to Busho's personal inbox
-                let targetB = allBushos.find(b => b.uid === mailObj.targetUid);
-                if (targetB) {
-                    if (!targetB.inbox) targetB.inbox = [];
-                    targetB.inbox.push(mailObj);
-                }
-            } else {
-                // Route to faction inbox
-                let faction = world.factions[mailObj.toFactionId];
-                if (faction) {
-                    if (!faction.inbox) faction.inbox = [];
-                    faction.inbox.push(mailObj);
-                }
-            }
-        }
-
-        function isMailReady(mail) {
-            if (world.year > mail.openYear) return true;
-            if (world.year === mail.openYear && world.month >= mail.openMonth) return true;
-            return false;
-        }
-
         async function processMailboxAsync() {
             // Process AI faction inboxes
             for (let fid in world.factions) {
@@ -8661,8 +8661,8 @@
                 let faction = world.factions[fid];
                 if (!faction.inbox || faction.inbox.length === 0) continue;
 
-                let ready = faction.inbox.filter(m => isMailReady(m));
-                faction.inbox = faction.inbox.filter(m => !isMailReady(m));
+                let ready = faction.inbox.filter(m => world.isMailReady(m));
+                faction.inbox = faction.inbox.filter(m => !world.isMailReady(m));
                 ready.forEach(mail => evaluateMailboxActionAI(mail));
             }
 
@@ -8671,7 +8671,7 @@
 
             // Show mailbox if player faction has ready mail
             let playerFaction = world.factions[PLAYER_ID];
-            if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => isMailReady(m))) {
+            if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => world.isMailReady(m))) {
                 await showMailboxListOverlayAsync();
             }
         }
@@ -8679,8 +8679,8 @@
         function processBushoMailboxes() {
             allBushos.forEach(busho => {
                 if (busho.inbox && busho.inbox.length > 0) {
-                    let ready = busho.inbox.filter(m => isMailReady(m));
-                    busho.inbox = busho.inbox.filter(m => !isMailReady(m));
+                    let ready = busho.inbox.filter(m => world.isMailReady(m));
+                    busho.inbox = busho.inbox.filter(m => !world.isMailReady(m));
                     ready.forEach(mail => {
                         if (mail.type === 'bribe_req') {
                             evaluateBushoInbox(busho, mail);
@@ -8700,7 +8700,7 @@
             let accepted = (Math.random() * 100 < chance);
 
             // Target busho queues a reply back to the sender's faction
-            queueMail({
+            world.queueMail({
                 type: 'bribe_reply',
                 fromFactionId: targetBusho.factionId,
                 fromProvId: mail.toProvId, // Where the busho is
@@ -8730,7 +8730,7 @@
                 let chance = getRelation(senderDaimyo.uid, targetDaimyo.uid);
                 let accepted = (Math.random() * 100 < chance);
 
-                queueMail({
+                world.queueMail({
                     type: 'alliance_reply',
                     fromFactionId: toFaction,
                     fromProvId: mail.toProvId,
@@ -8773,7 +8773,7 @@
                 let chance = (relation - 30) + (ratio >= 3 ? 40 : ratio >= 2 ? 20 : ratio >= 1.5 ? 10 : 0);
                 let accepted = (Math.random() * 100 < chance);
 
-                queueMail({
+                world.queueMail({
                     type: 'vassalize_reply',
                     fromFactionId: toFaction,
                     fromProvId: mail.toProvId,
@@ -8870,7 +8870,7 @@
             const btn = document.getElementById('sys-mailbox-btn');
             const badge = document.getElementById('sys-mailbox-badge');
             let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyCount = playerInbox ? playerInbox.filter(m => isMailReady(m)).length : 0;
+            let readyCount = playerInbox ? playerInbox.filter(m => world.isMailReady(m)).length : 0;
             if (readyCount > 0) {
                 btn.style.display = 'block';
                 badge.style.display = 'flex';
@@ -8908,7 +8908,7 @@
             document.getElementById('mailbox-detail-actions').innerHTML = '';
 
             let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
+            let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
             if (readyMail.length === 0) {
                 container.innerHTML = '<div style="padding: 20px; text-align: center; color: #aaa;">未読の書状はありません</div>';
                 return;
@@ -8960,7 +8960,7 @@
 
         function selectMail(index) {
             let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
+            let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
             let mail = readyMail[index];
             if (!mail) return;
 
@@ -9033,7 +9033,7 @@
 
         function handleMailAction(index, accept) {
             let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-            let readyMail = playerInbox ? playerInbox.filter(m => isMailReady(m)) : [];
+            let readyMail = playerInbox ? playerInbox.filter(m => world.isMailReady(m)) : [];
             if (!readyMail[index]) return;
 
             let mail = readyMail[index];
@@ -9045,7 +9045,7 @@
 
             if (mail.type === 'alliance_req') {
                 let delay = Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
-                queueMail({
+                world.queueMail({
                     type: 'alliance_reply',
                     fromFactionId: toFaction,
                     fromProvId: mail.toProvId,
@@ -9082,7 +9082,7 @@
                 }
             } else if (mail.type === 'vassalize_req') {
                 let delay = Math.max(0, world.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
-                queueMail({
+                world.queueMail({
                     type: 'vassalize_reply',
                     fromFactionId: toFaction,
                     fromProvId: mail.toProvId,
@@ -10402,7 +10402,7 @@
                         let dist = world.getProvinceDistance(p.id, targetP.id);
                         let delay = Math.max(1, dist);
 
-                        queueMail({
+                        world.queueMail({
                             type: 'alliance_req',
                             fromFactionId: p.factionId,
                             fromProvId: p.id,
@@ -10427,7 +10427,7 @@
                         let dist = world.getProvinceDistance(p.id, targetP.id);
                         let delay = Math.max(1, dist);
 
-                        queueMail({
+                        world.queueMail({
                             type: 'gift',
                             fromFactionId: p.factionId,
                             fromProvId: p.id,
@@ -10450,7 +10450,7 @@
                     let dist = world.getProvinceDistance(p.id, province.id);
                     let delay = Math.max(1, dist);
 
-                    queueMail({
+                    world.queueMail({
                         type: 'bribe_req',
                         fromFactionId: p.factionId,
                         fromProvId: p.id,
@@ -13467,7 +13467,7 @@
 
                 let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
 
-                queueMail({
+                world.queueMail({
                     type: 'alliance_req',
                     fromFactionId: PLAYER_ID,
                     fromProvId: sP.id,
@@ -13498,7 +13498,7 @@
 
                 let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
 
-                queueMail({
+                world.queueMail({
                     type: 'gift',
                     fromFactionId: PLAYER_ID,
                     fromProvId: sP.id,
@@ -13518,7 +13518,7 @@
 
                 let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
 
-                queueMail({
+                world.queueMail({
                     type: 'vassalize_req',
                     fromFactionId: PLAYER_ID,
                     fromProvId: sP.id,
@@ -13537,7 +13537,7 @@
 
                 let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
 
-                queueMail({
+                world.queueMail({
                     type: 'bribe_req',
                     fromFactionId: PLAYER_ID,
                     fromProvId: sP.id,
