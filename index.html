@@ -10808,11 +10808,7 @@
         // Legacy wrapper → SidebarView.renderBushoList
         function renderSidebarBushoList(p) { sidebarView.renderBushoList(p); }
 
-        // Legacy wrapper → SidebarView.selectBusho
-        function sidebarSelectBusho(uid, p) { sidebarView.selectBusho(uid, p); }
 
-        // Legacy wrapper → SidebarView.renderBushoDetail
-        function renderSidebarBushoDetail(busho) { sidebarView.renderBushoDetail(busho); }
 
         let sidebarCurrentTab = 'domestic';
 
@@ -10822,8 +10818,6 @@
         // Legacy wrapper → SidebarView.updateProvince
         function updateSidebarProvince(p) { sidebarView.updateProvince(p); }
 
-        // Legacy wrapper → SidebarView.provinceClick
-        function onProvinceClick(p) { sidebarView.provinceClick(p); }
 
         function getTypeIcon(t) {
             if (t === "騎馬") return "🐎";
@@ -10978,12 +10972,8 @@
         function onTargetClick(target) { actionController.targetClick(target); }
 
         // 戦闘処理 & レポート (Async)
-        // Legacy wrapper → BattleController.process
-        function processBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) { return battleController.process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, explicitDefenders, resumeData); }
 
         // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleSystem.autoPlay
-        // Legacy wrapper → BattleController.autoResolve (DEPRECATED)
-        function autoResolveBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince) { battleController.autoResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince); }
         function showReport() { reportView.show(); }
         function closeReport() { reportView.close(); }
 
@@ -11000,8 +10990,6 @@
         function processBushoMailboxes() { mailboxController.processBushoMailboxes(); }
         // Legacy wrapper → MailboxController.evaluateBushoInbox
         function evaluateBushoInbox(targetBusho, mail) { mailboxController.evaluateBushoInbox(targetBusho, mail); }
-        // Legacy wrapper → MailboxController.evaluateActionAI
-        function evaluateMailboxActionAI(mail) { mailboxController.evaluateActionAI(mail); }
 
         // Mailbox Overlay Functions
         let mailboxResolve = null;
