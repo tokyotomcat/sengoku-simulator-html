@@ -940,7 +940,7 @@
     </style>
 </head>
 
-<body onload="initGame()">
+<body onload="world.initGame()">
     <div id="start-screen" class="start-screen">
         <h1>群雄割拠: 勢力選択</h1>
         <div style="color:#bdc3c7;">操作する大名を選択してください</div>
@@ -1033,9 +1033,9 @@
                                 style="position:absolute; top:-5px; right:-5px; background:#e74c3c; color:white; border-radius:50%; width:16px; height:16px; font-size:0.65em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
                                 0</div>
                         </div>
-                        <button onclick="saveGame()"
+                        <button onclick="world.save()"
                             style="flex:1; background:#27ae60; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">💾保存</button>
-                        <button onclick="loadGame()"
+                        <button onclick="world.load()"
                             style="flex:1; background:#2980b9; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">📂復元</button>
                     </div>
                 </div>
@@ -5396,6 +5396,157 @@
                     }
                 }
             }
+
+            initGame() {
+                world.init();
+                mapView.renderFactionSelect();
+            }
+
+            startGame(playerProvinceId) {
+                if (playerProvinceId === -1) {
+                    PLAYER_ID = -1;
+                    log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
+                } else {
+                    // Set PLAYER_ID to the faction ID of the selected province
+                    let playerProv = world.provinces.find(p => p.id === playerProvinceId);
+                    if (playerProv && playerProv.factionId != null) {
+                        PLAYER_ID = playerProv.factionId;
+                    } else {
+                        // Fallback: find daimyo at province and use their faction
+                        let playerDaimyo = world.officers.find(b => b.location === playerProvinceId && b.isDaimyo);
+                        if (playerDaimyo) {
+                            PLAYER_ID = playerDaimyo.factionId;
+                        }
+                    }
+                }
+    
+                document.getElementById('start-screen').style.display = 'none';
+                document.getElementById('game-container').style.display = 'flex';
+                mapView.render();
+    
+                // If spectator, start AI immediately? Or wait for 'Next Turn'?
+                // Standard start allows viewing map first.
+            }
+
+            save() {
+                try {
+                    const saveData = JSON.stringify({
+                        state: _world,
+                        PLAYER_ID: PLAYER_ID,
+                        version: 3
+                    });
+                    localStorage.setItem('gunyu_save', saveData);
+                    const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
+                    log(`💾 セーブしました (${world.year}年${world.month}月, ${sizeMB}MB)`, 'success');
+                } catch (e) {
+                    alert('セーブに失敗しました: ' + e.message);
+                }
+            }
+
+            load() {
+                try {
+                    const saveData = localStorage.getItem('gunyu_save');
+                    if (!saveData) {
+                        alert('セーブデータがありません。');
+                        return;
+                    }
+                    if (!confirm('現在のゲームデータは失われます。ロードしますか？')) return;
+    
+                    const data = JSON.parse(saveData);
+    
+                    // Restore state onto world instance
+                    Object.assign(world, data.state);
+    
+                    // Migration: old saves (version 1) stored world.provinces/world.officers separately
+                    if (data.version < 2) {
+                        world.provinces = data.provinces || [];
+                        world.officers = data.officers || [];
+                    }
+    
+                    // Update global aliases
+                    // provinces are already on world.provinces
+                    // officers are already on world.officers
+    
+                    // Restore PLAYER_ID
+                    PLAYER_ID = data.PLAYER_ID;
+    
+                    // Reconnect pendingBattles object references (JSON.parse breaks them)
+                    if (world.pendingBattles) {
+                        world.pendingBattles.forEach(pb => {
+                            pb.targetProvince = world.provinces.find(p => p.id === pb.targetProvince.id);
+                            pb.sourceProvince = world.provinces.find(p => p.id === pb.sourceProvince.id);
+                            pb.attackers = pb.attackers.map(a => world.officers.find(b => b.uid === a.uid)).filter(Boolean);
+                        });
+                    }
+    
+                    // Reset UI state (and clean old UI properties from saved state)
+                    uiState.selectingTarget = false;
+                    uiState.activeBushoUid = null;
+                    uiState.followers = [];
+                    // UI properties are in uiState, not in _world
+    
+                    // Migration: add masterUid if missing
+                    world.officers.forEach(b => {
+                        if (b.masterUid === undefined) {
+                            if (b.isDaimyo) {
+                                b.masterUid = null;
+                            } else {
+                                let daimyo = getDaimyoData(b.factionId);
+                                b.masterUid = daimyo ? daimyo.uid : null;
+                            }
+                        }
+                    });
+    
+                    // Migration: add parentFactionId and inbox if missing on factions
+                    for (let fid in world.factions) {
+                        if (world.factions[fid].parentFactionId === undefined) {
+                            world.factions[fid].parentFactionId = null;
+                        }
+                        if (!world.factions[fid].inbox) {
+                            world.factions[fid].inbox = [];
+                        }
+                    }
+    
+                    // Migration: move playerInbox to player faction inbox
+                    if (world.playerInbox && world.playerInbox.length > 0) {
+                        if (world.factions[PLAYER_ID]) {
+                            world.factions[PLAYER_ID].inbox.push(...world.playerInbox);
+                        }
+                    }
+                    delete world.playerInbox;
+    
+                    // Migration: move old mailbox items to faction/busho inboxes
+                    if (world.mailbox && world.mailbox.length > 0) {
+                        world.mailbox.forEach(mail => {
+                            if (mail.type === 'bribe_req') {
+                                let targetB = world.officers.find(b => b.uid === mail.targetUid);
+                                if (targetB) {
+                                    if (!targetB.inbox) targetB.inbox = [];
+                                    targetB.inbox.push(mail);
+                                }
+                            } else {
+                                let faction = world.factions[mail.toFactionId];
+                                if (faction) {
+                                    if (!faction.inbox) faction.inbox = [];
+                                    faction.inbox.push(mail);
+                                }
+                            }
+                        });
+                    }
+                    delete world.mailbox;
+    
+                    // Migration: remove obsolete isEndOfMonth
+                    delete world.isEndOfMonth;
+    
+                    // Hide start screen, show game
+                    document.getElementById('start-screen').style.display = 'none';
+    
+                    mapView.render();
+                    log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
+                } catch (e) {
+                    alert('ロードに失敗しました: ' + e.message);
+                }
+            }
         }
 
         class Province {
@@ -6174,67 +6325,11 @@
 
         const policyOptions = ['manual', 'agri', 'comm', 'military', 'attack'];
 
-        // Game Init Logic moved to initGame()
-        function initGame() {
-            world.init();
-            renderDiffCheck();
-        }
-
-        function renderDiffCheck() {
-            const grid = document.getElementById('faction-grid');
-            grid.innerHTML = '';
-
-            // Only show major factions in the selection screen to avoid clutter
-            const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
-            majorIds.forEach(id => {
-                const p = world.provinces.find(m => m.id === id);
-                if (!p) return;
-                const c = new Province(p.id).commanders[0];
-                if (!c) return;
-                const div = document.createElement('div');
-                div.className = 'faction-card';
-                div.innerHTML = `<div class="faction-name">${c.name}</div><div class="faction-desc">${p.name}<br>武${c.war} 知${c.int} 魅${c.cha}</div>`;
-                div.onclick = () => startGame(p.id);
-                grid.appendChild(div);
-            });
-
-            // Spectator Button
-            const specDiv = document.createElement('div');
-            specDiv.className = 'faction-card';
-            specDiv.style.background = '#34495e';
-            specDiv.style.border = '1px dashed #7f8c8d';
-            specDiv.innerHTML = `<div class="faction-name" style="color:#bdc3c7">不参加</div><div class="faction-desc">観戦モード</div>`;
-            specDiv.onclick = () => startGame(-1);
-            grid.appendChild(specDiv);
-        }
+        // Game Init Logic moved to world.initGame()
 
 
 
-        function startGame(playerProvinceId) {
-            if (playerProvinceId === -1) {
-                PLAYER_ID = -1;
-                log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
-            } else {
-                // Set PLAYER_ID to the faction ID of the selected province
-                let playerProv = world.provinces.find(p => p.id === playerProvinceId);
-                if (playerProv && playerProv.factionId != null) {
-                    PLAYER_ID = playerProv.factionId;
-                } else {
-                    // Fallback: find daimyo at province and use their faction
-                    let playerDaimyo = world.officers.find(b => b.location === playerProvinceId && b.isDaimyo);
-                    if (playerDaimyo) {
-                        PLAYER_ID = playerDaimyo.factionId;
-                    }
-                }
-            }
 
-            document.getElementById('start-screen').style.display = 'none';
-            document.getElementById('game-container').style.display = 'flex';
-            mapView.render();
-
-            // If spectator, start AI immediately? Or wait for 'Next Turn'?
-            // Standard start allows viewing map first.
-        }
 
         let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell' };
         // provinces are accessed via world.provinces
@@ -6242,125 +6337,7 @@
         let reportLog = [];
 
         // --- Save / Load ---
-        function saveGame() {
-            try {
-                const saveData = JSON.stringify({
-                    state: _world,
-                    PLAYER_ID: PLAYER_ID,
-                    version: 3
-                });
-                localStorage.setItem('gunyu_save', saveData);
-                const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
-                log(`💾 セーブしました (${world.year}年${world.month}月, ${sizeMB}MB)`, 'success');
-            } catch (e) {
-                alert('セーブに失敗しました: ' + e.message);
-            }
-        }
 
-        function loadGame() {
-            try {
-                const saveData = localStorage.getItem('gunyu_save');
-                if (!saveData) {
-                    alert('セーブデータがありません。');
-                    return;
-                }
-                if (!confirm('現在のゲームデータは失われます。ロードしますか？')) return;
-
-                const data = JSON.parse(saveData);
-
-                // Restore state onto world instance
-                Object.assign(world, data.state);
-
-                // Migration: old saves (version 1) stored world.provinces/world.officers separately
-                if (data.version < 2) {
-                    world.provinces = data.provinces || [];
-                    world.officers = data.officers || [];
-                }
-
-                // Update global aliases
-                // provinces are already on world.provinces
-                // officers are already on world.officers
-
-                // Restore PLAYER_ID
-                PLAYER_ID = data.PLAYER_ID;
-
-                // Reconnect pendingBattles object references (JSON.parse breaks them)
-                if (world.pendingBattles) {
-                    world.pendingBattles.forEach(pb => {
-                        pb.targetProvince = world.provinces.find(p => p.id === pb.targetProvince.id);
-                        pb.sourceProvince = world.provinces.find(p => p.id === pb.sourceProvince.id);
-                        pb.attackers = pb.attackers.map(a => world.officers.find(b => b.uid === a.uid)).filter(Boolean);
-                    });
-                }
-
-                // Reset UI state (and clean old UI properties from saved state)
-                uiState.selectingTarget = false;
-                uiState.activeBushoUid = null;
-                uiState.followers = [];
-                // UI properties are in uiState, not in _world
-
-                // Migration: add masterUid if missing
-                world.officers.forEach(b => {
-                    if (b.masterUid === undefined) {
-                        if (b.isDaimyo) {
-                            b.masterUid = null;
-                        } else {
-                            let daimyo = getDaimyoData(b.factionId);
-                            b.masterUid = daimyo ? daimyo.uid : null;
-                        }
-                    }
-                });
-
-                // Migration: add parentFactionId and inbox if missing on factions
-                for (let fid in world.factions) {
-                    if (world.factions[fid].parentFactionId === undefined) {
-                        world.factions[fid].parentFactionId = null;
-                    }
-                    if (!world.factions[fid].inbox) {
-                        world.factions[fid].inbox = [];
-                    }
-                }
-
-                // Migration: move playerInbox to player faction inbox
-                if (world.playerInbox && world.playerInbox.length > 0) {
-                    if (world.factions[PLAYER_ID]) {
-                        world.factions[PLAYER_ID].inbox.push(...world.playerInbox);
-                    }
-                }
-                delete world.playerInbox;
-
-                // Migration: move old mailbox items to faction/busho inboxes
-                if (world.mailbox && world.mailbox.length > 0) {
-                    world.mailbox.forEach(mail => {
-                        if (mail.type === 'bribe_req') {
-                            let targetB = world.officers.find(b => b.uid === mail.targetUid);
-                            if (targetB) {
-                                if (!targetB.inbox) targetB.inbox = [];
-                                targetB.inbox.push(mail);
-                            }
-                        } else {
-                            let faction = world.factions[mail.toFactionId];
-                            if (faction) {
-                                if (!faction.inbox) faction.inbox = [];
-                                faction.inbox.push(mail);
-                            }
-                        }
-                    });
-                }
-                delete world.mailbox;
-
-                // Migration: remove obsolete isEndOfMonth
-                delete world.isEndOfMonth;
-
-                // Hide start screen, show game
-                document.getElementById('start-screen').style.display = 'none';
-
-                mapView.render();
-                log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
-            } catch (e) {
-                alert('ロードに失敗しました: ' + e.message);
-            }
-        }
 
         // ===== View Layer =====
 
@@ -7235,6 +7212,34 @@
 
                 // Update spy overview
                 sidebarView.renderSpyOverview();
+            }
+
+            renderFactionSelect() {
+                const grid = document.getElementById('faction-grid');
+                grid.innerHTML = '';
+    
+                // Only show major factions in the selection screen to avoid clutter
+                const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
+                majorIds.forEach(id => {
+                    const p = world.provinces.find(m => m.id === id);
+                    if (!p) return;
+                    const c = new Province(p.id).commanders[0];
+                    if (!c) return;
+                    const div = document.createElement('div');
+                    div.className = 'faction-card';
+                    div.innerHTML = `<div class="faction-name">${c.name}</div><div class="faction-desc">${p.name}<br>武${c.war} 知${c.int} 魅${c.cha}</div>`;
+                    div.onclick = () => world.startGame(p.id);
+                    grid.appendChild(div);
+                });
+    
+                // Spectator Button
+                const specDiv = document.createElement('div');
+                specDiv.className = 'faction-card';
+                specDiv.style.background = '#34495e';
+                specDiv.style.border = '1px dashed #7f8c8d';
+                specDiv.innerHTML = `<div class="faction-name" style="color:#bdc3c7">不参加</div><div class="faction-desc">観戦モード</div>`;
+                specDiv.onclick = () => world.startGame(-1);
+                grid.appendChild(specDiv);
             }
         }
 
@@ -13471,7 +13476,7 @@
 
         const battleSystem = new BattleSystem();
 
-        // initGame() is called via body onload — do not call directly here
+        // world.initGame() is called via body onload — do not call directly here
         // mapView.render(); // Called in startGame
 
 
