@@ -6749,120 +6749,6 @@
                 el.innerHTML = html;
             }
 
-            provinceClick(p) {
-                if (world.gameOver) return;
-                uiState.currentProvince = p;
-                uiState.activeBushoUid = null; // Reset selection
-                currentTab = 'generals'; // Reset tab
-                this.updateProvince(p);
-
-                document.getElementById('modal-overlay').style.display = 'flex';
-
-                const modalContent = document.getElementById('modal-content');
-                modalContent.innerHTML = `
-                    <div class="modal-header-bar">
-                        <span class="modal-title">${p.name} ${p.factionId === PLAYER_ID ? '<span style="color:#2ecc71">[自国]</span>' : '<span style="color:#e74c3c">[敵国]</span>'}</span>
-                        <button class="close-btn" onclick="modalView.close()">×</button>
-                    </div>
-                    
-                    <!-- Dashboard -->
-                    <div class="modal-dashboard">
-                        <div class="stat-card">
-                            <span class="stat-label">金 (Gold)</span>
-                            <span class="stat-value val-gold" id="dash-gold">${strKan(p.gold)}貫</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">米 (Rice)</span>
-                            <span class="stat-value val-rice" id="dash-rice">${p.rice}石</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">兵 (Soldiers)</span>
-                            <span class="stat-value val-soldier" id="dash-soldiers">${new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0)}</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">石高 (Yield)</span>
-                            <span class="stat-value" id="dash-power" style="color:var(--accent-gold)">${p.power}</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">商業 (Trade)</span>
-                            <span class="stat-value" id="dash-commerce" style="color:#f39c12">${p.commerce}</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">鉄砲在庫</span>
-                            <span class="stat-value" id="dash-guns">${p.guns || 0}</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">騎馬在庫</span>
-                            <span class="stat-value" id="dash-horses">${p.horses || 0}</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">弓矢在庫</span>
-                            <span class="stat-value" id="dash-bows">${p.bows || 0}</span>
-                        </div>
-
-                        <div class="stat-card">
-                            <span class="stat-label">人口 (Pop)</span>
-                            <span class="stat-value" style="color:#3498db">${p.population}</span>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">民忠 (Loyalty)</span>
-                            <span class="stat-value" style="color:#2ecc71">${p.civil_loyalty}</span>
-                            <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${p.civil_loyalty}%; background:#2ecc71"></div></div>
-                        </div>
-                        <div class="stat-card">
-                            <span class="stat-label">防御 (Def)</span>
-                            <span class="stat-value" style="color:#95a5a6">🛡️${p.defense}</span>
-                        </div>
-                        <div class="stat-card">
-                             <span class="stat-label">秘伝 (Tech)</span>
-                             <span class="stat-value" style="color:#8e44ad">📜${p.hiden || 0}</span>
-                        </div>
-                        <div class="stat-card">
-                             <span class="stat-label">川除 (Flood)</span>
-                             <span class="stat-value" style="color:#3498db">🌊${p.kawayoke || 0}</span>
-                        </div>
-                    </div>
-                    <!-- Tax Controls (Moved here) -->
-                    ${p.factionId === PLAYER_ID ? `
-                    <div style="background:#2c3e50; padding:5px 10px; display:flex; gap:15px; font-size:0.85em; border-bottom:1px solid #444;">
-                         <div style="flex:1; display:flex; align-items:center; gap:5px;">
-                            <label>🌾税(Rice): <span id="tax-rice-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateRice}%</span></label>
-                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateRice}" oninput="document.getElementById('tax-rice-disp-${p.id}').innerText=this.value+'%'" onchange="actionController.changeTaxRate(${p.id},'rice',this.value)">
-                         </div>
-                         <div style="flex:1; display:flex; align-items:center; gap:5px;">
-                            <label>💰税(Gold): <span id="tax-gold-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateGold}%</span></label>
-                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateGold}" oninput="document.getElementById('tax-gold-disp-${p.id}').innerText=this.value+'%'" onchange="actionController.changeTaxRate(${p.id},'gold',this.value)">
-                         </div>
-                    </div>` : ''}
-
-                    <div class="modal-body">
-                        <!-- Left Panel: Busho List -->
-                        <div class="left-panel">
-                            <div class="left-panel-header">所在武将 (${new Province(p.id).commanders.length})</div>
-                            <div id="busho-list-container"></div>
-                        </div>
-
-                        <!-- Right Panel: Tabs & Content -->
-                        <div class="right-panel">
-                            <div class="tabs">
-                                <button class="tab-btn active" onclick="modalView.switchTab('generals')" id="tab-btn-generals">武将詳細</button>
-                                <button class="tab-btn" onclick="modalView.switchTab('domestic')" id="tab-btn-domestic">内政/人材</button>
-                                <button class="tab-btn" onclick="modalView.switchTab('military')" id="tab-btn-military">軍事/移動</button>
-                            </div>
-                            <div id="tab-content-area" style="flex:1; overflow-y:auto; padding:15px;"></div>
-                        </div>
-                    </div>
-
-                    <!-- Action Panel -->
-                    <div id="action-execution-panel">
-                        <div style="color:#777; font-size:0.9em; text-align:center;">武将とコマンドを選択してください</div>
-                    </div>
-                `;
-
-                modalView.renderList();
-                modalView.switchTab('generals');
-            }
-
             toggleDelegation() {
                 const p = uiState.currentProvince;
                 const c = world.officers.find(b => b.uid === uiState.activeBushoUid);
@@ -7042,11 +6928,6 @@
             }
             get overlay() { return this._overlay || (this._overlay = document.getElementById('report-overlay')); }
             get body() { return this._body || (this._body = document.getElementById('report-body')); }
-
-            show() {
-                this.body.innerHTML = reportLog.map(l => `<div class="report-line">${l}</div>`).join("");
-                this.overlay.style.display = 'flex';
-            }
             close() { this.overlay.style.display = 'none'; }
         }
 
@@ -10226,9 +10107,6 @@
             }
 
             // DEPRECATED
-            autoResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince) {
-                console.warn("Legacy autoResolve called unexpectedly");
-            }
 
             async resolvePending() {
                 // First, merge reinforcements: pendingBattles targeting same province as activeWar
