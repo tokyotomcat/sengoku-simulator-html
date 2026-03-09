@@ -6501,6 +6501,209 @@
             }
         }
 
+        class BushoListComponent extends Component {
+            constructor(containerEl, sectionEl, countEl) {
+                super(containerEl);
+                this._section = sectionEl;
+                this._countEl = countEl;
+                this._onSelect = null;
+            }
+            setOnSelect(fn) { this._onSelect = fn; }
+
+            render() {
+                const p = this._state.province;
+                if (!p || !this._section) return;
+
+                const cmdrs = new Province(p.id).commanders;
+                if (this._countEl) this._countEl.innerText = cmdrs.length;
+                this._section.style.display = 'block';
+                this._container.innerHTML = '';
+
+                let daimyo = cmdrs.find(c => c.isDaimyo);
+                let roots = daimyo ? [daimyo] : cmdrs.filter(c => !c.masterUid || !cmdrs.find(m => m.uid === c.masterUid));
+
+                const renderCard = (c, depth) => {
+                    const div = document.createElement('div');
+                    div.className = 'busho-card';
+                    if (c.acted) div.classList.add('acted');
+                    if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
+                    if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
+
+                    let badges = '';
+                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                    if (c.isDaimyo) badges += '👑';
+                    if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
+                    else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
+                    else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
+
+                    let loyColor = (new Officer(c.uid).loyalty || 0) >= 80 ? '#2ecc71' : (new Officer(c.uid).loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c';
+                    let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
+
+                    div.innerHTML = `
+                        <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
+                        <div class="busho-stats">
+                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${new Officer(c.uid).loyalty}</span>
+                        </div>
+                    `;
+                    div.onclick = () => { if (this._onSelect) this._onSelect(c.uid, p); };
+                    this._container.appendChild(div);
+
+                    let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                    children.forEach(child => renderCard(child, depth + 1));
+                };
+
+                roots.forEach(r => renderCard(r, 0));
+
+                // Orphans
+                let rendered = new Set();
+                function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+                roots.forEach(collectRendered);
+                cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
+
+                // Vassal summary
+                if (p.factionId === PLAYER_ID) {
+                    let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
+                    if (vassals.length > 0) {
+                        let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
+                        vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
+                        vassals.forEach(vfid => {
+                            let vName = new Clan(vfid).name;
+                            let vDaimyo = Clan.daimyoOf(vfid);
+                            let vProvCount = world.provinces.filter(pp => pp.factionId === vfid).length;
+                            let vSoldiers = 0;
+                            world.provinces.filter(pp => pp.factionId === vfid).forEach(pp => {
+                                vSoldiers += new Province(pp.id).commanders.reduce((s, c) => s + c.soldiers, 0);
+                            });
+                            vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
+                            vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${vName}</span>`;
+                            vassalHtml += `<span style="color:#888; margin-left:4px;">${vDaimyo ? vDaimyo.name : '?'}</span>`;
+                            vassalHtml += `<span style="color:#666; float:right;">領${vProvCount} 兵${vSoldiers}</span>`;
+                            vassalHtml += `</div>`;
+                        });
+                        vassalHtml += `</div>`;
+                        this._container.innerHTML += vassalHtml;
+                    }
+                }
+            }
+        }
+
+        class BushoDetailComponent extends Component {
+            render() {
+                const busho = this._state.busho;
+                if (!busho) { this._container.style.display = 'none'; return; }
+                this._container.style.display = 'block';
+
+                const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
+                const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
+
+                this._container.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
+                        <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
+                        <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
+                        ${(busho.troops.peasant || 0) > 0 ? `<span>👨‍🌾農 ${busho.troops.peasant}</span>` : ''}
+                        <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
+                        <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
+                        <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
+                        <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
+                    </div>
+                    ${busho.tactic ? `<div style="margin-top:2px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
+                `;
+            }
+        }
+
+        class CommandGridComponent extends Component {
+            static DOMESTIC = [
+                { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
+                { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
+                { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
+                { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
+                { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
+                { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
+                { id: 'assign', label: '配属', icon: '📋', cost: '-' },
+                { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
+            ];
+            static MILITARY = [
+                { id: 'recruit', label: '徴兵', icon: '💂', costFn: (inBattle) => inBattle ? '金60' : '金30' },
+                { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
+                { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
+                { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
+                { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
+                { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
+                { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
+                { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
+            ];
+            static WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
+
+            render() {
+                const { tabId, busho, province } = this._state;
+                if (!busho || !province) return;
+
+                const isOwn = (province.factionId === PLAYER_ID);
+                if (!isOwn) { this._container.innerHTML = ''; return; }
+
+                let bushoInBattle = officerRepository.inBattle(busho);
+                if ((busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
+                    this._container.innerHTML = '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
+                    return;
+                }
+                if (busho.factionId == null) {
+                    this._container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="modalView.prepCommand('hire')">🤝 召抱</button></div>`;
+                    return;
+                }
+
+                if (tabId === 'diplomacy') {
+                    this._renderDiplomacy();
+                    return;
+                }
+
+                let cmds = tabId === 'domestic' ? CommandGridComponent.DOMESTIC : CommandGridComponent.MILITARY;
+                let html = '<div class="cmd-grid">';
+                cmds.forEach(c => {
+                    let blocked = bushoInBattle && CommandGridComponent.WARTIME_BLOCKED.includes(c.id);
+                    let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
+                    let cost = c.costFn ? c.costFn(bushoInBattle) : c.cost;
+                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="modalView.prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
+                        <span class="cmd-icon">${c.icon}</span>
+                        <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
+                        <span class="cmd-cost">${cost}</span>
+                    </div>`;
+                });
+                html += '</div>';
+                this._container.innerHTML = html;
+            }
+
+            _renderDiplomacy() {
+                let html = '<div class="cmd-grid">';
+                html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('gift')">
+                    <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('bribe')">
+                    <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('alliance')">
+                    <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
+                </div>`;
+                html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('vassalize')">
+                    <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">-</span>
+                </div>`;
+                if (new Clan(PLAYER_ID).vassals.map(v => v.id).length > 0) {
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepLandGrant()">
+                        <span class="cmd-icon">🏯</span><span class="cmd-label">知行</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepConfiscate()">
+                        <span class="cmd-icon">⚡</span><span class="cmd-label">没収</span><span class="cmd-cost">-</span>
+                    </div>`;
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepFactionDemote()">
+                        <span class="cmd-icon">📥</span><span class="cmd-label">取立</span><span class="cmd-cost">-</span>
+                    </div>`;
+                }
+                html += '</div>';
+                this._container.innerHTML = html;
+            }
+        }
+
         // ===== View Layer =====
 
         class SidebarView {
@@ -6514,6 +6717,9 @@
                 // Components (lazy init — DOM not ready at construct time)
                 this._provinceInfo = null;
                 this._spyOverview = null;
+                this._bushoList = null;
+                this._bushoDetail = null;
+                this._commandGrid = null;
             }
 
             get provinceInfo() {
@@ -6522,9 +6728,23 @@
             get spyOverview() {
                 return this._spyOverview || (this._spyOverview = new SpyOverviewComponent(document.getElementById('sidebar-spy-overview')));
             }
-
-            get sidebar() { return this._sidebar || (this._sidebar = document.getElementById('sidebar')); }
-            get bushoSection() { return this._bushoSection || (this._bushoSection = document.getElementById('sidebar-busho-section')); }
+            get bushoList() {
+                if (!this._bushoList) {
+                    this._bushoList = new BushoListComponent(
+                        document.getElementById('sidebar-busho-list'),
+                        document.getElementById('sidebar-busho-section'),
+                        document.getElementById('sidebar-busho-count')
+                    );
+                    this._bushoList.setOnSelect((uid, p) => this.select(uid, p));
+                }
+                return this._bushoList;
+            }
+            get bushoDetail() {
+                return this._bushoDetail || (this._bushoDetail = new BushoDetailComponent(document.getElementById('sidebar-busho-detail')));
+            }
+            get commandGrid() {
+                return this._commandGrid || (this._commandGrid = new CommandGridComponent(document.getElementById('sidebar-cmd-area')));
+            }
             get detailSection() { return this._detailSection || (this._detailSection = document.getElementById('sidebar-busho-detail')); }
             get cmdSection() { return this._cmdSection || (this._cmdSection = document.getElementById('sidebar-cmd-section')); }
             get actionArea() { return this._actionArea || (this._actionArea = document.getElementById('sidebar-action-area')); }
@@ -6607,85 +6827,7 @@
             }
 
             renderBushoList(p) {
-                const section = document.getElementById('sidebar-busho-section');
-                const list = document.getElementById('sidebar-busho-list');
-                const count = document.getElementById('sidebar-busho-count');
-                if (!section || !list) return;
-
-                const cmdrs = new Province(p.id).commanders;
-                count.innerText = cmdrs.length;
-                section.style.display = 'block';
-                list.innerHTML = '';
-
-                // Build tree: find roots (daimyo or those whose master is not in this province)
-                let daimyo = cmdrs.find(c => c.isDaimyo);
-                let roots = daimyo ? [daimyo] : cmdrs.filter(c => !c.masterUid || !cmdrs.find(m => m.uid === c.masterUid));
-                // Ensure no duplicates
-                let rootSet = new Set(roots.map(r => r.uid));
-
-                const renderCard = (c, depth) => {
-                    const div = document.createElement('div');
-                    div.className = 'busho-card';
-                    if (c.acted) div.classList.add('acted');
-                    if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
-                    if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
-
-                    let badges = '';
-                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
-                    if (c.isDaimyo) badges += '👑';
-                    if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
-                    else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
-                    else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
-
-                    let loyColor = (new Officer(c.uid).loyalty || 0) >= 80 ? '#2ecc71' : (new Officer(c.uid).loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c';
-                    let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
-
-                    div.innerHTML = `
-                        <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
-                        <div class="busho-stats">
-                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${new Officer(c.uid).loyalty}</span>
-                        </div>
-                    `;
-                    div.onclick = () => this.select(c.uid, p);
-                    list.appendChild(div);
-
-                    // Render children (subordinates in this province)
-                    let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
-                    children.forEach(child => renderCard(child, depth + 1));
-                }
-
-                roots.forEach(r => renderCard(r, 0));
-
-                // Render any orphans not connected to tree roots
-                let rendered = new Set();
-                function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
-                roots.forEach(collectRendered);
-                cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
-
-                // Show vassal factions summary if viewing own province
-                if (p.factionId === PLAYER_ID) {
-                    let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                    if (vassals.length > 0) {
-                        let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
-                        vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
-                        vassals.forEach(vfid => {
-                            let vName = new Clan(vfid).name;
-                            let vDaimyo = Clan.daimyoOf(vfid);
-                            let vProvCount = world.provinces.filter(pp => pp.factionId === vfid).length;
-                            let vSoldiers = 0;
-                            world.provinces.filter(pp => pp.factionId === vfid).forEach(pp => {
-                                vSoldiers += new Province(pp.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                            });
-                            vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
-                            vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${vName}</span>`;
-                            vassalHtml += `<span style="color:#888; margin-left:4px;">${vDaimyo ? vDaimyo.name : '?'}</span>`;
-                            vassalHtml += `<span style="color:#666; float:right;">領${vProvCount} 兵${vSoldiers}</span>`;
-                            vassalHtml += `</div>`;
-                        });
-                        vassalHtml += `</div>`;
-                        list.innerHTML += vassalHtml;
-                    }
-                }
+                this.bushoList.setState({ province: p });
             }
 
             select(uid, p) {
@@ -6711,27 +6853,7 @@
             }
 
             renderBushoDetail(busho) {
-                const el = document.getElementById('sidebar-busho-detail');
-                if (!el || !busho) { if (el) el.style.display = 'none'; return; }
-                el.style.display = 'block';
-
-                const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
-                const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
-
-                el.innerHTML = `
-                    <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-                        <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
-                        <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
-                        ${(busho.troops.peasant || 0) > 0 ? `<span>👨‍🌾農 ${busho.troops.peasant}</span>` : ''}
-                        <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
-                        <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
-                        <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
-                        <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
-                    </div>
-                    ${busho.tactic ? `<div style="margin-top:2px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
-                `;
+                this.bushoDetail.setState({ busho });
             }
 
             switchTab(tabId) {
@@ -6750,88 +6872,8 @@
                     btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
                 });
 
-                const container = document.getElementById('sidebar-cmd-area');
-                if (!container || !busho || !p) return;
-
-                const isOwn = (p.factionId === PLAYER_ID);
-                if (!isOwn) { container.innerHTML = ''; return; }
-
-                let bushoInBattle = officerRepository.inBattle(busho);
-                if ((busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
-                    container.innerHTML = '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
-                    return;
-                }
-                if (busho.factionId == null) {
-                    container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="modalView.prepCommand('hire')">🤝 召抱</button></div>`;
-                    return;
-                }
-
-                const WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
-                let cmds = [];
-                if (tabId === 'domestic') {
-                    cmds = [
-                        { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
-                        { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
-                        { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
-                        { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
-                        { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
-                        { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
-                        { id: 'assign', label: '配属', icon: '📋', cost: '-' },
-                        { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
-                    ];
-                } else if (tabId === 'military') {
-                    cmds = [
-                        { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60' : '金30' },
-                        { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
-                        { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
-                        { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
-                        { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
-                        { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
-                        { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
-                        { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
-                    ];
-                } else if (tabId === 'diplomacy') {
-                    let html = '<div class="cmd-grid">';
-                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('gift')">
-                        <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
-                    </div>`;
-                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('bribe')">
-                        <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
-                    </div>`;
-                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('alliance')">
-                        <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
-                    </div>`;
-                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('vassalize')">
-                        <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">-</span>
-                    </div>`;
-                    if (new Clan(PLAYER_ID).vassals.map(v => v.id).length > 0) {
-                        html += `<div class="cmd-btn" onclick="diplomacyController.prepLandGrant()">
-                            <span class="cmd-icon">🏯</span><span class="cmd-label">知行</span><span class="cmd-cost">-</span>
-                        </div>`;
-                        html += `<div class="cmd-btn" onclick="diplomacyController.prepConfiscate()">
-                            <span class="cmd-icon">⚡</span><span class="cmd-label">没収</span><span class="cmd-cost">-</span>
-                        </div>`;
-                        html += `<div class="cmd-btn" onclick="diplomacyController.prepFactionDemote()">
-                            <span class="cmd-icon">📥</span><span class="cmd-label">取立</span><span class="cmd-cost">-</span>
-                        </div>`;
-                    }
-                    html += '</div>';
-                    container.innerHTML = html;
-                    return;
-                }
-
-                let html = '<div class="cmd-grid">';
-                cmds.forEach(c => {
-                    let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
-                    let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
-                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="modalView.prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
-                        <span class="cmd-icon">${c.icon}</span>
-                        <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
-                        <span class="cmd-cost">${c.cost}</span>
-                    </div>`;
-                });
-                html += '</div>';
-                container.innerHTML = html;
+                if (!busho || !p) return;
+                this.commandGrid.setState({ tabId, busho, province: p });
             }
 
             updateProvince(p) {
