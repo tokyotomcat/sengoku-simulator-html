@@ -5560,11 +5560,10 @@
             constructor(factionId) {
                 this._clan = world.factions[factionId];
                 if (!this._clan) throw new Error(`Clan not found: ${factionId}`);
-                this._id = factionId;
             }
 
             /** @returns {number} Clan ID */
-            get id() { return this._id; }
+            get id() { return this._clan.id; }
 
             /** @returns {object} Raw faction data */
             get data() { return this._clan; }
