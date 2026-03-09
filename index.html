@@ -1001,7 +1001,8 @@
                 <!-- Command Area (appears when busho selected) -->
                 <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
                     <div style="display:flex; background:#222;">
-                        <button class="tab-btn active" onclick="sidebarView.switchTab('domestic')" id="stab-btn-domestic"
+                        <button class="tab-btn active" onclick="sidebarView.switchTab('domestic')"
+                            id="stab-btn-domestic"
                             style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
                         <button class="tab-btn" onclick="sidebarView.switchTab('military')" id="stab-btn-military"
                             style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
@@ -1065,16 +1066,20 @@
                         <button class="modal-menu-btn" onclick="modalView.prepCommand('farm')">🌾 開墾 (石高)</button>
                         <button class="modal-menu-btn" onclick="modalView.prepCommand('commerce')">💰 商業 (商値)</button>
                         <button class="modal-menu-btn" onclick="modalView.prepCommand('fortify')">🏯 普請 (防御)</button>
-                        <button class="modal-menu-btn" style="background:#e67e22;" onclick="modalView.prepCommand('charity')">🍙
+                        <button class="modal-menu-btn" style="background:#e67e22;"
+                            onclick="modalView.prepCommand('charity')">🍙
                             施し (民忠)</button>
                         <button class="modal-menu-btn" onclick="modalView.prepCommand('train')">🏋️ 訓練</button>
-                        <button class="modal-menu-btn" style="background:#f39c12;" onclick="modalView.prepCommand('reward')">🎁 恩賞
+                        <button class="modal-menu-btn" style="background:#f39c12;"
+                            onclick="modalView.prepCommand('reward')">🎁 恩賞
                             (忠誠)</button>
                     </div>
                     <div id="cmd-enemy">
-                        <button class="modal-menu-btn" style="background:#8e44ad;" onclick="modalView.prepCommand('bribe')">🤫
+                        <button class="modal-menu-btn" style="background:#8e44ad;"
+                            onclick="modalView.prepCommand('bribe')">🤫
                             引抜工作</button>
-                        <button class="modal-menu-btn" style="background:#27ae60;" onclick="modalView.prepCommand('alliance')">🤝
+                        <button class="modal-menu-btn" style="background:#27ae60;"
+                            onclick="modalView.prepCommand('alliance')">🤝
                             同盟打診</button>
                     </div>
                 </div>
@@ -5943,6 +5948,14 @@
             get troops() { return this.data.troops || 0; }
             /** @param {number} val */
             set troops(val) { this.data.troops = val; }
+            /** @returns {Object} Troop proficiency by type */
+            get proficiency() { return this.data.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 }; }
+            /** @param {Object} val */
+            set proficiency(val) { this.data.proficiency = val; }
+            /** @returns {boolean} Whether acted in wartime */
+            get wartimeActed() { return this.data.wartimeActed; }
+            /** @param {boolean} val */
+            set wartimeActed(val) { this.data.wartimeActed = val; }
             /** @returns {string|null} Province name cache */
             get provinceName() { return this.data.provinceName; }
             /** @param {string} val */
@@ -6462,7 +6475,7 @@
                 }
             }
 
-            renderList(p) {
+            renderBushoList(p) {
                 const section = document.getElementById('sidebar-busho-section');
                 const list = document.getElementById('sidebar-busho-list');
                 const count = document.getElementById('sidebar-busho-count');
@@ -6546,7 +6559,7 @@
 
             select(uid, p) {
                 uiState.activeBushoUid = uid;
-                this.renderList(p);
+                this.renderBushoList(p);
                 const busho = world.officers.find(b => b.uid === uid);
                 if (!busho) return;
 
@@ -7270,7 +7283,7 @@
                 this.renderList(); // Refresh highlighting
 
                 // Re-render current tab content to reflect selection
-                modalView.switchTab(currentTab);
+                this.switchTab(currentTab);
 
                 // Clear Action Panel
                 document.getElementById('action-execution-panel').innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
@@ -7962,7 +7975,7 @@
             async endTurn() {
                 if (world.gameOver) return;
                 await mailboxController.processAsync();
-                if (PLAYER_ID !== -1) { await turnController.runDelegatedActions(); }
+                if (PLAYER_ID !== -1) { await this.runDelegatedActions(); }
 
                 // Spy Maintenance
                 if (world.spies) {
@@ -8122,7 +8135,7 @@
 
             async nextTurn() {
                 world.ensureDaimyoExists();
-                turnController.processSeasonalEvents();
+                this.processSeasonalEvents();
                 world.month++;
                 if (world.month > 12) {
                     world.month = 1;
@@ -8342,7 +8355,7 @@
                     if (id === PLAYER_ID) continue;
                     await this.processFactionTurn(id);
                 }
-                await aiController.checkLoyalty();
+                await this.checkLoyalty();
                 await turnController.nextTurn();
             }
 
@@ -8354,7 +8367,7 @@
                     return bRisk - aRisk;
                 });
                 for (let p of provinces) {
-                    await aiController.executeAction(p, new Province(p.id).clanCommanders(factionId), 'neutral');
+                    await this.executeAction(p, new Province(p.id).clanCommanders(factionId), 'neutral');
                 }
             }
 
@@ -9736,7 +9749,7 @@
                 let bestAgent = provCmds.reduce((prev, curr) => (curr.cha > prev.cha && !curr.acted) ? curr : prev, provCmds.find(c => !c.acted));
                 diploSource = { province: bestProv, agent: bestAgent };
                 world.commandType = type;
-                diplomacyController.renderPanel(type);
+                this.renderPanel(type);
             }
 
             renderPanel(type) {
