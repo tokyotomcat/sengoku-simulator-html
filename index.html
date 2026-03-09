@@ -5114,6 +5114,7 @@
         class World {
             // --- Data accessor (all game state lives in _world) ---
             get data() { return _world; }
+            set data(v) { _world = v; }
 
             // --- Convenience getters/setters for game state ---
             get year() { return _world.year; }
@@ -5146,7 +5147,7 @@
             /** Initialize world from historical data */
             init() {
                 // Reset game state
-                _world = {
+                this.data = {
                     year: 1, month: 1, gameOver: false,
                     turnOrder: [],
                     pendingBattles: [],
