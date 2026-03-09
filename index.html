@@ -5942,6 +5942,13 @@
             get isDiscovered() { return this.data.isDiscovered; }
             /** @param {boolean} val */
             set isDiscovered(val) { this.data.isDiscovered = val; }
+            /** @returns {Array} Officer inbox (mailbox messages) */
+            get inbox() {
+                if (!this.data.inbox) this.data.inbox = [];
+                return this.data.inbox;
+            }
+            /** @param {Array} val */
+            set inbox(val) { this.data.inbox = val; }
 
             // --- Navigational Accessors ---
 
