@@ -5070,7 +5070,7 @@
                     busho.status = status;
                     if (status === 'dead' || status === 'captured') {
                         busho.location = null;
-                        let daimyo = getDaimyoData(busho.factionId);
+                        let daimyo = Clan.daimyoOf(busho.factionId);
                         let daimyoUid = (daimyo && daimyo.uid !== busho.uid) ? daimyo.uid : null;
                         world.officers.filter(b => b.masterUid === busho.uid && b.status === 'alive').forEach(sub => {
                             sub.masterUid = daimyoUid;
@@ -5362,7 +5362,7 @@
             /** Initialize relations between officers and their faction daimyos */
             initializeRelations() {
                 world.provinces.forEach(p => {
-                    let daimyo = getDaimyoData(p.factionId);
+                    let daimyo = Clan.daimyoOf(p.factionId);
                     if (daimyo) {
                         new Province(p.id).commanders.forEach(c => {
                             if (c.uid === daimyo.uid) return;
@@ -5419,11 +5419,11 @@
                         }
                     }
                 }
-    
+
                 document.getElementById('start-screen').style.display = 'none';
                 document.getElementById('game-container').style.display = 'flex';
                 mapView.render();
-    
+
                 // If spectator, start AI immediately? Or wait for 'Next Turn'?
                 // Standard start allows viewing map first.
             }
@@ -5451,25 +5451,25 @@
                         return;
                     }
                     if (!confirm('現在のゲームデータは失われます。ロードしますか？')) return;
-    
+
                     const data = JSON.parse(saveData);
-    
+
                     // Restore state onto world instance
                     Object.assign(world, data.state);
-    
+
                     // Migration: old saves (version 1) stored world.provinces/world.officers separately
                     if (data.version < 2) {
                         world.provinces = data.provinces || [];
                         world.officers = data.officers || [];
                     }
-    
+
                     // Update global aliases
                     // provinces are already on world.provinces
                     // officers are already on world.officers
-    
+
                     // Restore PLAYER_ID
                     PLAYER_ID = data.PLAYER_ID;
-    
+
                     // Reconnect pendingBattles object references (JSON.parse breaks them)
                     if (world.pendingBattles) {
                         world.pendingBattles.forEach(pb => {
@@ -5478,25 +5478,25 @@
                             pb.attackers = pb.attackers.map(a => world.officers.find(b => b.uid === a.uid)).filter(Boolean);
                         });
                     }
-    
+
                     // Reset UI state (and clean old UI properties from saved state)
                     uiState.selectingTarget = false;
                     uiState.activeBushoUid = null;
                     uiState.followers = [];
                     // UI properties are in uiState, not in _world
-    
+
                     // Migration: add masterUid if missing
                     world.officers.forEach(b => {
                         if (b.masterUid === undefined) {
                             if (b.isDaimyo) {
                                 b.masterUid = null;
                             } else {
-                                let daimyo = getDaimyoData(b.factionId);
+                                let daimyo = Clan.daimyoOf(b.factionId);
                                 b.masterUid = daimyo ? daimyo.uid : null;
                             }
                         }
                     });
-    
+
                     // Migration: add parentFactionId and inbox if missing on factions
                     for (let fid in world.factions) {
                         if (world.factions[fid].parentFactionId === undefined) {
@@ -5506,7 +5506,7 @@
                             world.factions[fid].inbox = [];
                         }
                     }
-    
+
                     // Migration: move playerInbox to player faction inbox
                     if (world.playerInbox && world.playerInbox.length > 0) {
                         if (world.factions[PLAYER_ID]) {
@@ -5514,7 +5514,7 @@
                         }
                     }
                     delete world.playerInbox;
-    
+
                     // Migration: move old mailbox items to faction/busho inboxes
                     if (world.mailbox && world.mailbox.length > 0) {
                         world.mailbox.forEach(mail => {
@@ -5534,13 +5534,13 @@
                         });
                     }
                     delete world.mailbox;
-    
+
                     // Migration: remove obsolete isEndOfMonth
                     delete world.isEndOfMonth;
-    
+
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
-    
+
                     mapView.render();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
                 } catch (e) {
@@ -5724,6 +5724,12 @@
             constructor(factionId) {
                 this._clan = world.factions[factionId];
                 if (!this._clan) throw new Error(`Clan not found: ${factionId}`);
+            }
+
+            /** @returns {Officer|null} Daimyo of given faction (null-safe) */
+            static daimyoOf(factionId) {
+                if (factionId == null || !world.factions[factionId]) return null;
+                return new Clan(factionId).daimyo;
             }
 
             /** @returns {number} Clan ID */
@@ -5998,7 +6004,7 @@
              */
             handleConquest(conquerorClan) {
                 let remainingBushos = world.officers.filter(b => b.factionId === this.id && b.status === 'alive' && b.isDiscovered);
-                let currentDaimyo = getDaimyoData(this.id);
+                let currentDaimyo = Clan.daimyoOf(this.id);
 
                 if (remainingBushos.length > 0 && currentDaimyo) {
                     let hasTerritory = world.provinces.some(p => p.factionId === this.id);
@@ -6314,11 +6320,6 @@
 
 
         // Safe daimyo data accessor (returns null if faction/daimyo missing)
-        function getDaimyoData(factionId) {
-            if (factionId == null || !world.factions[factionId]) return null;
-            return new Clan(factionId).daimyo;
-        }
-
         const world = new World();
 
         // ========== End Wrapper Classes ==========
@@ -6446,7 +6447,7 @@
                 diploSource = { province: sourceP, agent: busho };
 
                 if (type === 'alliance') {
-                    let targetDaimyo = getDaimyoData(targetP.factionId);
+                    let targetDaimyo = Clan.daimyoOf(targetP.factionId);
                     if (!targetDaimyo) { alert("大名が見つかりません"); return; }
                     diploTarget = { province: targetP, busho: targetDaimyo };
                     diplomacyView.renderAgentPanel();
@@ -6521,7 +6522,7 @@
                         vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
                         vassals.forEach(vfid => {
                             let vName = new Clan(vfid).name;
-                            let vDaimyo = getDaimyoData(vfid);
+                            let vDaimyo = Clan.daimyoOf(vfid);
                             let vProvCount = world.provinces.filter(pp => pp.factionId === vfid).length;
                             let vSoldiers = 0;
                             world.provinces.filter(pp => pp.factionId === vfid).forEach(pp => {
@@ -7217,7 +7218,7 @@
             renderFactionSelect() {
                 const grid = document.getElementById('faction-grid');
                 grid.innerHTML = '';
-    
+
                 // Only show major factions in the selection screen to avoid clutter
                 const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
                 majorIds.forEach(id => {
@@ -7231,7 +7232,7 @@
                     div.onclick = () => world.startGame(p.id);
                     grid.appendChild(div);
                 });
-    
+
                 // Spectator Button
                 const specDiv = document.createElement('div');
                 specDiv.className = 'faction-card';
@@ -7349,7 +7350,7 @@
                                 <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
                                 ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${new Officer(busho.uid).loyalty}</span></div>` : ''}
                                 <div>兵忠: ${busho.morale}</div>
-                                ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${((_pd => getDaimyoData(PLAYER_ID)) ? new Officer(busho.uid).getRelation(_pd.uid) : 50)(getDaimyoData(PLAYER_ID))}</span></div>` : ''}
+                                ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${((_pd => Clan.daimyoOf(PLAYER_ID)) ? new Officer(busho.uid).getRelation(_pd.uid) : 50)(Clan.daimyoOf(PLAYER_ID))}</span></div>` : ''}
                             </div>
                             <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
                             <div style="font-size:1.1em; color:#ddd; margin-bottom:5px;">兵力構成 (Total: ${busho.soldiers})</div>
@@ -7394,7 +7395,7 @@
                                 </button>
                             </div>` : ''}
                             
-                            ${(isOwn && !isRonin && (() => { let d = getDaimyoData(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
+                            ${(isOwn && !isRonin && (() => { let d = Clan.daimyoOf(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
                             <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
                                 <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
                                 <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" onclick="this.prepCommand('succession')">
@@ -7803,7 +7804,7 @@
                 }
                 else if (cmd === 'assign') {
                     // 配属: change masterUid of selected busho
-                    let daimyo = getDaimyoData(p.factionId);
+                    let daimyo = Clan.daimyoOf(p.factionId);
                     let sameFactionCmds = new Province(p.id).clanCommanders(p.factionId).filter(c => c.uid !== busho.uid && c.status === 'alive');
                     let currentMaster = busho.masterUid ? world.officers.find(b => b.uid === busho.masterUid) : null;
                     let currentMasterName = currentMaster ? currentMaster.name : '(なし)';
@@ -7942,7 +7943,7 @@
 
             showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
                 // Find the daimyo of the target province to receive the gift
-                let targetDaimyo = getDaimyoData(targetProv.factionId);
+                let targetDaimyo = Clan.daimyoOf(targetProv.factionId);
                 if (!targetDaimyo) {
                     alert("対象勢力の大名が見つかりません。");
                     uiState.selectingTarget = false;
@@ -8051,7 +8052,7 @@
                     if (Math.random() < 0.03) {
                         log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
                         world.provinces.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
-                            let d = getDaimyoData(p.factionId);
+                            let d = Clan.daimyoOf(p.factionId);
                             if (d) new Officer(c.uid).modRelation(d.uid, 5);
                             c.morale = Math.min(100, (c.morale || 50) + 3);
                         }));
@@ -8198,7 +8199,7 @@
                     if (tribute < 1) continue;
                     let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
                     if (!richest || richest.gold < tribute) continue;
-                    let overlordDaimyo = getDaimyoData(parseInt(overlordId));
+                    let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
                     let overlordProv = null;
                     if (overlordDaimyo) {
                         overlordProv = world.provinces.find(p => p.factionId == overlordId && new Province(p.id).commanders.some(c => c.uid === overlordDaimyo.uid));
@@ -8219,8 +8220,8 @@
                     let faction = world.factions[fid];
                     if (!faction.parentFactionId) continue;
                     let overlordId = faction.parentFactionId;
-                    let vassalDaimyo = getDaimyoData(parseInt(fid));
-                    let overlordDaimyo = getDaimyoData(parseInt(overlordId));
+                    let vassalDaimyo = Clan.daimyoOf(parseInt(fid));
+                    let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
                     if (!vassalDaimyo || !overlordDaimyo) continue;
                     let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
                     let vassalPower = 0, overlordPower = 0;
@@ -8301,7 +8302,7 @@
                                     c.troops.gun = 0;
                                     logPrefix = `【元服】${c.name} が元服し、`;
                                 }
-                                let daimyoForLord = getDaimyoData(assignedFactionId);
+                                let daimyoForLord = Clan.daimyoOf(assignedFactionId);
                                 c.lordId = daimyoForLord ? daimyoForLord.uid : null;
                                 if (assignedFactionId === PLAYER_ID) {
                                     log(`${logPrefix}当家に仕官しました！`, 'history');
@@ -8789,8 +8790,8 @@
                             if (p.gold >= 200) {
                                 let neighbors = PROVINCES[p.id].adj.map(nid => world.provinces[nid]).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
-                                    let targetDaimyo = getDaimyoData(n.factionId);
-                                    let myDaimyo = getDaimyoData(p.factionId);
+                                    let targetDaimyo = Clan.daimyoOf(n.factionId);
+                                    let myDaimyo = Clan.daimyoOf(p.factionId);
                                     if (targetDaimyo && myDaimyo) {
                                         let rel = new Officer(targetDaimyo.uid).getRelation(myDaimyo.uid);
                                         if (rel < 40) {
@@ -9165,7 +9166,7 @@
                     }
                     else if (bestAction.type === 'reward') {
                         p.gold -= 50;
-                        let leader = getDaimyoData(p.factionId);
+                        let leader = Clan.daimyoOf(p.factionId);
                         let bonus = 0;
                         if (leader) {
                             bonus = 10 + Math.floor(leader.cha / 20);
@@ -9179,7 +9180,7 @@
                         p.gold -= 150;
                         let targetFactionId = bestAction.data;
 
-                        let targetDaimyo = getDaimyoData(targetFactionId);
+                        let targetDaimyo = Clan.daimyoOf(targetFactionId);
                         let targetP = world.provinces.find(pr => pr.factionId === targetFactionId);
 
                         if (targetP && targetDaimyo) {
@@ -9358,7 +9359,7 @@
 
                                 new Province(p.id).clanCommanders(oldFactionId).filter(sub => sub !== gov).forEach(sub => {
                                     // Decision: Stay (Join Gov) vs Flee (Return to Old Lord)
-                                    let oldLord = getDaimyoData(oldFactionId);
+                                    let oldLord = Clan.daimyoOf(oldFactionId);
                                     let oldLordCha = oldLord ? oldLord.cha : 0;
                                     let joinScore = gov.cha + sub.amb;
                                     let fleeScore = oldLordCha + new Officer(sub.uid).loyalty;
@@ -9390,7 +9391,7 @@
                                 PROVINCES[p.id].adj.forEach(nid => {
                                     let n = world.provinces[nid];
                                     if (n.factionId !== p.factionId) {
-                                        let nDaimyo = getDaimyoData(n.factionId);
+                                        let nDaimyo = Clan.daimyoOf(n.factionId);
                                         if (nDaimyo) {
                                             let score = nDaimyo.cha + (n.power / 10);
                                             if (score > 100 && score > maxScore) {
@@ -9405,7 +9406,7 @@
                                     let oldFactionId = p.factionId;
                                     p.factionId = bestTarget.factionId; // Province Flip
 
-                                    let newBoss = getDaimyoData(bestTarget.factionId);
+                                    let newBoss = Clan.daimyoOf(bestTarget.factionId);
                                     if (newBoss) new Officer(c.uid).modRelation(newBoss.uid, 50);
 
                                     c.isDaimyo = false;
@@ -9441,7 +9442,7 @@
                         // 2. 寝返り (Subordinate & Low Loyalty)
                         if (idx > 0) {
                             if (new Officer(c.uid).loyalty < 50 && c.amb > 60) {
-                                let curDaimyo = getDaimyoData(p.factionId);
+                                let curDaimyo = Clan.daimyoOf(p.factionId);
                                 let currentLeaderStats = curDaimyo ? (curDaimyo.cha + p.power / 10) : 0;
                                 let maxScore = currentLeaderStats * 1.5;
                                 let bestTarget = null;
@@ -9449,7 +9450,7 @@
                                 PROVINCES[p.id].adj.forEach(nid => {
                                     let n = world.provinces[nid];
                                     if (n.factionId !== p.factionId) {
-                                        let nDaimyo = getDaimyoData(n.factionId);
+                                        let nDaimyo = Clan.daimyoOf(n.factionId);
                                         if (nDaimyo) {
                                             let score = nDaimyo.cha + (n.power / 10);
                                             if (score > maxScore) {
@@ -9462,7 +9463,7 @@
 
                                 if (bestTarget) {
                                     // Defect
-                                    let newBoss = getDaimyoData(bestTarget.factionId);
+                                    let newBoss = Clan.daimyoOf(bestTarget.factionId);
                                     if (newBoss) new Officer(c.uid).modRelation(newBoss.uid, 50);
 
                                     c.isDaimyo = false;
@@ -9538,8 +9539,8 @@
                 if (!targetBusho || !senderBusho) return;
 
                 if (mail.type === 'alliance_req') {
-                    let senderDaimyo = getDaimyoData(fromFaction);
-                    let targetDaimyo = getDaimyoData(toFaction);
+                    let senderDaimyo = Clan.daimyoOf(fromFaction);
+                    let targetDaimyo = Clan.daimyoOf(toFaction);
                     if (!senderDaimyo || !targetDaimyo) return;
                     log(`[デバッグ] ${targetDaimyo.name} が ${senderDaimyo.name} からの同盟打診を開封しました。`, 'info');
                     let chance = new Officer(senderDaimyo.uid).getRelation(targetDaimyo.uid);
@@ -9565,8 +9566,8 @@
                     }
                 }
                 else if (mail.type === 'vassalize_req') {
-                    let senderDaimyo = getDaimyoData(fromFaction);
-                    let targetDaimyo = getDaimyoData(toFaction);
+                    let senderDaimyo = Clan.daimyoOf(fromFaction);
+                    let targetDaimyo = Clan.daimyoOf(toFaction);
                     if (!senderDaimyo || !targetDaimyo) return;
                     let senderPower = 0, targetPower = 0;
                     world.provinces.forEach(p => {
@@ -9606,7 +9607,7 @@
                     else boost = Math.ceil(mail.data.amount / 5);
                     if (boost < 1) boost = 1;
                     new Officer(senderBusho.uid).modRelation(targetBusho.uid, boost);
-                    let targetDaimyo = getDaimyoData(toFaction);
+                    let targetDaimyo = Clan.daimyoOf(toFaction);
                     if (targetDaimyo && targetBusho !== targetDaimyo) {
                         new Officer(senderBusho.uid).modRelation(targetDaimyo.uid, Math.ceil(boost * 0.5));
                     }
@@ -9630,19 +9631,19 @@
                         if (isLast) {
                             targetP.factionId = toFaction;
                             officerService.changeFaction(targetBusho, toFaction);
-                            let newDaimyo = getDaimyoData(toFaction);
+                            let newDaimyo = Clan.daimyoOf(toFaction);
                             if (newDaimyo) new Officer(targetBusho.uid).modRelation(newDaimyo.uid, 60);
                         } else {
                             officerService.changeFaction(targetBusho, toFaction);
                             officerService.move(targetBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
-                            let newDaimyo = getDaimyoData(toFaction);
+                            let newDaimyo = Clan.daimyoOf(toFaction);
                             if (newDaimyo) new Officer(targetBusho.uid).modRelation(newDaimyo.uid, 60);
                         }
                     } else {
                         if (toFaction === PLAYER_ID) {
                             log(`[調略失敗] 報告によれば、${targetBusho.name} は当家の誘いを撥ね退けたようです。`, 'warning');
                         }
-                        let targetBoss = getDaimyoData(fromFaction);
+                        let targetBoss = Clan.daimyoOf(fromFaction);
                         if (targetBoss) new Officer(targetBusho.uid).modRelation(targetBoss.uid, -5);
                     }
                 }
@@ -9771,8 +9772,8 @@
                             if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                             if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
                         });
-                        let myDaimyo = getDaimyoData(toFaction);
-                        let theirDaimyo = getDaimyoData(fromFaction);
+                        let myDaimyo = Clan.daimyoOf(toFaction);
+                        let theirDaimyo = Clan.daimyoOf(fromFaction);
                         if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, 50);
                     } else {
                         log(`[同盟拒否] ${new Clan(fromFaction).name} に同盟を拒否されました。`, 'warning');
@@ -9801,8 +9802,8 @@
                                 if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
                                 if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
                             });
-                            let myDaimyo = getDaimyoData(toFaction);
-                            let theirDaimyo = getDaimyoData(fromFaction);
+                            let myDaimyo = Clan.daimyoOf(toFaction);
+                            let theirDaimyo = Clan.daimyoOf(fromFaction);
                             if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, 30);
                         }
                     } else {
@@ -9821,7 +9822,7 @@
                     else boost = Math.ceil(mail.data.amount / 5);
                     if (boost < 1) boost = 1;
                     new Officer(senderBusho.uid).modRelation(targetBusho.uid, boost);
-                    let targetDaimyo = getDaimyoData(toFaction);
+                    let targetDaimyo = Clan.daimyoOf(toFaction);
                     if (targetDaimyo && targetBusho !== targetDaimyo) {
                         new Officer(senderBusho.uid).modRelation(targetDaimyo.uid, Math.ceil(boost * 0.5));
                     }
@@ -9839,10 +9840,10 @@
                             officerService.changeFaction(senderBusho, toFaction);
                             officerService.move(senderBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
                         }
-                        let newDaimyo = getDaimyoData(toFaction);
+                        let newDaimyo = Clan.daimyoOf(toFaction);
                         if (newDaimyo) new Officer(senderBusho.uid).modRelation(newDaimyo.uid, 60);
                     } else {
-                        let targetBoss = getDaimyoData(fromFaction);
+                        let targetBoss = Clan.daimyoOf(fromFaction);
                         if (targetBoss) new Officer(senderBusho.uid).modRelation(targetBoss.uid, -5);
                     }
                 }
@@ -10001,7 +10002,7 @@
                     if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
                     if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
                 });
-                let playerDaimyo = getDaimyoData(PLAYER_ID);
+                let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                 if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, 10);
                 let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
                 log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
@@ -10021,7 +10022,7 @@
                 let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">\u26a1 \u6ca1\u53ce: \u5f93\u5c5e\u52e2\u529b\u306e\u9818\u5730\u3092\u56de\u53ce<\/div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
                 vassalsWithLand.forEach(vfid => {
-                    let vName = new Clan(vfid).name; let vDaimyo = getDaimyoData(vfid);
+                    let vName = new Clan(vfid).name; let vDaimyo = Clan.daimyoOf(vfid);
                     let provCount = world.provinces.filter(p => p.factionId === vfid).length;
                     html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="diplomacyController.selectConfiscateProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u9818\u5730${provCount}<\/button>`;
                 });
@@ -10059,7 +10060,7 @@
                 });
                 p.factionId = PLAYER_ID;
                 if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
-                let vassalDaimyo = getDaimyoData(vassalFactionId); let playerDaimyo = getDaimyoData(PLAYER_ID);
+                let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                 if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, -20);
                 let vName = new Clan(vassalFactionId).name;
                 let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
@@ -10078,7 +10079,7 @@
                 let html = `<div style="font-size:0.85em; color:#3498db; margin-bottom:4px;">\ud83d\udce5 \u53d6\u7acb: \u5f93\u5c5e\u52e2\u529b\u3092\u89e3\u4f53\u3057\u5bb6\u81e3\u306b\u964d\u683c<\/div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5bfe\u8c61\u3092\u9078\u629e:<\/div>`;
                 vassals.forEach(vfid => {
-                    let vName = new Clan(vfid).name; let vDaimyo = getDaimyoData(vfid);
+                    let vName = new Clan(vfid).name; let vDaimyo = Clan.daimyoOf(vfid);
                     let provCount = world.provinces.filter(p => p.factionId === vfid).length;
                     let memberCount = world.officers.filter(b => b.factionId === vfid && b.status === 'alive').length;
                     let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
@@ -10091,7 +10092,7 @@
             executeFactionDemote(vassalFactionId) {
                 let vassalProvs = world.provinces.filter(p => p.factionId === vassalFactionId);
                 if (vassalProvs.length > 0) { alert("\u9818\u5730\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002\u5148\u306b\u6ca1\u53ce\u3057\u3066\u4e0b\u3055\u3044\u3002"); return; }
-                let vassalDaimyo = getDaimyoData(vassalFactionId); let playerDaimyo = getDaimyoData(PLAYER_ID);
+                let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                 let memberNames = [];
                 world.officers.filter(b => b.factionId === vassalFactionId && b.status === 'alive').forEach(b => {
                     b.factionId = PLAYER_ID; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
@@ -10124,7 +10125,7 @@
                 let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c: \u9818\u5730\u3092\u5f93\u5c5e\u52e2\u529b\u306b\u8b72\u6e21<\/div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
                 vassals.forEach(vfid => {
-                    let vName = new Clan(vfid).name; let vDaimyo = getDaimyoData(vfid);
+                    let vName = new Clan(vfid).name; let vDaimyo = Clan.daimyoOf(vfid);
                     html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" onclick="diplomacyController.selectLandGrantProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'})<\/button>`;
                 });
                 panel.innerHTML = html;
@@ -10138,7 +10139,7 @@
                 let vName = new Clan(vassalFactionId).name;
                 let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">\ud83c\udfef \u77e5\u884c\u5148: ${vName}<\/div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u8b72\u6e21\u3059\u308b\u9818\u56fd\u3092\u9078\u629e:<\/div>`;
-                let playerDaimyo = getDaimyoData(PLAYER_ID);
+                let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                 playerProvs.forEach(p => {
                     let hasDaimyo = playerDaimyo && new Province(p.id).commanders.some(c => c.uid === playerDaimyo.uid);
                     let disabled = (playerProvs.length <= 2 && hasDaimyo) ? 'opacity:0.5; pointer-events:none;' : '';
@@ -10162,8 +10163,8 @@
                 let oldFaction = p.factionId; p.factionId = vassalFactionId;
                 p.allies = p.allies.filter(id => id !== oldFaction);
                 if (!p.allies.includes(oldFaction)) p.allies.push(oldFaction);
-                let vassalDaimyo = getDaimyoData(vassalFactionId);
-                if (vassalDaimyo) { let playerDaimyo = getDaimyoData(PLAYER_ID); if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, 20); }
+                let vassalDaimyo = Clan.daimyoOf(vassalFactionId);
+                if (vassalDaimyo) { let playerDaimyo = Clan.daimyoOf(PLAYER_ID); if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, 20); }
                 let vName = new Clan(vassalFactionId).name;
                 if (movedNames.length > 0) { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${movedNames.join('\u3001')}\u306f${nearestOwn.name}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
                 else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
@@ -10184,7 +10185,7 @@
 
             selectFaction(fid) {
                 if (diploType === 'alliance' || diploType === 'vassalize') {
-                    let targetDaimyo = getDaimyoData(fid);
+                    let targetDaimyo = Clan.daimyoOf(fid);
                     if (!targetDaimyo) { alert("\u5927\u540d\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093"); return; }
                     let targetP = world.provinces.find(p => new Province(p.id).commanders.some(o => o.uid === targetDaimyo.uid));
                     if (!targetP) targetP = world.provinces.find(p => p.factionId === fid);
@@ -10341,7 +10342,7 @@
                 let govScore = governor.cha + (governor.amb * 0.5);
 
                 // Old Lord Score
-                let oldDaimyo = getDaimyoData(p.factionId);
+                let oldDaimyo = Clan.daimyoOf(p.factionId);
                 let daimyoScore = oldDaimyo ? (oldDaimyo.cha * 1.5) : 50;
 
                 // Sort subordinates
@@ -10389,7 +10390,7 @@
 
                 // Fix loyalist masterUid: if their master joined the rebellion, reassign to daimyo
                 let rebelUids = new Set(rebels.map(r => r.uid));
-                let daimyo = getDaimyoData(p.factionId);
+                let daimyo = Clan.daimyoOf(p.factionId);
                 loyalists.forEach(loy => {
                     if (loy.masterUid && rebelUids.has(loy.masterUid)) {
                         loy.masterUid = daimyo ? daimyo.uid : null;
@@ -10539,7 +10540,7 @@
                 if (officerRepository.inBattle(busho)) busho.wartimeActed = true;
 
                 if (uiState.pendingCommand === 'succession') {
-                    const oldDaimyo = getDaimyoData(PLAYER_ID);
+                    const oldDaimyo = Clan.daimyoOf(PLAYER_ID);
                     const newDaimyo = busho;
 
                     if (!oldDaimyo || newDaimyo === oldDaimyo) return; // Failsafe
@@ -10841,7 +10842,7 @@
                     let gain = Math.floor(val / 5);
                     if (gain < 1 && val > 0) gain = 1;
 
-                    let daimyo = getDaimyoData(p.factionId);
+                    let daimyo = Clan.daimyoOf(p.factionId);
                     if (daimyo) {
                         new Officer(busho.uid).modRelation(daimyo.uid, gain);
                         // Also boost slightly with player daimyo if player is NOT the faction leader?
@@ -12135,7 +12136,7 @@
                             target.factionId = target.busho.factionId;
 
                             // Set Relation
-                            let newBoss = getDaimyoData(target.busho.factionId);
+                            let newBoss = Clan.daimyoOf(target.busho.factionId);
                             if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, 50);
 
                             target.acted = true; // Cannot act immediately? Or can? Let's say acted.
@@ -12695,7 +12696,7 @@
                                             captured.push(c);
                                             officerService.changeStatus(c, 'alive');
                                         } else {
-                                            let oldBoss = getDaimyoData(c.factionId);
+                                            let oldBoss = Clan.daimyoOf(c.factionId);
                                             if (oldBoss) new Officer(c.uid).modRelation(oldBoss.uid, -50);
                                             officerService.changeFaction(c, winnerFactionId); // handles isDaimyo succession
                                             officerService.move(c, this.targetProvince.id);
@@ -12716,7 +12717,7 @@
                                 captured.push(nc);
                                 officerService.changeStatus(nc, 'alive');
                             } else {
-                                let oldBoss = getDaimyoData(nc.factionId);
+                                let oldBoss = Clan.daimyoOf(nc.factionId);
                                 if (oldBoss) new Officer(nc.uid).modRelation(oldBoss.uid, -30);
                                 let wasDaimyo = nc.isDaimyo;
                                 officerService.changeFaction(nc, winnerFactionId); // handles isDaimyo succession
@@ -12802,7 +12803,7 @@
                             } else {
                                 // Defeat Logic (Dead or Captured)
                                 if (Math.random() < 0.5 && returnDest) {
-                                    let daimyo = getDaimyoData(c.factionId);
+                                    let daimyo = Clan.daimyoOf(c.factionId);
                                     if (daimyo) new Officer(c.uid).modRelation(daimyo.uid, -20);
                                     returners.push(c);
                                     officerService.move(c, returnDest.id); // Limped back
@@ -12816,7 +12817,7 @@
                                             this.pendingCaptives.push(c);
                                             officerService.changeStatus(c, 'alive');
                                         } else {
-                                            let oldDaimyo = getDaimyoData(c.factionId);
+                                            let oldDaimyo = Clan.daimyoOf(c.factionId);
                                             if (oldDaimyo) new Officer(c.uid).modRelation(oldDaimyo.uid, -40);
                                             officerService.changeFaction(c, this.targetProvince.factionId); // handles isDaimyo succession
                                             officerService.move(c, this.targetProvince.id);
@@ -12926,7 +12927,7 @@
 
                 if (action === 'hire') {
                     officerService.changeFaction(captive, PLAYER_ID);
-                    let playerDaimyo = getDaimyoData(PLAYER_ID);
+                    let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                     if (playerDaimyo) new Officer(captive.uid).modRelation(playerDaimyo.uid, -20); // Starts with low relation
                     officerService.move(captive, this.targetProvince.id);
                     this.log(`【録用】${captive.name} を配下に加えました。`);
@@ -13384,7 +13385,7 @@
                         this.log(`[AI] ${unit.busho.name}: ${target.busho.name} の引き抜きに成功！`, 'danger');
                         officerService.changeFaction(target.busho, unit.busho.factionId);
                         target.factionId = target.busho.factionId;
-                        let newBoss = getDaimyoData(target.busho.factionId);
+                        let newBoss = Clan.daimyoOf(target.busho.factionId);
                         if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, 50);
                         target.acted = true;
                         if (!this.fastForward) this.renderUnits();
