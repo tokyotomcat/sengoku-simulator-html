@@ -5425,39 +5425,39 @@
             get static() { return PROVINCES[this.id] || null; }
 
             /** @returns {string} Province name */
-            get name() { let d = this.data; return d ? d.name : ''; }
+            get name() { return this.data.name; }
 
             /** @returns {number|null} Owning clan ID */
-            get clanId() { let d = this.data; return d ? d.factionId : null; }
+            get clanId() { return this.data.factionId; }
 
             /** @returns {Clan|null} Owning clan */
             get clan() { let fid = this.clanId; return fid != null ? new Clan(fid) : null; }
 
             /** @returns {string} Terrain type */
-            get terrain() { let d = this.data; return d ? d.terrain : ''; }
+            get terrain() { return this.data.terrain; }
 
             /** @returns {number} Castle defense */
-            get defense() { let d = this.data; return d ? d.defense : 0; }
+            get defense() { return this.data.defense; }
 
             /** @returns {number} Gold */
-            get gold() { let d = this.data; return d ? d.gold : 0; }
+            get gold() { return this.data.gold; }
 
             /** @returns {number} Rice */
-            get rice() { let d = this.data; return d ? d.rice : 0; }
+            get rice() { return this.data.rice; }
 
             /** @returns {number} Population */
-            get population() { let d = this.data; return d ? d.population : 0; }
+            get population() { return this.data.population; }
 
             /** @returns {number} Commerce value */
-            get commerce() { let d = this.data; return d ? d.commerce : 0; }
+            get commerce() { return this.data.commerce; }
 
             /** @returns {number} Civil loyalty */
-            get civilLoyalty() { let d = this.data; return d ? d.civil_loyalty : 0; }
+            get civilLoyalty() { return this.data.civil_loyalty; }
 
             /** @returns {Array<number>} Allied faction IDs */
-            get allies() { let d = this.data; return d ? d.allies : []; }
+            get allies() { return this.data.allies; }
             /** @param {Array<number>} val */
-            set allies(val) { let d = this.data; if (d) d.allies = val; }
+            set allies(val) { this.data.allies = val; }
 
             /** @returns {Array<number>} Adjacent province IDs */
             get adjacentIds() { let s = this.static; return s ? s.adj : []; }
@@ -5490,23 +5490,18 @@
 
             /** Change tax rate for rice or gold */
             changeTaxRate(type, val) {
-                let d = this.data;
-                if (!d) return;
-                if (type === 'rice') d.taxRateRice = parseInt(val);
-                else d.taxRateGold = parseInt(val);
+                if (type === 'rice') this.data.taxRateRice = parseInt(val);
+                else this.data.taxRateGold = parseInt(val);
             }
 
             /** Change province policy */
             changePolicy(val) {
-                let d = this.data;
-                if (d) d.policy = val;
+                this.data.policy = val;
             }
 
             /** Get terrain-based economic modifier */
             terrainEconomicMod(type) {
-                let d = this.data;
-                if (!d) return 1.0;
-                let terrain = d.terrain;
+                let terrain = this.data.terrain;
                 if (type === 'farm') {
                     if (terrain === '平地') return 1.2;
                     if (terrain === '河川') return 1.1;
@@ -5526,7 +5521,6 @@
             /** Calculate and apply population growth */
             calculatePopulationGrowth() {
                 let d = this.data;
-                if (!d) return;
                 let capacity = (d.power * 100) + (d.commerce * 50);
                 let avgTax = (d.taxRateRice + d.taxRateGold) / 2;
                 let taxFactor = 0;
@@ -5572,32 +5566,26 @@
 
             /** @returns {string} Faction display name */
             get name() {
-                let d = this.data;
-                if (d) return d.name;
-                let daimyo = this.daimyo;
-                return daimyo ? daimyo.name + '家' : '独立勢力';
+                return this.data.name;
             }
             /** @param {string} val */
-            set name(val) { let d = this.data; if (d) d.name = val; }
+            set name(val) { this.data.name = val; }
 
             // --- Navigational Accessors ---
 
             /** @returns {Officer|null} Daimyo of this faction */
             get daimyo() {
-                let d = this.data;
-                if (!d || !d.daimyoUid) return null;
-                return officerRepository.byId(d.daimyoUid);
+                return this.data.daimyoUid ? officerRepository.byId(this.data.daimyoUid) : null;
             }
             /** @param {Officer|null} val */
-            set daimyo(val) { let d = this.data; if (d) d.daimyoUid = val ? val.id : null; }
+            set daimyo(val) { this.data.daimyoUid = val ? val.id : null; }
 
             /** @returns {Clan|null} Overlord faction, or null */
             get overlord() {
-                let d = this.data;
-                return (d && d.parentFactionId != null) ? new Clan(d.parentFactionId) : null;
+                return this.data.parentFactionId != null ? new Clan(this.data.parentFactionId) : null;
             }
             /** @param {Clan|null} val */
-            set overlord(val) { let d = this.data; if (d) d.parentFactionId = val ? val.id : null; }
+            set overlord(val) { this.data.parentFactionId = val ? val.id : null; }
 
             /** @returns {Array<Officer>} All alive officers */
             get officers() {
@@ -5643,7 +5631,6 @@
              * @returns {boolean} True if succession succeeded
              */
             succeedDaimyo(newDaimyoOfficer) {
-                if (!this.data) return false;
                 let oldDaimyo = this.daimyo;
                 if (!oldDaimyo || !newDaimyoOfficer || oldDaimyo.id === newDaimyoOfficer.id) return false;
 
@@ -5668,7 +5655,6 @@
              * @returns {{ successor: Officer, isFamily: boolean, rebels: Array, independents: Array }|null}
              */
             electSuccessor() {
-                if (!this.data) return null;
 
                 let deadDaimyo = this.daimyo;
                 if (!deadDaimyo || !deadDaimyo.data) return null;
@@ -5886,64 +5872,58 @@
             // --- Property Accessors ---
 
             /** @returns {string} */
-            get name() { let d = this.data; return d ? d.name : ''; }
+            get name() { return this.data.name; }
             /** @returns {boolean} */
-            get isDaimyo() { let d = this.data; return d ? d.isDaimyo : false; }
+            get isDaimyo() { return this.data.isDaimyo; }
             /** @param {boolean} val */
-            set isDaimyo(val) { let d = this.data; if (d) d.isDaimyo = val; }
+            set isDaimyo(val) { this.data.isDaimyo = val; }
             /** @returns {string|null} */
-            get status() { let d = this.data; return d ? d.status : null; }
+            get status() { return this.data.status; }
             /** @param {string} val */
-            set status(val) { let d = this.data; if (d) d.status = val; }
+            set status(val) { this.data.status = val; }
             /** @returns {number} */
-            get age() { let d = this.data; return d ? d.age : 0; }
+            get age() { return this.data.age; }
             /** @returns {number} Charisma */
-            get cha() { let d = this.data; return d ? d.cha : 0; }
+            get cha() { return this.data.cha; }
             /** @returns {number} Intelligence */
-            get int() { let d = this.data; return d ? d.int : 0; }
+            get int() { return this.data.int; }
             /** @returns {boolean} */
-            get isDiscovered() { let d = this.data; return d ? d.isDiscovered : false; }
+            get isDiscovered() { return this.data.isDiscovered; }
 
             // --- Navigational Accessors ---
 
             /** @returns {Clan|null} Clan this officer belongs to */
             get clan() {
-                let d = this.data;
-                return (d && d.factionId != null) ? new Clan(d.factionId) : null;
+                return this.data.factionId != null ? new Clan(this.data.factionId) : null;
             }
             /** @param {Clan|null} val */
-            set clan(val) { let d = this.data; if (d) d.factionId = val ? val.id : null; }
+            set clan(val) { this.data.factionId = val ? val.id : null; }
 
             /** @returns {Officer|null} Direct master */
             get master() {
-                let d = this.data;
-                return (d && d.masterUid) ? new Officer(d.masterUid) : null;
+                return this.data.masterUid ? new Officer(this.data.masterUid) : null;
             }
             /** @param {Officer|null} val */
-            set master(val) { let d = this.data; if (d) d.masterUid = val ? val.id : null; }
+            set master(val) { this.data.masterUid = val ? val.id : null; }
 
             /** @returns {Officer|null} Parent (biological) */
             get parent() {
-                let d = this.data;
-                return (d && d.parentId) ? new Officer(d.parentId) : null;
+                return this.data.parentId ? new Officer(this.data.parentId) : null;
             }
 
             /** @returns {Province|null} Province where this busho is located */
             get location() {
-                let d = this.data;
-                return (d && d.location != null) ? new Province(d.location) : null;
+                return this.data.location != null ? new Province(this.data.location) : null;
             }
             /** @param {Province|null} val */
-            set location(val) { let d = this.data; if (d) d.location = val ? val.id : null; }
+            set location(val) { this.data.location = val ? val.id : null; }
 
             // --- Relation Accessors ---
 
             /** @returns {object} Sparse relation map { [otherUid]: value } */
             get relations() {
-                let d = this.data;
-                if (!d) return {};
-                if (!d.relations) d.relations = {};
-                return d.relations;
+                if (!this.data.relations) this.data.relations = {};
+                return this.data.relations;
             }
 
             /** @returns {number} Relation toward another busho (0-100, self=100) */
@@ -5965,7 +5945,6 @@
 
             /** @returns {number} Loyalty value (weighted master + daimyo relation) */
             get loyalty() {
-                if (!this.data) return 0;
                 let daimyo = this.clan ? this.clan.daimyo : null;
                 if (!this.master || this.isDaimyo) {
                     return daimyo ? this.getRelation(daimyo.id) : 100;
@@ -5996,7 +5975,6 @@
 
             /** @returns {boolean} True if this busho is a descendant of the given master */
             isDescendantOf(targetMasterUid) {
-                if (!this.data) return false;
                 let visited = new Set();
                 let current = this.master;
                 while (current) {
@@ -6016,7 +5994,6 @@
              * - master reassignment to new faction's daimyo
              */
             changeClan(newClan) {
-                if (!this.data) return;
                 let oldClan = this.clan;
 
                 if (this.isDaimyo && oldClan && oldClan.id !== newClan.id) {
@@ -6047,7 +6024,6 @@
              * @returns {{ successor, isFamily, rebels, independents }|null}
              */
             die() {
-                if (!this.data) return null;
 
                 this.status = 'dead';
                 this.location = null;
@@ -6078,7 +6054,6 @@
              * @returns {boolean} True if assignment succeeded
              */
             assignTo(newMaster) {
-                if (!this.data) return false;
                 let check = (uid, target) => {
                     let subs = officerRepository.alive.filter(o => o.master?.id === uid);
                     for (let s of subs) {
