@@ -6147,9 +6147,7 @@
         // Safe daimyo data accessor (returns null if faction/daimyo missing)
         function getDaimyoData(factionId) {
             if (factionId == null || !world.factions[factionId]) return null;
-            let clan = new Clan(factionId);
-            let d = clan.daimyo;
-            return d ? d.data : null;
+            return new Clan(factionId).daimyo;
         }
 
         const world = new World();
