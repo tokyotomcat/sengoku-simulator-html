@@ -1095,7 +1095,8 @@
                         <button class="preset-btn" onclick="setPreset(1.0)">Max</button>
                     </div>
                     <div class="slider-val-disp" id="slider-val">0</div>
-                    <input type="range" id="amount-slider" min="1" max="100" oninput="updateSliderVal()">
+                    <input type="range" id="amount-slider" min="1" max="100"
+                        oninput="document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value">
                     <button class="modal-menu-btn" style="background:#e74c3c; margin-top:5px;"
                         onclick="actionController.execute()">実行</button>
                 </div>
@@ -1107,9 +1108,13 @@
                     </div>
                     <div style="font-size:0.8em; font-weight:bold;">2. 輸送 (米10消費)</div>
                     <div>金: <span id="ms-gold-val" class="slider-val-disp">0</span> <input type="range" id="ms-gold"
-                            min="0" oninput="updateMultiSliderVal()"></div>
+                            min="0"
+                            oninput="document.getElementById('ms-gold-val').innerText=document.getElementById('ms-gold').value; document.getElementById('ms-rice-val').innerText=document.getElementById('ms-rice').value">
+                    </div>
                     <div>米: <span id="ms-rice-val" class="slider-val-disp">0</span> <input type="range" id="ms-rice"
-                            min="0" oninput="updateMultiSliderVal()"></div>
+                            min="0"
+                            oninput="document.getElementById('ms-gold-val').innerText=document.getElementById('ms-gold').value; document.getElementById('ms-rice-val').innerText=document.getElementById('ms-rice').value">
+                    </div>
                     <button class="modal-menu-btn" style="background:#e74c3c; margin-top:10px;"
                         onclick="actionController.move()">ターゲット選択へ</button>
                 </div>
@@ -1172,7 +1177,7 @@
         <div id="report-content">
             <div class="report-title">戦闘報告</div>
             <div id="report-body"></div>
-            <button class="report-close" onclick="closeReport()">閉じる</button>
+            <button class="report-close" onclick="reportView.close()">閉じる</button>
         </div>
     </div>
 
@@ -6225,7 +6230,7 @@
 
             document.getElementById('start-screen').style.display = 'none';
             document.getElementById('game-container').style.display = 'flex';
-            updateUI();
+            mapView.render();
 
             // If spectator, start AI immediately? Or wait for 'Next Turn'?
             // Standard start allows viewing map first.
@@ -6350,7 +6355,7 @@
                 // Hide start screen, show game
                 document.getElementById('start-screen').style.display = 'none';
 
-                updateUI();
+                mapView.render();
                 log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
             } catch (e) {
                 alert('ロードに失敗しました: ' + e.message);
@@ -6918,7 +6923,7 @@
                 this.overlay.style.display = 'none';
                 if (mailboxResolve) { mailboxResolve(); mailboxResolve = null; }
                 this.updateBadge();
-                updateUI();
+                mapView.render();
             }
         }
 
@@ -7152,18 +7157,18 @@
                                 uiState.currentProvince = p;
                                 uiState.activeBushoUid = null;
                                 sidebarView.renderBushoList(p);
-                                hideSidebarCommands();
+                                sidebarView.hideCommands();
                             } else {
                                 // Enemy province: show info in sidebar, show diplomacy if busho selected
                                 uiState.currentProvince = p;
                                 sidebarView.updateProvince(p);
-                                hideSidebarCommands();
+                                sidebarView.hideCommands();
                                 // Hide busho list for enemy provinces
                                 const bushoSec = document.getElementById('sidebar-busho-section');
                                 if (bushoSec) bushoSec.style.display = 'none';
                                 // If a busho is selected, show diplomacy commands
                                 if (uiState.activeBushoUid) {
-                                    showSidebarDiplomacy(p);
+                                    sidebarView.showDiplomacy(p);
                                 }
                             }
                         };
@@ -7212,7 +7217,7 @@
                 }
 
                 // Update spy overview
-                renderSpyOverview();
+                sidebarView.renderSpyOverview();
             }
         }
 
@@ -7452,7 +7457,7 @@
             close() {
                 document.getElementById('modal-overlay').style.display = 'none';
                 uiState.selectingTarget = false;
-                updateUI(); // Refresh map visuals
+                mapView.render(); // Refresh map visuals
             }
 
             prepCommand(cmd) {
@@ -8280,7 +8285,7 @@
                         alert(`天下統一！ 勝者: ${winner} `);
                     }
                 }
-                updateUI();
+                mapView.render();
             }
         }
 
@@ -8300,7 +8305,7 @@
                 const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                 log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
                 sidebarView.updateProvince(targetP || world.provinces[targetProvinceId]);
-                updateUI();
+                mapView.render();
             }
 
             recall(targetProvinceId) {
@@ -8309,7 +8314,7 @@
                     const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                     log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
                     sidebarView.updateProvince(targetP);
-                    updateUI();
+                    mapView.render();
                 }
             }
 
@@ -8337,12 +8342,12 @@
                 } else {
                     log(`🔍 ${busho.name}が${p.name}で防諜活動を行いました。異常なし`, 'info');
                 }
-                updateUI();
+                mapView.render();
             }
 
             toggleList() {
                 world.showSpyList = !world.showSpyList;
-                renderSpyOverview();
+                sidebarView.renderSpyOverview();
             }
         }
 
@@ -8823,7 +8828,7 @@
                             isCivilWar: false
                         });
 
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                         log(`【AI出陣】${p.name}の${actor.name}軍が${target.name} へ向けて出陣しました。`, 'danger');
 
                         break;
@@ -8863,7 +8868,7 @@
                             let typeLabel = usePeasant ? '農兵' : '足軽';
                             actor.acted = true;
                             log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${popCost} 民忠-${drop})`, 'info');
-                            updateUI();
+                            mapView.render();
                         }
                     }
                     else if (bestAction.type === 'charity') {
@@ -8871,21 +8876,21 @@
                         p.civil_loyalty = Math.min(100, p.civil_loyalty + 15);
                         actor.acted = true;
                         log(`[AI] ${actor.name} が施しを実行(民忠回復)`, 'info');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'farm') {
                         let hidenBonus = 1 + ((p.hiden || 0) / 200);
                         let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('farm') * hidenBonus);
                         p.gold -= 20; p.power += gain; actor.acted = true;
                         log(`[AI] ${actor.name} が開墾を実行(石高 + ${gain})`, 'info');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'commerce') {
                         let hidenBonus = 1 + ((p.hiden || 0) / 200);
                         let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('commerce') * hidenBonus);
                         p.gold -= 20; p.commerce += gain; actor.acted = true;
                         log(`[AI] ${actor.name} が商業発展を実行(商値 + ${gain})`, 'info');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'kufu') {
                         let cost = 30;
@@ -8895,7 +8900,7 @@
                             p.hiden = (p.hiden || 0) + gain;
                             actor.acted = true;
                             log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${gain})`, 'info');
-                            updateUI();
+                            mapView.render();
                         }
                     }
                     else if (bestAction.type === 'suiri') {
@@ -8907,7 +8912,7 @@
                             p.kawayoke = (p.kawayoke || 0) + gain;
                             actor.acted = true;
                             log(`[AI] ${actor.name} が水利工事を実施(川除 + ${gain})`, 'info');
-                            updateUI();
+                            mapView.render();
                         }
                     }
                     else if (bestAction.type === 'train') {
@@ -8919,7 +8924,7 @@
                         actor.proficiency.gun = Math.min(100, actor.proficiency.gun + 5);
                         actor.acted = true;
                         log(`[AI] ${actor.name} が訓練を実施(兵忠・練度上昇)`, 'info');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'fortify') {
                         p.gold -= 40;
@@ -8927,7 +8932,7 @@
                         p.defense = Math.min(999, p.defense + gain);
                         actor.acted = true;
                         log(`[AI] ${actor.name} が普請を実施(城防御 + ${gain})`, 'info');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'succession') {
                         const oldDaimyo = actor;
@@ -8953,7 +8958,7 @@
 
                             oldDaimyo.acted = true;
                             log(`[AI] 【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
-                            updateUI();
+                            mapView.render();
                         }
                     }
                     else if (bestAction.type === 'search') {
@@ -8968,7 +8973,7 @@
                         } else {
                             log(`[AI] ${actor.name} が尋出を行いましたが、未発見の武将は見つかりませんでした`, 'info');
                         }
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'hire') {
                         let ronin = bestAction.data;
@@ -8977,7 +8982,7 @@
                         officerService.changeFaction(ronin, p.factionId);
                         actor.acted = true;
                         log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(hireCost)}貫で召抱えました`, 'success');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'market_sell') {
                         let amount = bestAction.data;
@@ -8986,7 +8991,7 @@
                         p.gold += Math.floor(amount * rate);
                         actor.acted = true;
                         log(`[AI] ${actor.name}が米${amount} を売却(金 + ${strKan(amount * rate)}貫)`, 'trade');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'market_buy') {
                         let amount = bestAction.data;
@@ -8995,7 +9000,7 @@
                         p.gold -= cost; p.rice += amount;
                         actor.acted = true;
                         log(`[AI] ${actor.name}が米${amount} を購入(金 - ${strKan(cost)}貫)`, 'trade');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'buy_gun') {
                         let cost = 80;
@@ -9003,7 +9008,7 @@
                         p.guns = (p.guns || 0) + 10;
                         actor.acted = true;
                         log(`[AI] ${actor.name} が鉄砲在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'buy_horse') {
                         let cost = 50;
@@ -9011,7 +9016,7 @@
                         p.horses = (p.horses || 0) + 10;
                         actor.acted = true;
                         log(`[AI] ${actor.name} が騎馬在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'equip_gun') {
                         let num = 10;
@@ -9020,7 +9025,7 @@
                         actor.troops.gun += num;
                         actor.acted = true;
                         log(`[AI] ${actor.name} が鉄砲を装備(在庫 - 10)`, 'info');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'equip_horse') {
                         let num = 10;
@@ -9029,7 +9034,7 @@
                         actor.troops.cav += num;
                         actor.acted = true;
                         log(`[AI] ${actor.name} が騎馬を装備(在庫 - 10)`, 'info');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'reward') {
                         p.gold -= 50;
@@ -9041,7 +9046,7 @@
                         }
                         actor.acted = true;
                         log(`[AI] ${actor.name} への恩賞(忠誠 + ${bonus})`, 'info');
-                        updateUI(); // LIVE UPDATE
+                        mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'alliance') {
                         p.gold -= 150;
@@ -9067,7 +9072,7 @@
                             log(`[AI] ${actor.name} が ${new Clan(targetFactionId).name} へ同盟打診の使者を送りました。`, 'info');
                         }
                         actor.acted = true;
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'gift') {
                         let { target, amount } = bestAction.data;
@@ -9093,7 +9098,7 @@
                         }
 
                         actor.acted = true;
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'bribe') {
                         let { target, province } = bestAction.data;
@@ -9115,7 +9120,7 @@
                         log(`[AI] ${actor.name} が ${target.name} (勢力: ${new Clan(province.factionId).name}) への引抜工作を開始しました。`, 'info');
 
                         actor.acted = true;
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'deploy_spy') {
                         let { targetProvince } = bestAction.data;
@@ -9129,7 +9134,7 @@
                         };
                         log(`[AI] ${actor.name}(${new Clan(p.factionId).name})が${targetProvince.name}に密偵を派遣しました`, 'info');
                         actor.acted = true;
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'disband') {
                         let amount = bestAction.data;
@@ -9160,7 +9165,7 @@
 
                         actor.acted = true;
                         log(`[AI] ${actor.name} が帰農を実施(兵 - ${amount}, 食料確保)`, 'info');
-                        updateUI();
+                        mapView.render();
                     }
                     else if (bestAction.type === 'move') {
                         let targetId = bestAction.data.targetId;
@@ -9171,7 +9176,7 @@
                             officerService.move(actor, targetId);
                             actor.acted = true;
                             log(`[AI] ${actor.name}が${p.name}から国${targetId} へ移動（防衛強化）`, 'info');
-                            updateUI(); // LIVE UPDATE
+                            mapView.render(); // LIVE UPDATE
                         }
                     }
                 }
@@ -9839,10 +9844,10 @@
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
                     log(`[\u5de5\u4f5c\u958b\u59cb] ${sA.name} \u304c ${tB.name} \u3078\u306e\u5f15\u629c\u5de5\u4f5c\u3092\u958b\u59cb\u3057\u307e\u3057\u305f\u3002(\u7d50\u679c\u5224\u660e: ${delayStr}\u4ee5\u964d)`, 'info');
                 }
-                updateUI();
+                mapView.render();
                 const actArea = document.getElementById('sidebar-action-area');
                 if (actArea) { actArea.style.display = 'none'; actArea.innerHTML = ''; }
-                hideSidebarCommands();
+                sidebarView.hideCommands();
             }
 
             factionPromote(bushoUid) {
@@ -9875,8 +9880,8 @@
                 log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
                 const panel = document.getElementById('sidebar-action-area');
                 if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-                hideSidebarCommands();
-                updateUI();
+                sidebarView.hideCommands();
+                mapView.render();
             }
 
             prepConfiscate() {
@@ -9934,7 +9939,7 @@
                 log(`\u26a1\u3010\u6ca1\u53ce\u3011${p.name}\u3092${vName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
                 const panel = document.getElementById('sidebar-action-area');
                 if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-                hideSidebarCommands(); updateUI();
+                sidebarView.hideCommands(); mapView.render();
             }
 
             prepFactionDemote() {
@@ -9979,7 +9984,7 @@
                 log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${vName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
                 const panel = document.getElementById('sidebar-action-area');
                 if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-                hideSidebarCommands(); updateUI();
+                sidebarView.hideCommands(); mapView.render();
             }
 
             prepLandGrant() {
@@ -10037,7 +10042,7 @@
                 else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
                 const panel = document.getElementById('sidebar-action-area');
                 if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
-                hideSidebarCommands(); updateUI();
+                sidebarView.hideCommands(); mapView.render();
             }
 
             prepAgent(type) {
@@ -10194,7 +10199,7 @@
                 }
 
                 world.pendingBattles = [];
-                updateUI();
+                mapView.render();
             }
 
             async triggerRebellion(p, governor) {
@@ -10722,13 +10727,13 @@
                     log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠+${gain} 兵忠+3`, 'success');
                 }
 
-                updateUI();
+                mapView.render();
                 if (uiState.currentProvince) {
                     // Refresh sidebar
                     sidebarView.updateProvince(uiState.currentProvince);
                     if (uiState.currentProvince.factionId === PLAYER_ID) {
                         sidebarView.renderBushoList(uiState.currentProvince);
-                        hideSidebarCommands();
+                        sidebarView.hideCommands();
                     }
                     renderCommandPanel(uiState.currentProvince);
                     // Refresh province dashboard stats in the modal
@@ -10756,7 +10761,7 @@
                 uiState.sourceProvinceId = uiState.currentProvince.id;
                 let activeBusho = world.officers.find(b => b.uid === uiState.activeBushoUid);
                 log(`${activeBusho ? activeBusho.name : '?'} 隊、出撃先を選択せよ`, 'info');
-                updateUI();
+                mapView.render();
             }
 
             targetClick(target) {
@@ -10766,8 +10771,8 @@
                     world.commandType = null;
                     const source = world.provinces[uiState.sourceProvinceId];
 
-                    if (target.factionId === source.factionId) { alert("自国へは送れません"); updateUI(); return; }
-                    if (target.factionId == null) { alert("中立地帯へは送れません"); updateUI(); return; }
+                    if (target.factionId === source.factionId) { alert("自国へは送れません"); mapView.render(); return; }
+                    if (target.factionId == null) { alert("中立地帯へは送れません"); mapView.render(); return; }
 
                     // USER REQUEST: Gift is Busho-to-Busho
                     // We need to pick a target busho.
@@ -10810,7 +10815,7 @@
 
                     target.gold += world.valGold; target.rice += world.valRice;
                     log(`武将${movingBushos.length}名が${target.name} へ移動完了。`, 'success');
-                    updateUI();
+                    mapView.render();
                 } else {
                     // Move attackers to target province immediately
                     movingBushos.forEach(b => officerService.move(b, target.id));
@@ -10825,7 +10830,7 @@
                         isCivilWar: false
                     });
                     log(`【出陣】武将${movingBushos.length}名が${target.name} へ向けて出陣しました。戦闘は月末に行われます。`, 'info');
-                    updateUI();
+                    mapView.render();
                 }
             }
 
@@ -10836,8 +10841,6 @@
 
 
         // UI更新
-        function updateUI() { mapView.render(); }
-
         // --- Drag to Scroll Map ---
         document.addEventListener('DOMContentLoaded', () => {
             const container = document.getElementById('map-container');
@@ -10891,17 +10894,12 @@
             let dispId = type === 'rice' ? `tax-rice-disp-${provId}` : `tax-gold-disp-${provId}`;
             let el = document.getElementById(dispId);
             if (el) el.innerText = val + '%';
-            updateUI();
+            mapView.render();
         }
 
         function strKan(val) {
             return Number(val).toFixed(3);
         }
-
-        function changePolicy(provId, val) {
-            new Province(provId).changePolicy(val);
-        }
-
         function changeBushoPolicy(provId, bushoUid, val) {
             const p = world.provinces.find(pr => pr.id === provId);
             if (!p) return;
@@ -10915,17 +10913,8 @@
         let currentTab = 'generals';
 
         // モーダル
-        function hideSidebarCommands() { sidebarView.hideCommands(); }
-
-        function showSidebarDiplomacy(targetP) { sidebarView.showDiplomacy(targetP); }
-
-
         // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
         // Render spy overview in sidebar header
-        function renderSpyOverview() { sidebarView.renderSpyOverview(); }
-
-
-
         let sidebarCurrentTab = 'domestic';
 
 
@@ -10995,15 +10984,8 @@
             const slider = document.getElementById('amount-slider');
             if (slider.disabled) return;
             slider.value = Math.max(slider.min, Math.floor(slider.max * ratio));
-            updateSliderVal();
+            document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value;
         }
-
-        function updateSliderVal() { document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value; }
-        function updateMultiSliderVal() {
-            document.getElementById('ms-gold-val').innerText = document.getElementById('ms-gold').value;
-            document.getElementById('ms-rice-val').innerText = document.getElementById('ms-rice').value;
-        }
-
 
         // 移動実行
         // 戦闘処理 & レポート (Async)
@@ -11031,7 +11013,7 @@
                 alert("対象勢力の大名が見つかりません。");
                 uiState.selectingTarget = false;
                 world.commandType = null;
-                updateUI();
+                mapView.render();
                 return;
             }
 
@@ -11050,7 +11032,7 @@
             log(`${senderBusho.name} が ${targetDaimyo.name} へ${type === 'gold' ? '金' + amount + '貫' : '米' + amount + '石'}を贈りました。(友好+${boost})`, 'success');
             uiState.selectingTarget = false;
             world.commandType = null;
-            updateUI();
+            mapView.render();
         }
 
 
@@ -12956,7 +12938,7 @@
                     this.castleAdvisors.forEach(b => { b.wartimeActed = false; });
                     this.castleAdvisors = [];
                 }
-                updateUI();
+                mapView.render();
                 if (this.onComplete) this.onComplete();
             }
 
@@ -13482,7 +13464,7 @@
         const battleSystem = new BattleSystem();
 
         // initGame() is called via body onload — do not call directly here
-        // updateUI(); // Called in startGame
+        // mapView.render(); // Called in startGame
 
 
 
