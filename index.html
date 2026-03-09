@@ -6392,6 +6392,115 @@
         // --- Save / Load ---
 
 
+        // ===== Component Base =====
+
+        class Component {
+            constructor(containerEl) {
+                this._container = containerEl;
+                this._state = {};
+            }
+            setState(newState) {
+                Object.assign(this._state, newState);
+                this.render();
+            }
+            render() { }
+        }
+
+        class ProvinceInfoComponent extends Component {
+            render() {
+                const p = this._state.province;
+                if (!p) { this._container.innerHTML = ''; this._container.style.display = 'none'; return; }
+                this._container.style.display = 'block';
+
+                const isOwn = p.factionId === PLAYER_ID;
+                const intel = world.getIntelLevel(p.id);
+                const cmdrs = new Province(p.id).commanders;
+                const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
+                const fName = world.factions[p.factionId] ? world.factions[p.factionId].name : '?';
+                const hasSpy = world.spies && world.spies[p.id];
+
+                // Vassal tag
+                let vassalTag = '';
+                if (!isOwn && p.factionId != null && world.factions[p.factionId]) {
+                    if (new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
+                        vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
+                    } else if (new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
+                        vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
+                    } else {
+                        let overlordClan = new Clan(p.factionId).overlord;
+                        if (overlordClan) {
+                            vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordClan.name}臣下)</span>`;
+                        }
+                    }
+                }
+
+                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
+                if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
+                html += `</div>`;
+
+                if (intel >= 3) {
+                    const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
+                    html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
+                <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
+                <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
+                <span>🛡防 <b>${p.defense || 0}</b></span>
+                <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
+                <span>👥民 <b style="color:#3498db">${p.population}</b></span>
+                <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
+                <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
+                <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
+                <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
+                <span>🔫砲 <b>${p.guns || 0}</b></span>
+                <span>🐴馬 <b>${p.horses || 0}</b></span>
+                <span>🏹弓 <b>${p.bows || 0}</b></span>
+            </div>`;
+                } else if (intel >= 1) {
+                    const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
+                    const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
+                    const bushoRank = cmdrs.length > 10 ? '多' : cmdrs.length > 5 ? '中' : '少';
+                    html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
+                        <div>📊国力: <b style="color:#d4af37">${powerRank}</b>　⚔兵力: <b style="color:#e74c3c">${soldierRank}</b></div>
+                        <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
+                        <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
+                    </div>`;
+                } else {
+                    html += `<div style="color:#555; font-size:0.85em; padding:4px 0; text-align:center;">
+                        🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
+                    </div>`;
+                }
+
+                this._container.innerHTML = html;
+            }
+        }
+
+        class SpyOverviewComponent extends Component {
+            render() {
+                const spyEntries = world.spies ? Object.entries(world.spies) : [];
+                if (spyEntries.length === 0) { this._container.style.display = 'none'; return; }
+                this._container.style.display = 'block';
+
+                let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
+                let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="spyController.toggleList()">
+                    <span>\ud83d\udd75\ufe0f 密偵活動中: <b>${spyEntries.length}</b></span>
+                    <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
+                </div>`;
+                if (world.showSpyList) {
+                    html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
+                    spyEntries.forEach(([provId, spy]) => {
+                        const p = world.provinces.find(pp => pp.id == provId);
+                        const pName = p ? p.name : `国${provId}`;
+                        const fName = p && p.factionId != null && world.factions[p.factionId] ? new Clan(p.factionId).name : '不明';
+                        html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
+                            <span>${pName} <small style="color:#777">(${fName})</small></span>
+                            <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
+                        </div>`;
+                    });
+                    html += '</div>';
+                }
+                this._container.innerHTML = html;
+            }
+        }
+
         // ===== View Layer =====
 
         class SidebarView {
@@ -6402,6 +6511,16 @@
                 this._detailSection = null;
                 this._cmdSection = null;
                 this._actionArea = null;
+                // Components (lazy init — DOM not ready at construct time)
+                this._provinceInfo = null;
+                this._spyOverview = null;
+            }
+
+            get provinceInfo() {
+                return this._provinceInfo || (this._provinceInfo = new ProvinceInfoComponent(document.getElementById('sidebar-province-info')));
+            }
+            get spyOverview() {
+                return this._spyOverview || (this._spyOverview = new SpyOverviewComponent(document.getElementById('sidebar-spy-overview')));
             }
 
             get sidebar() { return this._sidebar || (this._sidebar = document.getElementById('sidebar')); }
@@ -6460,30 +6579,7 @@
             }
 
             renderSpyOverview() {
-                const el = document.getElementById('sidebar-spy-overview');
-                if (!el) return;
-                const spyEntries = world.spies ? Object.entries(world.spies) : [];
-                if (spyEntries.length === 0) { el.style.display = 'none'; return; }
-                el.style.display = 'block';
-                let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
-                let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="spyController.toggleList()">
-                    <span>\ud83d\udd75\ufe0f 密偵活動中: <b>${spyEntries.length}</b></span>
-                    <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
-                </div>`;
-                if (world.showSpyList) {
-                    html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
-                    spyEntries.forEach(([provId, spy]) => {
-                        const p = world.provinces.find(pp => pp.id == provId);
-                        const pName = p ? p.name : `国${provId}`;
-                        const fName = p && p.factionId != null && world.factions[p.factionId] ? new Clan(p.factionId).name : '不明';
-                        html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
-                            <span>${pName} <small style="color:#777">(${fName})</small></span>
-                            <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
-                        </div>`;
-                    });
-                    html += '</div>';
-                }
-                el.innerHTML = html;
+                this.spyOverview.render();
             }
 
             diplomacyAction(type, targetProvinceId) {
@@ -6739,66 +6835,7 @@
             }
 
             updateProvince(p) {
-                const el = document.getElementById('sidebar-province-info');
-                if (!el) return;
-                const isOwn = p.factionId === PLAYER_ID;
-                const intel = world.getIntelLevel(p.id);
-                const cmdrs = new Province(p.id).commanders;
-                const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
-                const fName = world.factions[p.factionId] ? world.factions[p.factionId].name : '?';
-                const hasSpy = world.spies && world.spies[p.id];
-                el.style.display = 'block';
-
-                // Province name header with vassal info
-                let vassalTag = '';
-                if (!isOwn && p.factionId != null && world.factions[p.factionId] && new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
-                    vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
-                } else if (!isOwn && p.factionId != null && world.factions[p.factionId] && new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
-                    vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
-                } else if (!isOwn && p.factionId != null && world.factions[p.factionId] && ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord))) {
-                    let overlordClan = new Clan(p.factionId).overlord;
-                    let overlordName = overlordClan ? overlordClan.name : '不明';
-                    vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordName}臣下)</span>`;
-                }
-                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
-                if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
-                html += `</div>`;
-
-                if (intel >= 3) {
-                    // Full info (own province or spy stationed)
-                    const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
-                    html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
-                <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
-                <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
-                <span>🛡防 <b>${p.defense || 0}</b></span>
-                <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
-                <span>👥民 <b style="color:#3498db">${p.population}</b></span>
-                <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
-                <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
-                <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
-                <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
-                <span>🔫砲 <b>${p.guns || 0}</b></span>
-                <span>🐴馬 <b>${p.horses || 0}</b></span>
-                <span>🏹弓 <b>${p.bows || 0}</b></span>
-            </div>`;
-                } else if (intel >= 1) {
-                    // Rumor level (adjacent) - rough estimates
-                    const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
-                    const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
-                    const bushoRank = cmdrs.length > 10 ? '多' : cmdrs.length > 5 ? '中' : '少';
-                    html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
-                        <div>📊国力: <b style="color:#d4af37">${powerRank}</b>　⚔兵力: <b style="color:#e74c3c">${soldierRank}</b></div>
-                        <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
-                        <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
-                    </div>`;
-                } else {
-                    // Unknown - no info
-                    html += `<div style="color:#555; font-size:0.85em; padding:4px 0; text-align:center;">
-                        🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
-                    </div>`;
-                }
-
-                el.innerHTML = html;
+                this.provinceInfo.setState({ province: p });
             }
 
             toggleDelegation() {
