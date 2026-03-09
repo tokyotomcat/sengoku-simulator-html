@@ -5413,8 +5413,10 @@
             constructor(id) {
                 this._province = world.provinces[id];
                 if (!this._province) throw new Error(`Province not found: ${id}`);
-                this.id = id;
             }
+
+            /** @returns {number} Province ID */
+            get id() { return this._province.id; }
 
             /** @returns {object} Runtime province data from world.provinces */
             get data() { return this._province; }
@@ -5558,11 +5560,11 @@
             constructor(factionId) {
                 this._clan = world.factions[factionId];
                 if (!this._clan) throw new Error(`Clan not found: ${factionId}`);
-                this.factionId = factionId;
+                this._id = factionId;
             }
 
-            /** @returns {number} Clan ID (alias for factionId) */
-            get id() { return this.factionId; }
+            /** @returns {number} Clan ID */
+            get id() { return this._id; }
 
             /** @returns {object} Raw faction data */
             get data() { return this._clan; }
@@ -5871,11 +5873,13 @@
             constructor(uid) {
                 this._officer = world.officers.find(b => b.uid === uid);
                 if (!this._officer) throw new Error(`Officer not found: ${uid}`);
-                this.uid = uid;
             }
 
-            /** @returns {number} Officer ID (alias for uid) */
-            get id() { return this.uid; }
+            /** @returns {number} Officer ID */
+            get id() { return this._officer.uid; }
+
+            /** @returns {number} Officer UID (alias for id) */
+            get uid() { return this._officer.uid; }
 
             /** @returns {object} Raw busho data object */
             get data() { return this._officer; }
@@ -6379,7 +6383,7 @@
                     spyEntries.forEach(([provId, spy]) => {
                         const p = world.provinces.find(pp => pp.id == provId);
                         const pName = p ? p.name : `国${provId}`;
-                        const fName = p ? new Clan(p.factionId).name : '不明';
+                        const fName = p && p.factionId != null && world.factions[p.factionId] ? new Clan(p.factionId).name : '不明';
                         html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
                             <span>${pName} <small style="color:#777">(${fName})</small></span>
                             <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
@@ -6655,12 +6659,13 @@
 
                 // Province name header with vassal info
                 let vassalTag = '';
-                if (!isOwn && new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
+                if (!isOwn && p.factionId != null && world.factions[p.factionId] && new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
                     vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
-                } else if (!isOwn && new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
+                } else if (!isOwn && p.factionId != null && world.factions[p.factionId] && new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
                     vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
-                } else if (!isOwn && ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord))) {
-                    let overlordName = new Clan(((_oc = new Clan(p.factionId).name.overlord) ? _oc.id : null));
+                } else if (!isOwn && p.factionId != null && world.factions[p.factionId] && ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord))) {
+                    let overlordClan = new Clan(p.factionId).overlord;
+                    let overlordName = overlordClan ? overlordClan.name : '不明';
                     vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordName}臣下)</span>`;
                 }
                 let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
@@ -6921,7 +6926,7 @@
                 } else { max = diploSource.province.gold; }
                 if (max < 1) max = 1;
                 let sourceName = `${diploSource.agent.name}`;
-                let targetName = `${diploTarget.busho.name} (${new Clan(diploTarget.province.factionId).name})`;
+                let targetName = `${diploTarget.busho.name} (${(diploTarget.province.factionId != null && world.factions[diploTarget.province.factionId] ? new Clan(diploTarget.province.factionId).name : '不明')})`;
                 let html = '';
                 if (diploType === 'gift') {
                     html = `
@@ -7050,7 +7055,7 @@
                         tGold += p.gold; tRice += p.rice; tSoldiers += pSoldiers;
                         acts += activeCount;
                         if (activeCount === 0) div.classList.add('all-acted');
-                    } else if (new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
+                    } else if (p.factionId != null && world.factions[p.factionId] && new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
                         // Vassal of player: show with cyan dashed border
                         div.style.border = "3px dashed #9b59b6";
                         div.style.opacity = "0.95";
@@ -8673,8 +8678,8 @@
                                 if (n.factionId === p.factionId) return false;
                                 if (p.allies.includes(n.factionId)) return false;
                                 // Vassal constraint: don't attack fellow vassals of same overlord
-                                let myOverlord = ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord));
-                                if (myOverlord && ((_o => _o ? _o.id : null)(new Clan(n.factionId).overlord)) === myOverlord) return false;
+                                let myOverlord = (p.factionId != null && world.factions[p.factionId]) ? ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord)) : null;
+                                if (myOverlord && (n.factionId != null && world.factions[n.factionId] ? ((_o => _o ? _o.id : null)(new Clan(n.factionId).overlord)) : null) === myOverlord) return false;
                                 // Don't attack own overlord (redundant with allies, but safety)
                                 if (myOverlord && n.factionId == myOverlord) return false;
                                 return true;
@@ -8700,7 +8705,7 @@
                                     if (target.defense < 50) score += 30;
 
                                     // Vassal bonus: prioritize attacking overlord's enemies
-                                    let myOverlord = ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord));
+                                    let myOverlord = (p.factionId != null && world.factions[p.factionId]) ? ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord)) : null;
                                     if (myOverlord) {
                                         // Check if target is adjacent to overlord's territory
                                         let overlordProvs = world.provinces.filter(pp => pp.factionId == myOverlord);
