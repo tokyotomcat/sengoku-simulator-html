@@ -5438,18 +5438,48 @@
 
             /** @returns {number} Castle defense */
             get defense() { return this.data.defense; }
+            /** @param {number} val */
+            set defense(val) { this.data.defense = val; }
 
             /** @returns {number} Gold */
             get gold() { return this.data.gold; }
+            /** @param {number} val */
+            set gold(val) { this.data.gold = val; }
 
             /** @returns {number} Rice */
             get rice() { return this.data.rice; }
+            /** @param {number} val */
+            set rice(val) { this.data.rice = val; }
 
             /** @returns {number} Population */
             get population() { return this.data.population; }
+            /** @param {number} val */
+            set population(val) { this.data.population = val; }
 
             /** @returns {number} Commerce value */
             get commerce() { return this.data.commerce; }
+            /** @param {number} val */
+            set commerce(val) { this.data.commerce = val; }
+
+            /** @returns {number} Stone yield (kokudaka) */
+            get power() { return this.data.power; }
+            /** @param {number} val */
+            set power(val) { this.data.power = val; }
+
+            /** @returns {number} Rice tax rate (0-100) */
+            get taxRateRice() { return this.data.taxRateRice; }
+            /** @param {number} val */
+            set taxRateRice(val) { this.data.taxRateRice = val; }
+
+            /** @returns {number} Gold tax rate (0-100) */
+            get taxRateGold() { return this.data.taxRateGold; }
+            /** @param {number} val */
+            set taxRateGold(val) { this.data.taxRateGold = val; }
+
+            /** @returns {string} Province policy */
+            get policy() { return this.data.policy; }
+            /** @param {string} val */
+            set policy(val) { this.data.policy = val; }
 
             /** @returns {number} Civil loyalty */
             get civilLoyalty() { return this.data.civil_loyalty; }
@@ -5570,6 +5600,11 @@
             }
             /** @param {string} val */
             set name(val) { this.data.name = val; }
+
+            /** @returns {Array} Faction inbox (mailbox messages) */
+            get inbox() { return this.data.inbox; }
+            /** @param {Array} val */
+            set inbox(val) { this.data.inbox = val; }
 
             // --- Navigational Accessors ---
 
@@ -5883,12 +5918,30 @@
             set status(val) { this.data.status = val; }
             /** @returns {number} */
             get age() { return this.data.age; }
+            /** @returns {number} Warfare */
+            get war() { return this.data.war; }
             /** @returns {number} Charisma */
             get cha() { return this.data.cha; }
             /** @returns {number} Intelligence */
             get int() { return this.data.int; }
+            /** @returns {number} Ambition */
+            get amb() { return this.data.amb; }
+            /** @returns {number} Soldiers */
+            get soldiers() { return this.data.soldiers; }
+            /** @param {number} val */
+            set soldiers(val) { this.data.soldiers = val; }
+            /** @returns {boolean} Already acted this turn */
+            get acted() { return this.data.acted; }
+            /** @param {boolean} val */
+            set acted(val) { this.data.acted = val; }
+            /** @returns {string} Tactic name */
+            get tactic() { return this.data.tactic; }
+            /** @param {string} val */
+            set tactic(val) { this.data.tactic = val; }
             /** @returns {boolean} */
             get isDiscovered() { return this.data.isDiscovered; }
+            /** @param {boolean} val */
+            set isDiscovered(val) { this.data.isDiscovered = val; }
 
             // --- Navigational Accessors ---
 
