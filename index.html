@@ -5435,15 +5435,31 @@
                         PLAYER_ID: PLAYER_ID,
                         version: 3
                     });
-                    localStorage.setItem('gunyu_save', saveData);
                     const sizeMB = (saveData.length / 1024 / 1024).toFixed(2);
+
+                    // Check localStorage quota (most browsers: 5-10MB)
+                    try {
+                        localStorage.setItem('gunyu_save', saveData);
+                    } catch (storageErr) {
+                        if (storageErr.name === 'QuotaExceededError' || storageErr.code === 22) {
+                            log(`⚠️ セーブ失敗: ストレージ容量不足 (${sizeMB}MB)。古いデータを削除してください。`, 'warning');
+                            alert(`セーブに失敗しました: ストレージ容量を超えています (${sizeMB}MB)。\nブラウザの設定からサイトデータを確認してください。`);
+                        } else {
+                            throw storageErr;
+                        }
+                        return;
+                    }
+
                     log(`💾 セーブしました (${world.year}年${world.month}月, ${sizeMB}MB)`, 'success');
                 } catch (e) {
+                    log(`⚠️ セーブ失敗: ${e.message}`, 'warning');
                     alert('セーブに失敗しました: ' + e.message);
                 }
             }
 
             load() {
+                let backupState = null;
+                let backupPlayerId = null;
                 try {
                     const saveData = localStorage.getItem('gunyu_save');
                     if (!saveData) {
@@ -5452,7 +5468,30 @@
                     }
                     if (!confirm('現在のゲームデータは失われます。ロードしますか？')) return;
 
-                    const data = JSON.parse(saveData);
+                    let data;
+                    try {
+                        data = JSON.parse(saveData);
+                    } catch (parseErr) {
+                        alert('セーブデータが破損しています。ロードできません。');
+                        log('⚠️ ロード失敗: セーブデータのJSONパースエラー', 'warning');
+                        return;
+                    }
+
+                    // Validate save data structure
+                    if (!data.state || !data.state.provinces || !data.state.officers || !data.state.factions) {
+                        alert('セーブデータの構造が不正です。ロードできません。');
+                        log('⚠️ ロード失敗: 必須データ (provinces/officers/factions) が欠落', 'warning');
+                        return;
+                    }
+                    if (data.PLAYER_ID == null) {
+                        alert('セーブデータにプレイヤー情報がありません。ロードできません。');
+                        log('⚠️ ロード失敗: PLAYER_ID が欠落', 'warning');
+                        return;
+                    }
+
+                    // Backup current state for rollback on error
+                    backupState = JSON.parse(JSON.stringify(_world));
+                    backupPlayerId = PLAYER_ID;
 
                     // Restore state onto world instance
                     Object.assign(world, data.state);
@@ -5463,27 +5502,29 @@
                         world.officers = data.officers || [];
                     }
 
-                    // Update global aliases
-                    // provinces are already on world.provinces
-                    // officers are already on world.officers
-
                     // Restore PLAYER_ID
                     PLAYER_ID = data.PLAYER_ID;
 
                     // Reconnect pendingBattles object references (JSON.parse breaks them)
-                    if (world.pendingBattles) {
-                        world.pendingBattles.forEach(pb => {
-                            pb.targetProvince = world.provinces.find(p => p.id === pb.targetProvince.id);
-                            pb.sourceProvince = world.provinces.find(p => p.id === pb.sourceProvince.id);
-                            pb.attackers = pb.attackers.map(a => world.officers.find(b => b.uid === a.uid)).filter(Boolean);
+                    if (world.pendingBattles && Array.isArray(world.pendingBattles)) {
+                        world.pendingBattles = world.pendingBattles.filter(pb => {
+                            if (!pb.targetProvince || !pb.sourceProvince) return false;
+                            const target = world.provinces.find(p => p.id === pb.targetProvince.id);
+                            const source = world.provinces.find(p => p.id === pb.sourceProvince.id);
+                            if (!target || !source) return false;
+                            pb.targetProvince = target;
+                            pb.sourceProvince = source;
+                            pb.attackers = (pb.attackers || [])
+                                .map(a => world.officers.find(b => b.uid === a.uid))
+                                .filter(Boolean);
+                            return pb.attackers.length > 0;
                         });
                     }
 
-                    // Reset UI state (and clean old UI properties from saved state)
+                    // Reset UI state
                     uiState.selectingTarget = false;
                     uiState.activeBushoUid = null;
                     uiState.followers = [];
-                    // UI properties are in uiState, not in _world
 
                     // Migration: add masterUid if missing
                     world.officers.forEach(b => {
@@ -5543,8 +5584,19 @@
 
                     mapView.render();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
+                    backupState = null; // clear backup on success
                 } catch (e) {
-                    alert('ロードに失敗しました: ' + e.message);
+                    log(`⚠️ ロード失敗: ${e.message}`, 'warning');
+                    // Rollback to backup state if available
+                    if (backupState) {
+                        Object.assign(_world, backupState);
+                        PLAYER_ID = backupPlayerId;
+                        mapView.render();
+                        log('↩️ ロード失敗のため、直前の状態に復元しました。', 'warning');
+                        alert('ロードに失敗しました。ゲームは直前の状態に復元されました。\n\n' + e.message);
+                    } else {
+                        alert('ロードに失敗しました: ' + e.message);
+                    }
                 }
             }
         }
