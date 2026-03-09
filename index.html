@@ -1090,9 +1090,9 @@
 
                 <div id="slider-block">
                     <div class="preset-btn-container">
-                        <button class="preset-btn" onclick="setPreset(0.1)">10%</button>
-                        <button class="preset-btn" onclick="setPreset(0.5)">50%</button>
-                        <button class="preset-btn" onclick="setPreset(1.0)">Max</button>
+                        <button class="preset-btn" onclick="modalView.setPreset(0.1)">10%</button>
+                        <button class="preset-btn" onclick="modalView.setPreset(0.5)">50%</button>
+                        <button class="preset-btn" onclick="modalView.setPreset(1.0)">Max</button>
                     </div>
                     <div class="slider-val-disp" id="slider-val">0</div>
                     <input type="range" id="amount-slider" min="1" max="100"
@@ -6849,11 +6849,11 @@
                     <div style="background:#2c3e50; padding:5px 10px; display:flex; gap:15px; font-size:0.85em; border-bottom:1px solid #444;">
                          <div style="flex:1; display:flex; align-items:center; gap:5px;">
                             <label>🌾税(Rice): <span id="tax-rice-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateRice}%</span></label>
-                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateRice}" oninput="document.getElementById('tax-rice-disp-${p.id}').innerText=this.value+'%'" onchange="changeTaxRate(${p.id},'rice',this.value)">
+                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateRice}" oninput="document.getElementById('tax-rice-disp-${p.id}').innerText=this.value+'%'" onchange="actionController.changeTaxRate(${p.id},'rice',this.value)">
                          </div>
                          <div style="flex:1; display:flex; align-items:center; gap:5px;">
                             <label>💰税(Gold): <span id="tax-gold-disp-${p.id}" style="color:var(--accent-gold); font-weight:bold;">${p.taxRateGold}%</span></label>
-                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateGold}" oninput="document.getElementById('tax-gold-disp-${p.id}').innerText=this.value+'%'" onchange="changeTaxRate(${p.id},'gold',this.value)">
+                            <input type="range" class="tax-slider" style="flex:1;" min="10" max="90" value="${p.taxRateGold}" oninput="document.getElementById('tax-gold-disp-${p.id}').innerText=this.value+'%'" onchange="actionController.changeTaxRate(${p.id},'gold',this.value)">
                          </div>
                     </div>` : ''}
 
@@ -6883,6 +6883,16 @@
 
                 modalView.renderList();
                 modalView.switchTab('generals');
+            }
+
+            toggleDelegation() {
+                const p = uiState.currentProvince;
+                const c = world.officers.find(b => b.uid === uiState.activeBushoUid);
+                if (!c) return;
+                c.isDelegated = !c.isDelegated;
+                const delegateBtn = document.querySelector('[onclick="sidebarView.toggleDelegation()"]');
+                if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
+                modalView.renderList(); // Re-render to show [委]
             }
         }
 
@@ -6924,6 +6934,13 @@
                 if (mailboxResolve) { mailboxResolve(); mailboxResolve = null; }
                 this.updateBadge();
                 mapView.render();
+            }
+
+            showOverlayAsync() {
+                return new Promise(resolve => {
+                    mailboxResolve = resolve;
+                    this.open();
+                });
             }
         }
 
@@ -7342,7 +7359,7 @@
                             ${(isOwn && !isRonin) ? `
                             <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
                                  <label style="font-size:0.9em; color:#ccc;">AI方針 (Policy):</label>
-                                 <select onchange="changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
+                                 <select onchange="actionController.changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
                                     <option value="neutral" ${busho.policy === 'neutral' ? 'selected' : ''}>委任なし (Default)</option>
                                     <option value="agri" ${busho.policy === 'agri' ? 'selected' : ''}>農業内政 (Farm)</option>
                                     <option value="comm" ${busho.policy === 'comm' ? 'selected' : ''}>商業内政 (Trade)</option>
@@ -7351,7 +7368,7 @@
                                  </select>
                             </div>
                             <div style="margin-top:20px; text-align:right;">
-                                 <button class="modal-menu-btn" style="width:auto; padding:5px 15px; background:${busho.isDelegated ? '#c0392b' : '#2980b9'}" onclick="toggleDelegation()">
+                                 <button class="modal-menu-btn" style="width:auto; padding:5px 15px; background:${busho.isDelegated ? '#c0392b' : '#2980b9'}" onclick="sidebarView.toggleDelegation()">
                                     ${busho.isDelegated ? '委任解除' : '🤖 委任設定'}
                                  </button>
                             </div>
@@ -7626,9 +7643,9 @@
                     html = `
                         <div class="action-desc">部隊編成 (足軽から転換)</div>
                         <div style="display:flex; justify-content:center; gap:10px; margin-bottom:10px;">
-                            <button class="b-btn" onclick="setMarketMode('bow', null)">弓兵隊 (要:弓矢)</button>
-                            <button class="b-btn" onclick="setMarketMode('horse', null)">騎馬隊 (要:馬)</button>
-                            <button class="b-btn" onclick="setMarketMode('gun', null)">鉄砲隊 (要:銃)</button>
+                            <button class="b-btn" onclick="modalView.setMarketMode('bow', null)">弓兵隊 (要:弓矢)</button>
+                            <button class="b-btn" onclick="modalView.setMarketMode('horse', null)">騎馬隊 (要:馬)</button>
+                            <button class="b-btn" onclick="modalView.setMarketMode('gun', null)">鉄砲隊 (要:銃)</button>
                         </div>
                         <div id="equip-slider-area" style="text-align:center;">
                             <!-- Dynamic Slider -->
@@ -7640,8 +7657,8 @@
                     html = `
                         <div class="action-desc">相場取引 (米売買)</div>
                         <div style="display:flex; justify-content:center; gap:10px; margin-bottom:10px;">
-                            <button class="b-btn" onclick="setMarketMode('sell', null)">売却 (米->金)</button>
-                            <button class="b-btn" onclick="setMarketMode('buy', null)">購入 (金->米)</button>
+                            <button class="b-btn" onclick="modalView.setMarketMode('sell', null)">売却 (米->金)</button>
+                            <button class="b-btn" onclick="modalView.setMarketMode('buy', null)">購入 (金->米)</button>
                         </div>
                         <div id="equip-slider-area" style="text-align:center;">
                              <span style="color:#aaa; font-size:0.9em;">取引タイプを選択してください</span>
@@ -7851,6 +7868,111 @@
                 panel.innerHTML = html;
             }
 
+
+            setMarketMode(mode, cost) {
+                uiState.marketMode = mode;
+                const container = document.getElementById('equip-slider-area');
+                const p = uiState.currentProvince;
+                let pCommanders = new Province(p.id).commanders;
+                const busho = world.officers.find(b => b.uid === uiState.activeBushoUid);
+
+                if (mode === 'horse' || mode === 'gun') {
+                    // Max based on Stock AND Infantry
+                    let stock = (mode === 'horse') ? (p.horses || 0) : (p.guns || 0);
+                    let maxTroops = busho.troops.inf;
+                    let max = Math.min(stock, maxTroops);
+
+                    if (max <= 0) {
+                        if (maxTroops <= 0) container.innerHTML = '<span style="color:#e74c3c">編成不可 (足軽不足)</span>';
+                        else container.innerHTML = '<span style="color:#e74c3c">編成不可 (在庫不足)</span>';
+                        return;
+                    }
+
+                    let unitName = (mode === 'horse') ? '騎馬' : '鉄砲';
+                    container.innerHTML = `
+                        <div style="font-size:0.9em; margin-bottom:5px;">
+                            ${unitName}隊編成(足軽${busho.troops.inf} -> ${unitName})<br>
+                                <span style="font-size:0.8em; color:#aaa;">在庫:${stock} / 足軽:${maxTroops}</span>
+                       </div>
+                        <div class="action-controls">
+                            <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-eq').innerText = this.value">
+                                <span style="font-weight:bold; width:50px; text-align:right;"><span id="slider-val-eq">1</span></span>
+                                <button class="confirm-btn" onclick="actionController.execute()">編成</button>
+                        </div>
+                    `;
+                }
+                else if (mode === 'sell') {
+                    // Sell Rice
+                    if (p.rice < 1) { container.innerHTML = '<span style="color:#e74c3c">売却可能米なし</span>'; return; }
+                    container.innerHTML = `
+                        <div style="font-size:0.9em; margin-bottom:5px;">米売却(最大${p.rice})</div>
+                            <div class="action-controls">
+                                <input type="range" id="amount-slider" min="1" max="${p.rice}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
+                                    <button class="confirm-btn" onclick="actionController.execute()">売却</button>
+                            </div>
+                    `;
+                }
+                else if (mode === 'buy') {
+                    // Buy Rice
+                    let max = Math.floor(p.gold / 1.0); // Rough estimate
+                    if (max < 1) { container.innerHTML = '<span style="color:#e74c3c">金不足</span>'; return; }
+                    container.innerHTML = `
+                        <div style="font-size:0.9em; margin-bottom:5px;">米購入(最大${max})</div>
+                            <div class="action-controls">
+                                <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
+                                    <button class="confirm-btn" onclick="actionController.execute()">購入</button>
+                            </div>
+                    `;
+                }
+            }
+
+            setPreset(ratio) {
+                const slider = document.getElementById('amount-slider');
+                if (slider.disabled) return;
+                slider.value = Math.max(slider.min, Math.floor(slider.max * ratio));
+                document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value;
+            }
+
+            showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
+                // Find the daimyo of the target province to receive the gift
+                let targetDaimyo = getDaimyoData(targetProv.factionId);
+                if (!targetDaimyo) {
+                    alert("対象勢力の大名が見つかりません。");
+                    uiState.selectingTarget = false;
+                    world.commandType = null;
+                    mapView.render();
+                    return;
+                }
+
+                // Send gift to the daimyo
+                let source = world.provinces[uiState.sourceProvinceId];
+                if (type === 'gold') {
+                    source.gold -= amount;
+                } else if (type === 'rice') {
+                    source.rice -= amount;
+                }
+
+                // Boost relation between sender and target daimyo
+                new Officer(senderBusho.uid).modRelation(targetDaimyo.uid, boost);
+                senderBusho.acted = true;
+
+                log(`${senderBusho.name} が ${targetDaimyo.name} へ${type === 'gold' ? '金' + amount + '貫' : '米' + amount + '石'}を贈りました。(友好+${boost})`, 'success');
+                uiState.selectingTarget = false;
+                world.commandType = null;
+                mapView.render();
+            }
+
+            getMarketRate(busho, p, mode) {
+                let commFactor = p.commerce / 200;
+                let intFactor = busho.int / 200;
+                if (mode === 'sell') {
+                    return Math.min(1.5, 0.4 + commFactor + intFactor);
+                } else {
+                    return Math.max(0.5, 1.6 - commFactor - intFactor);
+                }
+            }
         }
 
         const modalView = new ModalView();
@@ -8593,7 +8715,7 @@
 
                         // 3. Market Logic
                         if (p.rice > safeRice + 100) {
-                            let rate = getMarketRate(c, p, 'sell');
+                            let rate = modalView.getMarketRate(c, p, 'sell');
                             let sellScore = 30 + (rate * 20);
                             if (p.gold < totalSoldiers * 0.5) sellScore += 40;
                             let sellAmt = Math.min(p.rice - safeRice, 200);
@@ -8601,7 +8723,7 @@
                         }
 
                         if (p.rice < safeRice && p.gold > 200) {
-                            let rate = getMarketRate(c, p, 'buy');
+                            let rate = modalView.getMarketRate(c, p, 'buy');
                             let buyScore = 40 - (rate * 10);
                             let deficit = safeRice - p.rice;
                             if (deficit > 0) buyScore += (deficit / (totalSoldiers || 1)) * 50;
@@ -8986,7 +9108,7 @@
                     }
                     else if (bestAction.type === 'market_sell') {
                         let amount = bestAction.data;
-                        let rate = getMarketRate(actor, p, 'sell');
+                        let rate = modalView.getMarketRate(actor, p, 'sell');
                         p.rice -= amount;
                         p.gold += Math.floor(amount * rate);
                         actor.acted = true;
@@ -8995,7 +9117,7 @@
                     }
                     else if (bestAction.type === 'market_buy') {
                         let amount = bestAction.data;
-                        let rate = getMarketRate(actor, p, 'buy');
+                        let rate = modalView.getMarketRate(actor, p, 'buy');
                         let cost = Math.ceil(amount * rate);
                         p.gold -= cost; p.rice += amount;
                         actor.acted = true;
@@ -9366,7 +9488,7 @@
                 this.processBushoMailboxes();
                 let playerFaction = world.factions[PLAYER_ID];
                 if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => world.isMailReady(m))) {
-                    await showMailboxListOverlayAsync();
+                    await mailboxView.showOverlayAsync();
                 }
             }
 
@@ -10614,7 +10736,7 @@
                     if (uiState.marketMode === 'sell') {
                         if (p.rice < val) return;
                         // Rate logic depending on Commerce and Int
-                        let rate = getMarketRate(busho, p, 'sell');
+                        let rate = modalView.getMarketRate(busho, p, 'sell');
                         p.rice -= val;
                         let gain = Math.floor(val * rate);
                         p.gold += gain;
@@ -10622,7 +10744,7 @@
                         log(`${busho.name}: 米${val} 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(gain)}貫 獲得`, 'trade');
                     } else {
                         // Buy
-                        let rate = getMarketRate(busho, p, 'buy');
+                        let rate = modalView.getMarketRate(busho, p, 'buy');
                         let cost = Math.ceil(val * rate);
                         if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
                         p.gold -= cost;
@@ -10787,7 +10909,7 @@
                     if (boost < 1) boost = 1;
 
                     let sender = world.officers.find(b => b.uid === uiState.activeBushoUid);
-                    showBushoSelectorForGift(target, sender, amount, type, boost);
+                    modalView.showBushoSelectorForGift(target, sender, amount, type, boost);
                     return;
                 }
 
@@ -10834,6 +10956,23 @@
                 }
             }
 
+
+            changeTaxRate(provId, type, val) {
+                new Province(provId).changeTaxRate(type, val);
+                let dispId = type === 'rice' ? `tax-rice-disp-${provId}` : `tax-gold-disp-${provId}`;
+                let el = document.getElementById(dispId);
+                if (el) el.innerText = val + '%';
+                mapView.render();
+            }
+
+            changeBushoPolicy(provId, bushoUid, val) {
+                const p = world.provinces.find(pr => pr.id === provId);
+                if (!p) return;
+                const busho = world.officers.find(c => c.uid === bushoUid);
+                if (busho) {
+                    busho.policy = val;
+                }
+            }
         }
 
         const actionController = new ActionController();
@@ -10889,24 +11028,9 @@
         }
 
         // --- Helper Functions for UI ---
-        function changeTaxRate(provId, type, val) {
-            new Province(provId).changeTaxRate(type, val);
-            let dispId = type === 'rice' ? `tax-rice-disp-${provId}` : `tax-gold-disp-${provId}`;
-            let el = document.getElementById(dispId);
-            if (el) el.innerText = val + '%';
-            mapView.render();
-        }
 
         function strKan(val) {
             return Number(val).toFixed(3);
-        }
-        function changeBushoPolicy(provId, bushoUid, val) {
-            const p = world.provinces.find(pr => pr.id === provId);
-            if (!p) return;
-            const busho = world.officers.find(c => c.uid === bushoUid);
-            if (busho) {
-                busho.policy = val;
-            }
         }
 
         // Global Modal State
@@ -10920,72 +11044,8 @@
 
         // Action Panel Controller
         // Helper for Equip/Market to inject slider dynamically
-        function setMarketMode(mode, cost) {
-            uiState.marketMode = mode;
-            const container = document.getElementById('equip-slider-area');
-            const p = uiState.currentProvince;
-            let pCommanders = new Province(p.id).commanders;
-            const busho = world.officers.find(b => b.uid === uiState.activeBushoUid);
-
-            if (mode === 'horse' || mode === 'gun') {
-                // Max based on Stock AND Infantry
-                let stock = (mode === 'horse') ? (p.horses || 0) : (p.guns || 0);
-                let maxTroops = busho.troops.inf;
-                let max = Math.min(stock, maxTroops);
-
-                if (max <= 0) {
-                    if (maxTroops <= 0) container.innerHTML = '<span style="color:#e74c3c">編成不可 (足軽不足)</span>';
-                    else container.innerHTML = '<span style="color:#e74c3c">編成不可 (在庫不足)</span>';
-                    return;
-                }
-
-                let unitName = (mode === 'horse') ? '騎馬' : '鉄砲';
-                container.innerHTML = `
-                    <div style="font-size:0.9em; margin-bottom:5px;">
-                        ${unitName}隊編成(足軽${busho.troops.inf} -> ${unitName})<br>
-                            <span style="font-size:0.8em; color:#aaa;">在庫:${stock} / 足軽:${maxTroops}</span>
-                   </div>
-                    <div class="action-controls">
-                        <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-eq').innerText = this.value">
-                            <span style="font-weight:bold; width:50px; text-align:right;"><span id="slider-val-eq">1</span></span>
-                            <button class="confirm-btn" onclick="actionController.execute()">編成</button>
-                    </div>
-                `;
-            }
-            else if (mode === 'sell') {
-                // Sell Rice
-                if (p.rice < 1) { container.innerHTML = '<span style="color:#e74c3c">売却可能米なし</span>'; return; }
-                container.innerHTML = `
-                    <div style="font-size:0.9em; margin-bottom:5px;">米売却(最大${p.rice})</div>
-                        <div class="action-controls">
-                            <input type="range" id="amount-slider" min="1" max="${p.rice}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
-                                <button class="confirm-btn" onclick="actionController.execute()">売却</button>
-                        </div>
-                `;
-            }
-            else if (mode === 'buy') {
-                // Buy Rice
-                let max = Math.floor(p.gold / 1.0); // Rough estimate
-                if (max < 1) { container.innerHTML = '<span style="color:#e74c3c">金不足</span>'; return; }
-                container.innerHTML = `
-                    <div style="font-size:0.9em; margin-bottom:5px;">米購入(最大${max})</div>
-                        <div class="action-controls">
-                            <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
-                                <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
-                                <button class="confirm-btn" onclick="actionController.execute()">購入</button>
-                        </div>
-                `;
-            }
-        }
 
 
-        function setPreset(ratio) {
-            const slider = document.getElementById('amount-slider');
-            if (slider.disabled) return;
-            slider.value = Math.max(slider.min, Math.floor(slider.max * ratio));
-            document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value;
-        }
 
         // 移動実行
         // 戦闘処理 & レポート (Async)
@@ -10995,45 +11055,11 @@
         // Mailbox Overlay Functions
         let mailboxResolve = null;
 
-        function showMailboxListOverlayAsync() {
-            return new Promise(resolve => {
-                mailboxResolve = resolve;
-                mailboxView.open();
-            });
-        }
 
         // Rebellion Battle Trigger
         // 委任・AIターン
         // AI Turn Logic (Async)
         // Shared AI Logic for Factions and Delegated Commanders
-        function showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
-            // Find the daimyo of the target province to receive the gift
-            let targetDaimyo = getDaimyoData(targetProv.factionId);
-            if (!targetDaimyo) {
-                alert("対象勢力の大名が見つかりません。");
-                uiState.selectingTarget = false;
-                world.commandType = null;
-                mapView.render();
-                return;
-            }
-
-            // Send gift to the daimyo
-            let source = world.provinces[uiState.sourceProvinceId];
-            if (type === 'gold') {
-                source.gold -= amount;
-            } else if (type === 'rice') {
-                source.rice -= amount;
-            }
-
-            // Boost relation between sender and target daimyo
-            new Officer(senderBusho.uid).modRelation(targetDaimyo.uid, boost);
-            senderBusho.acted = true;
-
-            log(`${senderBusho.name} が ${targetDaimyo.name} へ${type === 'gold' ? '金' + amount + '貫' : '米' + amount + '石'}を贈りました。(友好+${boost})`, 'success');
-            uiState.selectingTarget = false;
-            world.commandType = null;
-            mapView.render();
-        }
 
 
 
@@ -11043,25 +11069,7 @@
         // Callers should migrate to Entity methods directly over time.
 
 
-        function toggleDelegation() {
-            const p = uiState.currentProvince;
-            const c = world.officers.find(b => b.uid === uiState.activeBushoUid);
-            if (!c) return;
-            c.isDelegated = !c.isDelegated;
-            const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
-            if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
-            modalView.renderList(); // Re-render to show [委]
-        }
 
-        function getMarketRate(busho, p, mode) {
-            let commFactor = p.commerce / 200;
-            let intFactor = busho.int / 200;
-            if (mode === 'sell') {
-                return Math.min(1.5, 0.4 + commFactor + intFactor);
-            } else {
-                return Math.max(0.5, 1.6 - commFactor - intFactor);
-            }
-        }
 
 
         // Vassal hierarchy helpers (delegate to Clan)
