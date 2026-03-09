@@ -6388,22 +6388,22 @@
                     html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
                 } else {
                     html += '<div class="cmd-grid">';
-                    html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('gift', ${targetP.id})">
+                    html += `<div class="cmd-btn" onclick="sidebarView.diplomacyAction('gift', ${targetP.id})">
                         <span class="cmd-icon">\ud83c\udf81</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
                     </div>`;
-                    html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('bribe', ${targetP.id})">
+                    html += `<div class="cmd-btn" onclick="sidebarView.diplomacyAction('bribe', ${targetP.id})">
                         <span class="cmd-icon">\ud83e\udd2b</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
                     </div>`;
-                    html += `<div class="cmd-btn" onclick="sidebarDiplomacyAction('alliance', ${targetP.id})">
+                    html += `<div class="cmd-btn" onclick="sidebarView.diplomacyAction('alliance', ${targetP.id})">
                         <span class="cmd-icon">\ud83e\udd1d</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
                     </div>`;
                     const hasSpy = world.spies && world.spies[targetP.id];
                     if (hasSpy) {
-                        html += `<div class="cmd-btn" onclick="recallSpy(${targetP.id})">
+                        html += `<div class="cmd-btn" onclick="spyController.recall(${targetP.id})">
                             <span class="cmd-icon">\ud83d\udce4</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span>
                         </div>`;
                     } else {
-                        html += `<div class="cmd-btn" onclick="deploySpy(${targetP.id})">
+                        html += `<div class="cmd-btn" onclick="spyController.deploy(${targetP.id})">
                             <span class="cmd-icon">\ud83d\udd75\ufe0f</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金20</span>
                         </div>`;
                     }
@@ -6420,7 +6420,7 @@
                 if (spyEntries.length === 0) { el.style.display = 'none'; return; }
                 el.style.display = 'block';
                 let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
-                let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="toggleSpyList()">
+                let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="spyController.toggleList()">
                     <span>\ud83d\udd75\ufe0f 密偵活動中: <b>${spyEntries.length}</b></span>
                     <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
                 </div>`;
@@ -6456,15 +6456,15 @@
                     let targetDaimyo = getDaimyoData(targetP.factionId);
                     if (!targetDaimyo) { alert("大名が見つかりません"); return; }
                     diploTarget = { province: targetP, busho: targetDaimyo };
-                    renderAgentDiplomacyPanel();
+                    diplomacyView.renderAgentPanel();
                 } else {
                     // For gift/bribe, need to select target busho in that faction
                     diploTarget = { province: targetP, busho: null };
-                    selectDiplomacyFaction(targetP.factionId);
+                    diplomacyController.selectFaction(targetP.factionId);
                 }
             }
 
-            renderBushoList(p) {
+            renderList(p) {
                 const section = document.getElementById('sidebar-busho-section');
                 const list = document.getElementById('sidebar-busho-list');
                 const count = document.getElementById('sidebar-busho-count');
@@ -6504,7 +6504,7 @@
                             <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${new Officer(c.uid).loyalty}</span>
                         </div>
                     `;
-                    div.onclick = () => this.selectBusho(c.uid, p);
+                    div.onclick = () => this.select(c.uid, p);
                     list.appendChild(div);
 
                     // Render children (subordinates in this province)
@@ -6546,9 +6546,9 @@
                 }
             }
 
-            selectBusho(uid, p) {
+            select(uid, p) {
                 uiState.activeBushoUid = uid;
-                this.renderBushoList(p);
+                this.renderList(p);
                 const busho = world.officers.find(b => b.uid === uid);
                 if (!busho) return;
 
@@ -6650,26 +6650,26 @@
                     ];
                 } else if (tabId === 'diplomacy') {
                     let html = '<div class="cmd-grid">';
-                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('gift')">
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('gift')">
                         <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span>
                     </div>`;
-                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('bribe')">
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('bribe')">
                         <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span>
                     </div>`;
-                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('alliance')">
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('alliance')">
                         <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span>
                     </div>`;
-                    html += `<div class="cmd-btn" onclick="prepAgentDiplomacy('vassalize')">
+                    html += `<div class="cmd-btn" onclick="diplomacyController.prepAgent('vassalize')">
                         <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">-</span>
                     </div>`;
                     if (new Clan(PLAYER_ID).vassals.map(v => v.id).length > 0) {
-                        html += `<div class="cmd-btn" onclick="prepLandGrant()">
+                        html += `<div class="cmd-btn" onclick="diplomacyController.prepLandGrant()">
                             <span class="cmd-icon">🏯</span><span class="cmd-label">知行</span><span class="cmd-cost">-</span>
                         </div>`;
-                        html += `<div class="cmd-btn" onclick="prepConfiscate()">
+                        html += `<div class="cmd-btn" onclick="diplomacyController.prepConfiscate()">
                             <span class="cmd-icon">⚡</span><span class="cmd-label">没収</span><span class="cmd-cost">-</span>
                         </div>`;
-                        html += `<div class="cmd-btn" onclick="prepFactionDemote()">
+                        html += `<div class="cmd-btn" onclick="diplomacyController.prepFactionDemote()">
                             <span class="cmd-icon">📥</span><span class="cmd-label">取立</span><span class="cmd-cost">-</span>
                         </div>`;
                     }
@@ -6851,9 +6851,9 @@
                         <!-- Right Panel: Tabs & Content -->
                         <div class="right-panel">
                             <div class="tabs">
-                                <button class="tab-btn active" onclick="switchTab('generals')" id="tab-btn-generals">武将詳細</button>
-                                <button class="tab-btn" onclick="switchTab('domestic')" id="tab-btn-domestic">内政/人材</button>
-                                <button class="tab-btn" onclick="switchTab('military')" id="tab-btn-military">軍事/移動</button>
+                                <button class="tab-btn active" onclick="modalView.switchTab('generals')" id="tab-btn-generals">武将詳細</button>
+                                <button class="tab-btn" onclick="modalView.switchTab('domestic')" id="tab-btn-domestic">内政/人材</button>
+                                <button class="tab-btn" onclick="modalView.switchTab('military')" id="tab-btn-military">軍事/移動</button>
                             </div>
                             <div id="tab-content-area" style="flex:1; overflow-y:auto; padding:15px;"></div>
                         </div>
@@ -6865,8 +6865,8 @@
                     </div>
                 `;
 
-                renderBushoList();
-                switchTab('generals');
+                modalView.renderList();
+                modalView.switchTab('generals');
             }
         }
 
@@ -6899,7 +6899,7 @@
             open() {
                 if (world.factions[PLAYER_ID] && !world.factions[PLAYER_ID].inbox) world.factions[PLAYER_ID].inbox = [];
                 this.updateBadge();
-                renderMailboxList();
+                mailboxController.renderList();
                 this.overlay.style.display = 'flex';
             }
 
@@ -6925,12 +6925,12 @@
                 factions.forEach(fid => {
                     let fName = new Clan(fid).name;
                     let color = mapView.getFactionColor(fid);
-                    html += `<div class="cmd-btn" onclick="selectDiplomacyFaction('${fid}')" style="border-left:4px solid ${color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
+                    html += `<div class="cmd-btn" onclick="diplomacyController.selectFaction('${fid}')" style="border-left:4px solid ${color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
                         <div style="font-weight:bold;">${fName}</div>
                     </div>`;
                 });
                 html += '</div>';
-                html += '<div style="margin-top:10px; text-align:center;"><button class="modal-menu-btn" onclick="renderBushoList()" style="width:100%">自軍一覧に戻る</button></div>';
+                html += '<div style="margin-top:10px; text-align:center;"><button class="modal-menu-btn" onclick="modalView.renderList()" style="width:100%">自軍一覧に戻る</button></div>';
                 container.innerHTML = html;
             }
 
@@ -6948,7 +6948,7 @@
                 html += '<div style="overflow-y:auto; max-height:150px;">';
                 commanders.forEach(c => {
                     let bg = (diploTarget && diploTarget.busho === c) ? '#444' : 'transparent';
-                    html += `<div class="cmd-btn" onclick="selectDiplomacyTargetBusho('${c.uid}')" style="padding:3px 6px; margin-bottom:2px; flex-direction:column; align-items:flex-start; background:${bg}; font-size:0.85em;">
+                    html += `<div class="cmd-btn" onclick="diplomacyController.selectTargetBusho('${c.uid}')" style="padding:3px 6px; margin-bottom:2px; flex-direction:column; align-items:flex-start; background:${bg}; font-size:0.85em;">
                         <div style="font-weight:bold; color:var(--accent-gold)">${c.name}</div>
                         <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers} / 忠${new Officer(c.uid).loyalty}</div>
                     </div>`;
@@ -6978,21 +6978,21 @@
                     html = `
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
                         <div style="display:flex; gap:3px; margin-bottom:4px;">
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; renderAgentDiplomacyPanel()">金</button>
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; renderAgentDiplomacyPanel()">米</button>
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; renderAgentDiplomacyPanel()">鉄</button>
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; renderAgentDiplomacyPanel()">馬</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; diplomacyView.renderAgentPanel()">金</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; diplomacyView.renderAgentPanel()">米</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; diplomacyView.renderAgentPanel()">鉄</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; diplomacyView.renderAgentPanel()">馬</button>
                         </div>
                         <div style="display:flex; align-items:center; gap:4px;">
                             <input type="range" id="diplo-slider" style="flex:1;" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
                             <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">10</span></span>
-                            <button class="cmd-btn" style="padding:2px 8px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('gift')">贈る</button>
+                            <button class="cmd-btn" style="padding:2px 8px; background:#2ecc71; color:#fff;" onclick="diplomacyController.execute('gift')">贈る</button>
                         </div>`;
                 } else if (diploType === 'alliance') {
                     html = `
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (同盟)</div>
                         <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金150)</div>
-                        <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="executeDiplomacy('alliance')">使者を送る</button>`;
+                        <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="diplomacyController.execute('alliance')">使者を送る</button>`;
                 } else if (diploType === 'vassalize') {
                     let playerPower = 0, targetPower = 0;
                     let targetFid = diploTarget.province.factionId;
@@ -7007,7 +7007,7 @@
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (臣従)</div>
                         <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">臣従要求: 相手勢力を従属させる (金200)</div>
                         <div style="font-size:0.75em; margin-bottom:4px;">兵力比: ${playerPower} vs ${targetPower} → 成功率: <span style="color:${chanceColor};font-weight:bold;">${chance}</span></div>
-                        <button class="cmd-btn" style="width:100%; padding:4px; background:#8e44ad; color:#fff;" onclick="executeDiplomacy('vassalize')">使者を送る</button>`;
+                        <button class="cmd-btn" style="width:100%; padding:4px; background:#8e44ad; color:#fff;" onclick="diplomacyController.execute('vassalize')">使者を送る</button>`;
                 } else {
                     html = `
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
@@ -7015,7 +7015,7 @@
                         <div style="display:flex; align-items:center; gap:4px;">
                             <input type="range" id="diplo-slider" style="flex:1;" min="100" max="${max}" step="100" value="500" oninput="document.getElementById('diplo-val').innerText = this.value">
                             <span style="font-weight:bold; min-width:30px;"><span id="diplo-val">500</span></span>
-                            <button class="cmd-btn" style="padding:2px 8px; background:#e74c3c; color:#fff;" onclick="executeDiplomacy('bribe')">実行</button>
+                            <button class="cmd-btn" style="padding:2px 8px; background:#e74c3c; color:#fff;" onclick="diplomacyController.execute('bribe')">実行</button>
                         </div>`;
                 }
                 panel.innerHTML = html;
@@ -7129,23 +7129,23 @@
                         if (isTargetable) {
                             div.classList.add('targetable');
                             div.onclick = () => {
-                                onTargetClick(p);
+                                actionController.targetClick(p);
                             };
                         } else if (p.id === uiState.sourceProvinceId) {
                             div.classList.add('selected');
                         }
                     } else {
                         div.onclick = () => {
-                            updateSidebarProvince(p);
+                            sidebarView.updateProvince(p);
                             if (p.factionId === PLAYER_ID) {
                                 uiState.currentProvince = p;
                                 uiState.activeBushoUid = null;
-                                renderSidebarBushoList(p);
+                                sidebarView.renderBushoList(p);
                                 hideSidebarCommands();
                             } else {
                                 // Enemy province: show info in sidebar, show diplomacy if busho selected
                                 uiState.currentProvince = p;
-                                updateSidebarProvince(p);
+                                sidebarView.updateProvince(p);
                                 hideSidebarCommands();
                                 // Hide busho list for enemy provinces
                                 const bushoSec = document.getElementById('sidebar-busho-section');
@@ -7272,7 +7272,7 @@
                 this.renderList(); // Refresh highlighting
 
                 // Re-render current tab content to reflect selection
-                switchTab(currentTab);
+                modalView.switchTab(currentTab);
 
                 // Clear Action Panel
                 document.getElementById('action-execution-panel').innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
@@ -7342,9 +7342,9 @@
                             <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
                                 <div style="font-size:0.9em; color:#ccc;">外交/調略 (Diplomacy):</div>
                                 <div style="display:flex; gap:10px; margin-top:5px;">
-                                    <button class="modal-menu-btn" style="background:#e67e22" onclick="prepAgentDiplomacy('gift')">🎁 贈物</button>
-                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="prepAgentDiplomacy('bribe')">🤫 引抜</button>
-                                    <button class="modal-menu-btn" style="background:#2980b9" onclick="prepAgentDiplomacy('alliance')">🤝 同盟</button>
+                                    <button class="modal-menu-btn" style="background:#e67e22" onclick="diplomacyController.prepAgent('gift')">🎁 贈物</button>
+                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="diplomacyController.prepAgent('bribe')">🤫 引抜</button>
+                                    <button class="modal-menu-btn" style="background:#2980b9" onclick="diplomacyController.prepAgent('alliance')">🤝 同盟</button>
                                 </div>
                             </div>` : ''}
                             
@@ -7372,7 +7372,7 @@
                             <div style="margin-top:15px; background:#333; padding:15px; border-radius:4px;">
                                 <div style="font-size:1.1em; color:#eee; margin-bottom:10px;">他国武将への調略</div>
                                 <div style="display:grid; grid-template-columns:1fr; gap:10px;">
-                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="prepDiplomacy('bribe')">🤫 引抜 (Bribe)</button>
+                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="diplomacyController.prepDiplomacy('bribe')">🤫 引抜 (Bribe)</button>
                                 </div>
                             </div>
                         `;
@@ -7447,7 +7447,7 @@
             prepCommand(cmd) {
                 // Redirect Diplomacy commands to Agent-Centric flow
                 if (cmd === 'gift' || cmd === 'bribe') {
-                    prepAgentDiplomacy(cmd);
+                    diplomacyController.prepAgent(cmd);
                     return;
                 }
                 uiState.pendingCommand = cmd;
@@ -7759,7 +7759,7 @@
                         html = `
                             <div class="action-desc">🛡️ 防諜 (金10)</div>
                             <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">領内の敵密偵を探索します。（成功率は知略依存）</div>
-                            <div style="text-align:right"><button class="confirm-btn" onclick="executeCounterEspionage(${p.id})">実行</button></div>
+                            <div style="text-align:right"><button class="confirm-btn" onclick="spyController.counterEspionage(${p.id})">実行</button></div>
                         `;
                     }
                 }
@@ -7779,14 +7779,14 @@
 
                         // Option: make direct subordinate of daimyo
                         if (daimyo && busho.masterUid !== daimyo.uid) {
-                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${daimyo.uid}')">👑 ${daimyo.name}の直臣にする</button></div>`;
+                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="actionController.assign('${daimyo.uid}')">👑 ${daimyo.name}の直臣にする</button></div>`;
                         }
 
                         // List same-province busho as possible masters
                         html += `<div style="font-size:0.75em; color:#888; margin:4px 0 2px;">【同国の武将】</div>`;
                         sameFactionCmds.filter(c => c.uid !== daimyo?.uid && c.uid !== busho.masterUid).forEach(c => {
                             let subCount = new Officer(c.uid).subordinates.length;
-                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="executeAssign('${c.uid}')">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
+                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" onclick="actionController.assign('${c.uid}')">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
                         });
 
                         // List busho from other provinces (remote assignment)
@@ -7808,7 +7808,7 @@
                                 html += `<div style="font-size:0.7em; color:#666; padding:2px 0;">${provName}:</div>`;
                                 byProv[provName].forEach(c => {
                                     let subCount = new Officer(c.uid).subordinates.length;
-                                    html += `<div style="padding:2px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.8em;padding:2px 6px;opacity:0.9;" onclick="executeAssign('${c.uid}')">└ ${c.name} (配下${subCount}人)</button></div>`;
+                                    html += `<div style="padding:2px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.8em;padding:2px 6px;opacity:0.9;" onclick="actionController.assign('${c.uid}')">└ ${c.name} (配下${subCount}人)</button></div>`;
                                 });
                             }
                         }
@@ -7825,7 +7825,7 @@
                         html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">この武将を当主とする新勢力を作成します。<br>直属の配下も新勢力に移ります。</div>`;
                         let subCount = new Officer(busho.uid).subordinates.length;
                         html += `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:5px;">連れていく配下: ${subCount}人</div>`;
-                        html += `<div style="text-align:right"><button class="confirm-btn" onclick="executeFactionPromote('${busho.uid}')">独立させる</button></div>`;
+                        html += `<div style="text-align:right"><button class="confirm-btn" onclick="diplomacyController.factionPromote('${busho.uid}')">独立させる</button></div>`;
                     }
                 }
                 else {
@@ -7956,15 +7956,15 @@
                         let policy = (p.policy === 'manual' || !p.policy) ? 'neutral' : p.policy;
                         const policyNames = { neutral: '方針なし', manual: '方針なし', agri: '開墾優先', comm: '商業優先', military: '軍事優先', attack: '攻略目標' };
                         log(`[委任] ${p.name} (${policyNames[policy] || policy}) の独自判断を実行中...`, 'info');
-                        await executeActionAI(p, delegated, policy);
+                        await aiController.executeAction(p, delegated, policy);
                     }
                 }
             }
 
             async endTurn() {
                 if (world.gameOver) return;
-                await processMailboxAsync();
-                if (PLAYER_ID !== -1) { await runDelegatedActions(); }
+                await mailboxController.processAsync();
+                if (PLAYER_ID !== -1) { await turnController.runDelegatedActions(); }
 
                 // Spy Maintenance
                 if (world.spies) {
@@ -8119,12 +8119,12 @@
                 // Prepare Turn Order
                 let allFactions = [...new Set(world.provinces.map(p => p.factionId))];
                 world.turnOrder = allFactions.sort(() => Math.random() - 0.5);
-                await aiTurn();
+                await aiController.aiTurn();
             }
 
             async nextTurn() {
                 world.ensureDaimyoExists();
-                processSeasonalEvents();
+                turnController.processSeasonalEvents();
                 world.month++;
                 if (world.month > 12) {
                     world.month = 1;
@@ -8173,8 +8173,8 @@
                     });
                 }
 
-                await resolvePendingBattles();
-                await processMailboxAsync();
+                await battleController.resolvePending();
+                await mailboxController.processAsync();
 
                 // Reset Action Flags
                 world.provinces.forEach(p => {
@@ -8254,7 +8254,7 @@
                         }
                         if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
-                    calculatePopulationGrowth(p);
+                    new Province(p.id).calculatePopulationGrowth();
                 });
 
                 if (PLAYER_ID !== -1) {
@@ -8288,7 +8288,7 @@
                 busho.acted = true;
                 const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                 log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
-                updateSidebarProvince(targetP || world.provinces[targetProvinceId]);
+                sidebarView.updateProvince(targetP || world.provinces[targetProvinceId]);
                 updateUI();
             }
 
@@ -8297,7 +8297,7 @@
                     delete world.spies[targetProvinceId];
                     const targetP = world.provinces[targetProvinceId] || world.provinces.find(pp => pp.id === targetProvinceId);
                     log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
-                    updateSidebarProvince(targetP);
+                    sidebarView.updateProvince(targetP);
                     updateUI();
                 }
             }
@@ -8342,10 +8342,10 @@
                 log("--- 敵勢力のターン ---", "info");
                 for (let id of world.turnOrder) {
                     if (id === PLAYER_ID) continue;
-                    await this.processFactionTurn(id);
+                    await this.aiController.processFactionTurn(id);
                 }
-                await checkLoyaltyEvents();
-                await nextTurn();
+                await aiController.checkLoyalty();
+                await turnController.nextTurn();
             }
 
             async processFactionTurn(factionId) {
@@ -8356,7 +8356,7 @@
                     return bRisk - aRisk;
                 });
                 for (let p of provinces) {
-                    await executeActionAI(p, new Province(p.id).clanCommanders(factionId), 'neutral');
+                    await aiController.executeAction(p, new Province(p.id).clanCommanders(factionId), 'neutral');
                 }
             }
 
@@ -8864,14 +8864,14 @@
                     }
                     else if (bestAction.type === 'farm') {
                         let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                        let gain = Math.floor((actor.int / 10) * getTerrainEconomicMod(p.terrain, 'farm') * hidenBonus);
+                        let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('farm') * hidenBonus);
                         p.gold -= 20; p.power += gain; actor.acted = true;
                         log(`[AI] ${actor.name} が開墾を実行(石高 + ${gain})`, 'info');
                         updateUI(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'commerce') {
                         let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                        let gain = Math.floor((actor.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce') * hidenBonus);
+                        let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('commerce') * hidenBonus);
                         p.gold -= 20; p.commerce += gain; actor.acted = true;
                         log(`[AI] ${actor.name} が商業発展を実行(商値 + ${gain})`, 'info');
                         updateUI(); // LIVE UPDATE
@@ -9290,7 +9290,7 @@
 
                             // B. Independence (High Ambition)
                             if (c.amb > 70) {
-                                await triggerRebellionBattle(p, c);
+                                await battleController.triggerRebellion(p, c);
                                 continue;
                             }
                         }
@@ -9347,7 +9347,7 @@
                     faction.inbox = faction.inbox.filter(m => !world.isMailReady(m));
                     ready.forEach(mail => this.evaluateActionAI(mail));
                 }
-                this.processBushoMailboxes();
+                this.mailboxController.processBushoMailboxes();
                 let playerFaction = world.factions[PLAYER_ID];
                 if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => world.isMailReady(m))) {
                     await showMailboxListOverlayAsync();
@@ -9361,7 +9361,7 @@
                         busho.inbox = busho.inbox.filter(m => !world.isMailReady(m));
                         ready.forEach(mail => {
                             if (mail.type === 'bribe_req') {
-                                this.evaluateBushoInbox(busho, mail);
+                                this.mailboxController.evaluateBushoInbox(busho, mail);
                             }
                         });
                     }
@@ -9535,7 +9535,7 @@
                         Array.from(container.children).forEach(c => { c.style.background = '#2c3e50'; c.style.borderColor = '#34495e'; });
                         div.style.background = '#34495e';
                         div.style.borderColor = '#f1c40f';
-                        this.selectMail(index);
+                        this.mailboxController.selectMail(index);
                     };
                     container.appendChild(div);
                 });
@@ -9558,7 +9558,7 @@
                 if (mail.type === 'alliance_req') {
                     titleElem.innerText = '同盟の使者の到来';
                     bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家との同盟の儀、伏してお願い申し上げます。」<br><br>同盟を結びますか？`;
-                    actionsElem.innerHTML = `<button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button><button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#2ecc71;">承諾する</button>`;
+                    actionsElem.innerHTML = `<button class="modal-menu-btn" onclick="mailboxController.handleAction(${index}, false)">断る</button><button class="confirm-btn" onclick="mailboxController.handleAction(${index}, true)" style="background:#2ecc71;">承諾する</button>`;
                 } else if (mail.type === 'alliance_reply') {
                     titleElem.innerText = '同盟の返書';
                     if (mail.data.accepted) {
@@ -9566,12 +9566,12 @@
                     } else {
                         bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家との同盟の件、誠に遺憾ながらお断り申し上げる。」`;
                     }
-                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>`;
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="mailboxController.handleAction(${index}, true)">確認</button>`;
                 } else if (mail.type === 'gift') {
                     titleElem.innerText = '贈物の到着';
                     let giftStr = (mail.data.giftType === 'gold') ? `金 ${strKan(mail.data.amount)}貫` : (mail.data.giftType === 'rice') ? `米${mail.data.amount}` : (mail.data.giftType === 'gun') ? `鉄砲${mail.data.amount}` : `騎馬${mail.data.amount}`;
                     bodyElem.innerHTML = `${factionName}の${senderName}より、当家へ贈物(${giftStr})が届きました。<br><br>「我が殿からの心ばかりの品でございます。」`;
-                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">受け取る</button>`;
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="mailboxController.handleAction(${index}, true)">受け取る</button>`;
                 } else if (mail.type === 'bribe_reply') {
                     titleElem.innerText = '調略の報告';
                     if (mail.data.accepted) {
@@ -9579,11 +9579,11 @@
                     } else {
                         bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「遺憾ながら、${senderName}殿の説得に失敗致しました。工作は露見せぬうちに引き揚げます。」`;
                     }
-                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>`;
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="mailboxController.handleAction(${index}, true)">確認</button>`;
                 } else if (mail.type === 'vassalize_req') {
                     titleElem.innerText = '臣従の使者の到来';
                     bodyElem.innerHTML = `${factionName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家におかれましては、当家の舎下に加わるよう、伏してお願い申し上げます。」<br><br>臣従を受け入れますか？`;
-                    actionsElem.innerHTML = `<button class="modal-menu-btn" onclick="handleMailAction(${index}, false)">断る</button><button class="confirm-btn" onclick="handleMailAction(${index}, true)" style="background:#8e44ad;">承諾する</button>`;
+                    actionsElem.innerHTML = `<button class="modal-menu-btn" onclick="mailboxController.handleAction(${index}, false)">断る</button><button class="confirm-btn" onclick="mailboxController.handleAction(${index}, true)" style="background:#8e44ad;">承諾する</button>`;
                 } else if (mail.type === 'vassalize_reply') {
                     titleElem.innerText = '臣従の返書';
                     if (mail.data.accepted) {
@@ -9591,7 +9591,7 @@
                     } else {
                         bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家の臣従要求、誠に遺憾ながらお断り申し上げる。」`;
                     }
-                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="handleMailAction(${index}, true)">確認</button>`;
+                    actionsElem.innerHTML = `<button class="confirm-btn" onclick="mailboxController.handleAction(${index}, true)">確認</button>`;
                 }
             }
 
@@ -9706,7 +9706,7 @@
 
                 let actualIndex = playerInbox.indexOf(mail);
                 if (actualIndex !== -1) playerInbox.splice(actualIndex, 1);
-                updateMailboxBadge();
+                mailboxView.updateBadge();
                 this.renderList();
             }
         }
@@ -9738,7 +9738,7 @@
                 let bestAgent = provCmds.reduce((prev, curr) => (curr.cha > prev.cha && !curr.acted) ? curr : prev, provCmds.find(c => !c.acted));
                 diploSource = { province: bestProv, agent: bestAgent };
                 world.commandType = type;
-                renderDiplomacyPanel(type);
+                diplomacyController.renderPanel(type);
             }
 
             renderPanel(type) {
@@ -9760,19 +9760,19 @@
     <div class="action-desc">\u8d08\u7269 (\u62c5\u5f53: ${sourceName})<\/div>
     <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}"
-            onclick="world.giftType='gold'; renderDiplomacyPanel('gift')">\u91d1<\/button>
+            onclick="world.giftType='gold'; diplomacyController.renderPanel('gift')">\u91d1<\/button>
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}"
-            onclick="world.giftType='rice'; renderDiplomacyPanel('gift')">\u7c73<\/button>
+            onclick="world.giftType='rice'; diplomacyController.renderPanel('gift')">\u7c73<\/button>
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}"
-            onclick="world.giftType='gun'; renderDiplomacyPanel('gift')">\u9244<\/button>
+            onclick="world.giftType='gun'; diplomacyController.renderPanel('gift')">\u9244<\/button>
         <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}"
-            onclick="world.giftType='horse'; renderDiplomacyPanel('gift')">\u99ac<\/button>
+            onclick="world.giftType='horse'; diplomacyController.renderPanel('gift')">\u99ac<\/button>
     <\/div>
     <div class="action-controls">
         <input type="range" id="diplo-slider" min="1" max="${max}" step="1" value="10"
             oninput="document.getElementById('diplo-val').innerText = this.value">
         <span style="font-weight:bold; width:50px;"><span id="diplo-val">10<\/span><\/span>
-        <button class="confirm-btn" onclick="executeDiplomacy('gift')">\u8d08\u308b<\/button>
+        <button class="confirm-btn" onclick="diplomacyController.execute('gift')">\u8d08\u308b<\/button>
     <\/div>
     `;
                 } else {
@@ -9783,7 +9783,7 @@
         <input type="range" id="diplo-slider" min="100" max="${max}" step="100" value="500"
             oninput="document.getElementById('diplo-val').innerText = this.value">
         <span style="font-weight:bold; width:50px;"><span id="diplo-val">500<\/span><\/span>
-        <button class="confirm-btn" onclick="executeDiplomacy('bribe')">\u5b9f\u884c<\/button>
+        <button class="confirm-btn" onclick="diplomacyController.execute('bribe')">\u5b9f\u884c<\/button>
     <\/div>
     `;
                 }
@@ -9880,7 +9880,7 @@
                 vassalsWithLand.forEach(vfid => {
                     let vName = new Clan(vfid).name; let vDaimyo = getDaimyoData(vfid);
                     let provCount = world.provinces.filter(p => p.factionId === vfid).length;
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="selectConfiscateProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u9818\u5730${provCount}<\/button>`;
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" onclick="diplomacyController.selectConfiscateProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u9818\u5730${provCount}<\/button>`;
                 });
                 panel.innerHTML = html;
             }
@@ -9895,9 +9895,9 @@
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u6ca1\u53ce\u3059\u308b\u9818\u56fd\u3092\u9078\u629e:<\/div>`;
                 vassalProvs.forEach(p => {
                     let soldiers = new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" onclick="executeConfiscate(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" onclick="diplomacyController.executeConfiscate(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
                 });
-                html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepConfiscate()">\u623b\u308b<\/button>`;
+                html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="diplomacyController.prepConfiscate()">\u623b\u308b<\/button>`;
                 panel.innerHTML = html;
             }
 
@@ -9940,7 +9940,7 @@
                     let memberCount = world.officers.filter(b => b.factionId === vfid && b.status === 'alive').length;
                     let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
                     let disabledMsg = provCount > 0 ? ` \u26a0 \u9818\u5730${provCount}\u3042\u308a\uff08\u5148\u306b\u6ca1\u53ce\u304c\u5fc5\u8981\uff09` : '';
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" onclick="executeFactionDemote(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u69cb\u6210\u54e1${memberCount}\u4eba${disabledMsg}<\/button>`;
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" onclick="diplomacyController.executeFactionDemote(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'}) \u2014 \u69cb\u6210\u54e1${memberCount}\u4eba${disabledMsg}<\/button>`;
                 });
                 panel.innerHTML = html;
             }
@@ -9982,7 +9982,7 @@
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">\u5f93\u5c5e\u52e2\u529b\u3092\u9078\u629e:<\/div>`;
                 vassals.forEach(vfid => {
                     let vName = new Clan(vfid).name; let vDaimyo = getDaimyoData(vfid);
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" onclick="selectLandGrantProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'})<\/button>`;
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" onclick="diplomacyController.selectLandGrantProvince(${vfid})">${vName} (${vDaimyo ? vDaimyo.name : '?'})<\/button>`;
                 });
                 panel.innerHTML = html;
             }
@@ -10000,9 +10000,9 @@
                     let hasDaimyo = playerDaimyo && new Province(p.id).commanders.some(c => c.uid === playerDaimyo.uid);
                     let disabled = (playerProvs.length <= 2 && hasDaimyo) ? 'opacity:0.5; pointer-events:none;' : '';
                     let soldiers = new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em; ${disabled}" onclick="executeLandGrant(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em; ${disabled}" onclick="diplomacyController.executeLandGrant(${vassalFactionId}, ${p.id})">${p.name} (\u77f3\u9ad8${p.power} \u5175${soldiers})<\/button>`;
                 });
-                html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="prepLandGrant()">\u623b\u308b<\/button>`;
+                html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" onclick="diplomacyController.prepLandGrant()">\u623b\u308b<\/button>`;
                 panel.innerHTML = html;
             }
 
@@ -10036,7 +10036,7 @@
                 diploSource = { province: p, agent: b };
                 const panel = document.getElementById('action-execution-panel');
                 panel.innerHTML = '<div class="action-desc">\u76f8\u624b\u52e2\u529b\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044 (\u53f3\u306e\u30ea\u30b9\u30c8\u304b\u3089)<\/div>';
-                showFactionSelector();
+                diplomacyView.showFactionSelector();
             }
 
             selectFaction(fid) {
@@ -10046,14 +10046,14 @@
                     let targetP = world.provinces.find(p => new Province(p.id).commanders.some(o => o.uid === targetDaimyo.uid));
                     if (!targetP) targetP = world.provinces.find(p => p.factionId === fid);
                     diploTarget = { province: targetP, busho: targetDaimyo };
-                    renderAgentDiplomacyPanel();
-                } else { showTargetBushoList(fid); }
+                    diplomacyView.renderAgentPanel();
+                } else { diplomacyView.showTargetBushoList(fid); }
             }
 
             selectTargetBusho(buid) {
                 let targetC = null; let targetP = null;
                 for (let p of world.provinces) { let c = new Province(p.id).commanders.find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
-                if (targetC) { diploTarget = { province: targetP, busho: targetC }; renderAgentDiplomacyPanel(); }
+                if (targetC) { diploTarget = { province: targetP, busho: targetC }; diplomacyView.renderAgentPanel(); }
             }
         }
 
@@ -10063,8 +10063,8 @@
             process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
                 // Apply hierarchy morale bonus before combat
                 if (!resumeData) {
-                    applyHierarchyBonuses(targetProvince.id);
-                    if (sourceProvince) applyHierarchyBonuses(sourceProvince.id);
+                    new Province(targetProvince.id).applyHierarchyBonuses();
+                    if (sourceProvince) new Province(sourceProvince.id).applyHierarchyBonuses();
                 }
                 return new Promise((resolve) => {
                     if (resumeData) {
@@ -10336,7 +10336,7 @@
                 busho.masterUid = newMasterUid;
 
                 log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
-                renderSidebarBushoList(uiState.currentProvince);
+                sidebarView.renderBushoList(uiState.currentProvince);
                 prepCommand('assign'); // Refresh the assign panel
             }
 
@@ -10618,7 +10618,7 @@
                 else if (uiState.pendingCommand === 'commerce') {
                     let cost = val;
                     if (p.gold < cost) { alert("金不足"); return; }
-                    let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'commerce');
+                    let base = (busho.int / 10) * new Province(p.id).terrainEconomicMod('commerce');
                     let popBonus = 1 + (p.population / 50000);
                     let hidenBonus = 1 + ((p.hiden || 0) / 200); // Effect of Tech
                     let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus);
@@ -10658,7 +10658,7 @@
                 else if (uiState.pendingCommand === 'farm') {
                     let cost = val;
                     if (p.gold < cost) { alert("金不足"); return; }
-                    let base = (busho.int / 10) * getTerrainEconomicMod(p.terrain, 'farm');
+                    let base = (busho.int / 10) * new Province(p.id).terrainEconomicMod('farm');
                     let popBonus = 1 + (p.population / 50000);
                     let hidenBonus = 1 + ((p.hiden || 0) / 200);
                     let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus); // Scale with investment
@@ -10714,9 +10714,9 @@
                 updateUI();
                 if (uiState.currentProvince) {
                     // Refresh sidebar
-                    updateSidebarProvince(uiState.currentProvince);
+                    sidebarView.updateProvince(uiState.currentProvince);
                     if (uiState.currentProvince.factionId === PLAYER_ID) {
-                        renderSidebarBushoList(uiState.currentProvince);
+                        sidebarView.renderBushoList(uiState.currentProvince);
                         hideSidebarCommands();
                     }
                     renderCommandPanel(uiState.currentProvince);
@@ -10910,29 +10910,8 @@
 
 
         // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
-        // Legacy wrapper → SidebarView.diplomacyAction
-        function sidebarDiplomacyAction(type, targetProvinceId) { sidebarView.diplomacyAction(type, targetProvinceId); }
-
-        // Legacy wrapper → SpyController.deploy
-        function deploySpy(targetProvinceId) { spyController.deploy(targetProvinceId); }
-
-        // Legacy wrapper → SpyController.recall
-        function recallSpy(targetProvinceId) { spyController.recall(targetProvinceId); }
-
         // Render spy overview in sidebar header
         function renderSpyOverview() { sidebarView.renderSpyOverview(); }
-
-        // Legacy wrapper → SpyController.toggleList
-        function toggleSpyList() { spyController.toggleList(); }
-
-        // Legacy wrapper → SpyController.counterEspionage
-        function executeCounterEspionage(provinceId) { spyController.counterEspionage(provinceId); }
-
-        // Legacy wrapper → ActionController.assign
-        function executeAssign(newMasterUid) { actionController.assign(newMasterUid); }
-
-        // Legacy wrapper → SidebarView.renderBushoList
-        function renderSidebarBushoList(p) { sidebarView.renderBushoList(p); }
 
 
 
@@ -10941,9 +10920,6 @@
         // Legacy wrapper → SidebarView.switchTab
         function sidebarSwitchTab(tabId) { sidebarView.switchTab(tabId); }
 
-        // Legacy wrapper → SidebarView.updateProvince
-        function updateSidebarProvince(p) { sidebarView.updateProvince(p); }
-
 
         function getTypeIcon(t) {
             if (t === "騎馬") return "🐎";
@@ -10951,18 +10927,6 @@
             if (t === "混成") return "⚔️";
             return "🦶";
         }
-
-        // Legacy wrapper → ActionController.reduceTroops
-        function reduceTroops(c, loss) { actionController.reduceTroops(c, loss); }
-
-        // Legacy wrapper → ModalView.renderList
-        function renderBushoList(province) { modalView.renderList(province); }
-
-        // Legacy wrapper → ModalView.select
-        function selectBusho(uid) { modalView.select(uid); }
-
-        // Legacy wrapper → ModalView.switchTab
-        function switchTab(tabId) { modalView.switchTab(tabId); }
 
         // Legacy wrapper → ModalView.close
         function closeModal() { modalView.close(); }
@@ -11032,21 +10996,6 @@
         }
 
 
-        // Legacy wrapper → Province.terrainEconomicMod
-        function getTerrainEconomicMod(terrain, type) {
-            // Find province by terrain and delegate (or use static lookup)
-            if (type === 'farm') {
-                if (terrain === '平地') return 1.2; if (terrain === '河川') return 1.1;
-                if (terrain === '山地') return 0.8; if (terrain === '要害') return 0.9;
-                return 1.0;
-            } else if (type === 'commerce') {
-                if (terrain === '河川') return 1.3; if (terrain === '平地') return 1.0;
-                if (terrain === '山地') return 0.8; if (terrain === '要害') return 0.9;
-                return 1.0;
-            }
-            return 1.0;
-        }
-
         function setPreset(ratio) {
             const slider = document.getElementById('amount-slider');
             if (slider.disabled) return;
@@ -11060,11 +11009,6 @@
             document.getElementById('ms-rice-val').innerText = document.getElementById('ms-rice').value;
         }
 
-
-        // Legacy wrapper → Clan.handleConquest
-        function checkDaimyoFallConsequences(fallenFactionId, conquerorFactionId) {
-            new Clan(fallenFactionId).handleConquest(new Clan(conquerorFactionId));
-        }
 
         // Legacy wrapper → ActionController.execute
         function executeAction() { actionController.execute(); }
@@ -11094,9 +11038,6 @@
         // Legacy wrapper → ActionController.move
         function executeMove() { actionController.move(); }
 
-        // Legacy wrapper → ActionController.targetClick
-        function onTargetClick(target) { actionController.targetClick(target); }
-
         // 戦闘処理 & レポート (Async)
 
         // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleSystem.autoPlay
@@ -11104,18 +11045,8 @@
         function closeReport() { reportView.close(); }
 
 
-        // Legacy wrapper → BattleController.resolvePending
-        async function resolvePendingBattles() { return battleController.resolvePending(); }
-
         // Legacy wrapper → TurnController.endTurn
         async function endTurn() { return turnController.endTurn(); }
-
-        // Legacy wrapper → MailboxController.processAsync
-        async function processMailboxAsync() { return mailboxController.processAsync(); }
-        // Legacy wrapper → MailboxController.processBushoMailboxes
-        function processBushoMailboxes() { mailboxController.processBushoMailboxes(); }
-        // Legacy wrapper → MailboxController.evaluateBushoInbox
-        function evaluateBushoInbox(targetBusho, mail) { mailboxController.evaluateBushoInbox(targetBusho, mail); }
 
         // Mailbox Overlay Functions
         let mailboxResolve = null;
@@ -11127,51 +11058,16 @@
             });
         }
 
-        // Legacy wrapper → MailboxView.updateBadge
-        function updateMailboxBadge() { mailboxView.updateBadge(); }
-
         // Legacy wrapper → MailboxView.open
         function openMailboxList() { mailboxView.open(); }
 
         // Legacy wrapper → MailboxView.close
         function closeMailboxListOverlay() { mailboxView.close(); }
 
-        // Legacy wrapper → MailboxController.renderList
-        function renderMailboxList() { mailboxController.renderList(); }
-
-        // Legacy wrapper → MailboxController.selectMail
-        function selectMail(index) { mailboxController.selectMail(index); }
-
-        // Legacy wrapper → MailboxController.handleAction
-        function handleMailAction(index, accept) { mailboxController.handleAction(index, accept); }
-
-        // Legacy wrapper → TurnController.nextTurn
-        async function nextTurn() { return turnController.nextTurn(); }
-        // Legacy wrapper → World.ensureDaimyoExists
-
-        // 忠誠イベント（謀反・寝返り）
-        // Legacy wrapper → AIController.checkLoyalty
-        async function checkLoyaltyEvents() { return aiController.checkLoyalty(); }
-
         // Rebellion Battle Trigger
-        // Legacy wrapper → BattleController.triggerRebellion
-        async function triggerRebellionBattle(p, governor) { return battleController.triggerRebellion(p, governor); }
-
         // 委任・AIターン
-        // Legacy wrapper → TurnController.runDelegatedActions
-        async function runDelegatedActions() { return turnController.runDelegatedActions(); }
-
         // AI Turn Logic (Async)
         // Shared AI Logic for Factions and Delegated Commanders
-        // Legacy wrapper → AIController.executeAction
-        async function executeActionAI(p, availableCommanders, policy = 'neutral') { return aiController.executeAction(p, availableCommanders, policy); }
-
-        // Legacy wrapper → AIController.aiTurn
-        async function aiTurn() { return aiController.aiTurn(); }
-
-        // Legacy wrapper → AIController.processFactionTurn
-        async function processFactionTurn(factionId) { return aiController.processFactionTurn(factionId); }
-
         function showBushoSelectorForGift(targetProv, senderBusho, amount, type, boost) {
             // Find the daimyo of the target province to receive the gift
             let targetDaimyo = getDaimyoData(targetProv.factionId);
@@ -11216,7 +11112,7 @@
             c.isDelegated = !c.isDelegated;
             const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
             if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
-            renderBushoList(); // Re-render to show [委]
+            modalView.renderList(); // Re-render to show [委]
         }
 
         function toggleMarketMode(mode) {
@@ -11272,19 +11168,6 @@
 
         // Vassal hierarchy helpers (delegate to Clan)
         // Combat Hierarchy Bonus: subordinates fighting with their master get morale boost
-        // Legacy wrapper → Province.applyHierarchyBonuses
-        function applyHierarchyBonuses(provinceId) {
-            new Province(provinceId).applyHierarchyBonuses();
-        }
-
-        // Legacy wrapper → Province.calculatePopulationGrowth
-        function calculatePopulationGrowth(p) {
-            new Province(p.id).calculatePopulationGrowth();
-        }
-
-        // Legacy wrapper → TurnController.processSeasonalEvents
-        function processSeasonalEvents() { turnController.processSeasonalEvents(); }
-
 
         // --- Hex Battle System ---
         class HexGrid {
@@ -12685,7 +12568,7 @@
                 this.units.forEach(u => {
                     let loss = u.maxHp - u.hp;
                     if (loss > 0) {
-                        reduceTroops(u.busho, loss);
+                        actionController.reduceTroops(u.busho, loss);
                     }
                 });
             }
@@ -12810,7 +12693,7 @@
                             let desertRate = (30 - (b.morale || 0)) / 100;
                             let deserted = Math.floor(b.soldiers * desertRate);
                             if (deserted > 0) {
-                                reduceTroops(b, deserted);
+                                actionController.reduceTroops(b, deserted);
                                 this.log(`${b.name}: 兵忠低下により${deserted}名が離散`);
                             }
                         }
@@ -12940,7 +12823,7 @@
                         }
 
                         if (daimyoFell) {
-                            checkDaimyoFallConsequences(defeatedFactionId, winnerFactionId);
+                            new Clan(defeatedFactionId).handleConquest(new Clan(winnerFactionId));
                         }
 
                         // Surviving attackers stay at target (already moved during attack declaration)
@@ -13030,7 +12913,7 @@
                                         }
 
                                         reportLog.push(`${c.name}は捕らえられました...`);
-                                        if (wasDaimyo) checkDaimyoFallConsequences(c.factionId, this.targetProvince.factionId);
+                                        if (wasDaimyo) new Clan(c.factionId).handleConquest(new Clan(this.targetProvince.factionId));
                                     } else {
                                         reportLog.push(`${c.name}は討ち死にしました...`);
                                         officerService.changeStatus(c, 'dead');
@@ -13691,69 +13574,15 @@
         let diploSource = null; // { province: p, agent: c }
         let diploTarget = null; // { province: p, busho: c }
 
-        // Legacy wrapper → DiplomacyController.prepDiplomacy
-        function prepDiplomacy(type) { diplomacyController.prepDiplomacy(type); }
-
-        // Legacy wrapper → DiplomacyController.renderPanel
-        function renderDiplomacyPanel(type) { diplomacyController.renderPanel(type); }
-
-        // Legacy wrapper → DiplomacyController.execute
-        function executeDiplomacy(type) { diplomacyController.execute(type); }
-
 
 
         // AGENT-CENTRIC DIPLOMACY LOGIC (IN-MODAL)
         let diploType = null; // 'gift' or 'bribe'
 
         // ========== Faction Promotion (独立) ==========
-        // Legacy wrapper → DiplomacyController.factionPromote
-        function executeFactionPromote(bushoUid) { diplomacyController.factionPromote(bushoUid); }
-
         // ========== Confiscate (没収) ==========
-        // Legacy wrapper → DiplomacyController.prepConfiscate
-        function prepConfiscate() { diplomacyController.prepConfiscate(); }
-
-        // Legacy wrapper → DiplomacyController.selectConfiscateProvince
-        function selectConfiscateProvince(vassalFactionId) { diplomacyController.selectConfiscateProvince(vassalFactionId); }
-
-        // Legacy wrapper → DiplomacyController.executeConfiscate
-        function executeConfiscate(vassalFactionId, provinceId) { diplomacyController.executeConfiscate(vassalFactionId, provinceId); }
-
         // ========== Faction Demote (取立) ==========
-        // Legacy wrapper → DiplomacyController.prepFactionDemote
-        function prepFactionDemote() { diplomacyController.prepFactionDemote(); }
-
-        // Legacy wrapper → DiplomacyController.executeFactionDemote
-        function executeFactionDemote(vassalFactionId) { diplomacyController.executeFactionDemote(vassalFactionId); }
-
         // Land Grant (知行) System
-        // Legacy wrapper → DiplomacyController.prepLandGrant
-        function prepLandGrant() { diplomacyController.prepLandGrant(); }
-
-        // Legacy wrapper → DiplomacyController.selectLandGrantProvince
-        function selectLandGrantProvince(vassalFactionId) { diplomacyController.selectLandGrantProvince(vassalFactionId); }
-
-        // Legacy wrapper → DiplomacyController.executeLandGrant
-        function executeLandGrant(vassalFactionId, provinceId) { diplomacyController.executeLandGrant(vassalFactionId, provinceId); }
-
-        // Legacy wrapper → DiplomacyController.prepAgent
-        function prepAgentDiplomacy(type) { diplomacyController.prepAgent(type); }
-
-        // Legacy wrapper → DiplomacyView.showFactionSelector
-        function showFactionSelector() { diplomacyView.showFactionSelector(); }
-
-        // Legacy wrapper → DiplomacyController.selectFaction
-        function selectDiplomacyFaction(fid) { diplomacyController.selectFaction(fid); }
-
-        // Legacy wrapper → DiplomacyView.showTargetBushoList
-        function showTargetBushoList(fid) { diplomacyView.showTargetBushoList(fid); }
-
-        // Legacy wrapper → DiplomacyController.selectTargetBusho
-        function selectDiplomacyTargetBusho(buid) { diplomacyController.selectTargetBusho(buid); }
-
-        // Legacy wrapper → DiplomacyView.renderAgentPanel
-        function renderAgentDiplomacyPanel() { diplomacyView.renderAgentPanel(); }
-
 
     </script>
     <style>
