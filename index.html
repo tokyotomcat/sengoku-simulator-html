@@ -1001,11 +1001,11 @@
                 <!-- Command Area (appears when busho selected) -->
                 <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
                     <div style="display:flex; background:#222;">
-                        <button class="tab-btn active" onclick="sidebarSwitchTab('domestic')" id="stab-btn-domestic"
+                        <button class="tab-btn active" onclick="sidebarView.switchTab('domestic')" id="stab-btn-domestic"
                             style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
-                        <button class="tab-btn" onclick="sidebarSwitchTab('military')" id="stab-btn-military"
+                        <button class="tab-btn" onclick="sidebarView.switchTab('military')" id="stab-btn-military"
                             style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
-                        <button class="tab-btn" onclick="sidebarSwitchTab('diplomacy')" id="stab-btn-diplomacy"
+                        <button class="tab-btn" onclick="sidebarView.switchTab('diplomacy')" id="stab-btn-diplomacy"
                             style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">外交</button>
                     </div>
                     <div id="sidebar-cmd-area" style="padding:4px;"></div>
@@ -1023,10 +1023,10 @@
                 <div style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;">
                     <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span
                             id="val-actions-left">0</span>人</div>
-                    <button id="end-turn-btn" onclick="endTurn()" style="width:100%;">ターン終了</button>
+                    <button id="end-turn-btn" onclick="turnController.endTurn()" style="width:100%;">ターン終了</button>
                     <div style="display:flex; gap:3px;">
                         <div style="position:relative; flex:1;">
-                            <button id="sys-mailbox-btn" onclick="openMailboxList()"
+                            <button id="sys-mailbox-btn" onclick="mailboxView.open()"
                                 style="background:#8e44ad; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em; width:100%;">書状</button>
                             <div id="sys-mailbox-badge"
                                 style="position:absolute; top:-5px; right:-5px; background:#e74c3c; color:white; border-radius:50%; width:16px; height:16px; font-size:0.65em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
@@ -1058,23 +1058,23 @@
                     <div id="selected-busho-name" style="color:#f1c40f; font-weight:bold; margin-bottom:5px;"></div>
 
                     <div id="cmd-own">
-                        <button class="modal-menu-btn" onclick="prepCommand('move')">⚔️ 出陣/移動</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('recruit')">🛡️ 徴兵</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('equip')">🔫 兵装購入</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('market')">⚖️ 売買 (米)</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('farm')">🌾 開墾 (石高)</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('commerce')">💰 商業 (商値)</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('fortify')">🏯 普請 (防御)</button>
-                        <button class="modal-menu-btn" style="background:#e67e22;" onclick="prepCommand('charity')">🍙
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('move')">⚔️ 出陣/移動</button>
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('recruit')">🛡️ 徴兵</button>
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('equip')">🔫 兵装購入</button>
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('market')">⚖️ 売買 (米)</button>
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('farm')">🌾 開墾 (石高)</button>
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('commerce')">💰 商業 (商値)</button>
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('fortify')">🏯 普請 (防御)</button>
+                        <button class="modal-menu-btn" style="background:#e67e22;" onclick="modalView.prepCommand('charity')">🍙
                             施し (民忠)</button>
-                        <button class="modal-menu-btn" onclick="prepCommand('train')">🏋️ 訓練</button>
-                        <button class="modal-menu-btn" style="background:#f39c12;" onclick="prepCommand('reward')">🎁 恩賞
+                        <button class="modal-menu-btn" onclick="modalView.prepCommand('train')">🏋️ 訓練</button>
+                        <button class="modal-menu-btn" style="background:#f39c12;" onclick="modalView.prepCommand('reward')">🎁 恩賞
                             (忠誠)</button>
                     </div>
                     <div id="cmd-enemy">
-                        <button class="modal-menu-btn" style="background:#8e44ad;" onclick="prepCommand('bribe')">🤫
+                        <button class="modal-menu-btn" style="background:#8e44ad;" onclick="modalView.prepCommand('bribe')">🤫
                             引抜工作</button>
-                        <button class="modal-menu-btn" style="background:#27ae60;" onclick="prepCommand('alliance')">🤝
+                        <button class="modal-menu-btn" style="background:#27ae60;" onclick="modalView.prepCommand('alliance')">🤝
                             同盟打診</button>
                     </div>
                 </div>
@@ -1092,7 +1092,7 @@
                     <div class="slider-val-disp" id="slider-val">0</div>
                     <input type="range" id="amount-slider" min="1" max="100" oninput="updateSliderVal()">
                     <button class="modal-menu-btn" style="background:#e74c3c; margin-top:5px;"
-                        onclick="executeAction()">実行</button>
+                        onclick="actionController.execute()">実行</button>
                 </div>
 
                 <div id="move-block" style="display:none;">
@@ -1106,11 +1106,11 @@
                     <div>米: <span id="ms-rice-val" class="slider-val-disp">0</span> <input type="range" id="ms-rice"
                             min="0" oninput="updateMultiSliderVal()"></div>
                     <button class="modal-menu-btn" style="background:#e74c3c; margin-top:10px;"
-                        onclick="executeMove()">ターゲット選択へ</button>
+                        onclick="actionController.move()">ターゲット選択へ</button>
                 </div>
             </div>
 
-            <button class="modal-menu-btn btn-cancel" onclick="closeModal()">閉じる</button>
+            <button class="modal-menu-btn btn-cancel" onclick="modalView.close()">閉じる</button>
         </div>
     </div>
 
@@ -1145,7 +1145,7 @@
                     style="padding: 15px; background: linear-gradient(to left, #333, #222); border-bottom: 1px solid #444; display: flex; justify-content: space-between; align-items: center;">
                     <span id="mailbox-detail-title"
                         style="font-weight: bold; color: #ecf0f1; font-size: 1.2em;">書状を選択してください</span>
-                    <button onclick="closeMailboxListOverlay()"
+                    <button onclick="mailboxView.close()"
                         style="background: none; border: none; color: #777; font-size: 1.5em; cursor: pointer; line-height: 1;">×</button>
                 </div>
 
@@ -6618,7 +6618,7 @@
                     return;
                 }
                 if (busho.factionId == null) {
-                    container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="prepCommand('hire')">🤝 召抱</button></div>`;
+                    container.innerHTML = `<div style="padding:4px; text-align:center;"><button class="cmd-btn" onclick="modalView.prepCommand('hire')">🤝 召抱</button></div>`;
                     return;
                 }
 
@@ -6680,7 +6680,7 @@
                 cmds.forEach(c => {
                     let blocked = bushoInBattle && WARTIME_BLOCKED.includes(c.id);
                     let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
-                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
+                    html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" ${isDisabled ? '' : `onclick="modalView.prepCommand('${c.id}')"`} ${blocked ? 'title="戦時不可"' : ''}>
                         <span class="cmd-icon">${c.icon}</span>
                         <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
                         <span class="cmd-cost">${c.cost}</span>
@@ -6766,7 +6766,7 @@
                 modalContent.innerHTML = `
                     <div class="modal-header-bar">
                         <span class="modal-title">${p.name} ${p.factionId === PLAYER_ID ? '<span style="color:#2ecc71">[自国]</span>' : '<span style="color:#e74c3c">[敵国]</span>'}</span>
-                        <button class="close-btn" onclick="closeModal()">×</button>
+                        <button class="close-btn" onclick="modalView.close()">×</button>
                     </div>
                     
                     <!-- Dashboard -->
@@ -7498,7 +7498,7 @@
                         <div class="action-controls">
                             <input type="range" id="amount-slider" min="${min}" max="${max}" value="${val}" oninput="document.getElementById('slider-val').innerText = this.value">
                             <span style="font-weight:bold; color:var(--accent-gold); width:50px; text-align:right;"><span id="slider-val">${val}</span>${unit}</span>
-                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                            <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                         </div>
                     `;
                 };
@@ -7520,7 +7520,7 @@
                              <span>持参金:</span><input type="number" id="ms-gold" value="0" max="${Math.floor(p.gold)}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
                              <span>持参米:</span><input type="number" id="ms-rice" value="0" max="${p.rice}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
                         </div>
-                        <div style="text-align:right;"><button class="confirm-btn" onclick="executeMove()">出陣先選択</button></div>
+                        <div style="text-align:right;"><button class="confirm-btn" onclick="actionController.move()">出陣先選択</button></div>
                      `;
                     return;
                 }
@@ -7539,7 +7539,7 @@
                             ※この操作は取り消せません。
                         </div>
                         <div style="text-align:right;">
-                            <button class="confirm-btn" style="background:#c0392b;" onclick="executeAction()">譲渡を実行</button>
+                            <button class="confirm-btn" style="background:#c0392b;" onclick="actionController.execute()">譲渡を実行</button>
                         </div>
                     `;
                     return;
@@ -7567,7 +7567,7 @@
                             <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
                             <input type="range" id="amount-slider" min="1" max="${Math.min(50, room)}" step="1" value="${Math.min(10, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
                             <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
-                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                            <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                         </div>`;
                     world.recruitType = 'ashigaru'; // Default
                 }
@@ -7579,7 +7579,7 @@
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-fm').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-fm">20</span></span>
-                                    <button class="confirm-btn" onclick="executeAction()">開墾</button>
+                                    <button class="confirm-btn" onclick="actionController.execute()">開墾</button>
                                 </div>`;
                     }
                 }
@@ -7591,16 +7591,16 @@
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-cm').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">20</span></span>
-                                    <button class="confirm-btn" onclick="executeAction()">発展</button>
+                                    <button class="confirm-btn" onclick="actionController.execute()">発展</button>
                                 </div>`;
                     }
                 }
                 else if (cmd === 'train') {
-                    html = `<div class="action-desc">訓練 (金15) 兵忠・練度向上</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                    html = `<div class="action-desc">訓練 (金15) 兵忠・練度向上</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
                     html += '<input type="hidden" id="amount-slider" value="1">';
                 }
                 else if (cmd === 'fortify') {
-                    html = `<div class="action-desc">普請 (金40) 防御強化</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                    html = `<div class="action-desc">普請 (金40) 防御強化</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
                     html += '<input type="hidden" id="amount-slider" value="1">';
                 }
 
@@ -7632,7 +7632,7 @@
                 }
                 else if (cmd === 'bribe') {
                     html = `<div class="action-desc">引抜工作 (金500) - 最適な担当者が自動実行</div>
-                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                            <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                             <input type="hidden" id="amount-slider" value="1">`;
                 }
                 else if (cmd === 'buy_gun') {
@@ -7643,7 +7643,7 @@
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bg').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-bg">1</span></span>
-                                    <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                    <button class="confirm-btn" onclick="actionController.execute()">購入</button>
                                 </div>`;
                     }
                 }
@@ -7655,7 +7655,7 @@
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bb').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-bb">1</span></span>
-                                    <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                    <button class="confirm-btn" onclick="actionController.execute()">購入</button>
                                 </div>`;
                     }
                 }
@@ -7667,7 +7667,7 @@
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bh').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-bh">1</span></span>
-                                    <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                    <button class="confirm-btn" onclick="actionController.execute()">購入</button>
                                 </div>`;
                     }
                 }
@@ -7677,7 +7677,7 @@
                             <div class="action-controls">
                                 <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-db').innerText = this.value">
                                 <span style="font-weight:bold; width:50px;"><span id="slider-val-db">1</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">帰農</button>
+                                <button class="confirm-btn" onclick="actionController.execute()">帰農</button>
                             </div>`;
                 }
 
@@ -7704,7 +7704,7 @@
                         <div class="action-controls">
                             <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-gift').innerText = this.value">
                             <span style="font-weight:bold; width:50px;"><span id="slider-val-gift">1</span></span>
-                            <button class="confirm-btn" onclick="executeAction()">相手選択へ</button>
+                            <button class="confirm-btn" onclick="actionController.execute()">相手選択へ</button>
                         </div>
                      `;
                 }
@@ -7714,7 +7714,7 @@
                             <div class="action-controls">
                                 <input type="range" id="amount-slider" min="1" max="${p.rice}" step="1" value="10" oninput="document.getElementById('slider-val-c').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-c">10</span></span>
-                                    <button class="confirm-btn" onclick="executeAction()">実行</button>
+                                    <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                             </div>`;
                 }
                 else if (cmd === 'reward') {
@@ -7723,7 +7723,7 @@
                                     <div class="action-controls">
                                         <input type="range" id="amount-slider" min="1" max="${Math.floor(p.gold)}" step="1" value="10" oninput="document.getElementById('slider-val-r').innerText = this.value">
                                             <span style="font-weight:bold; width:50px;"><span id="slider-val-r">10</span></span>
-                                            <button class="confirm-btn" onclick="executeAction()">実行</button>
+                                            <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                                     </div>`;
                 }
                 else if (cmd === 'hire') {
@@ -7734,7 +7734,7 @@
                         html = `
                             <div class="action-desc">召抱 (必要: 金 ${strKan(hireCost)}貫)</div>
                             <input type="hidden" id="amount-slider" value="${hireCost}">
-                            <div style="text-align:right"><button class="confirm-btn" onclick="executeAction()">召抱を実行</button></div>
+                            <div style="text-align:right"><button class="confirm-btn" onclick="actionController.execute()">召抱を実行</button></div>
                         `;
                     }
                 }
@@ -7746,7 +7746,7 @@
                             <div class="action-desc">尋出 (金10)</div>
                             <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">未発見の武将を探します。（成功率は知略依存）</div>
                             <input type="hidden" id="amount-slider" value="10">
-                            <div style="text-align:right"><button class="confirm-btn" onclick="executeAction()">実行</button></div>
+                            <div style="text-align:right"><button class="confirm-btn" onclick="actionController.execute()">実行</button></div>
                         `;
                     }
                 }
@@ -7827,7 +7827,7 @@
                     }
                 }
                 else {
-                    html = `<div class="action-desc"> コマンド: ${cmd}</div><button class="confirm-btn" onclick="executeAction()">実行</button>`;
+                    html = `<div class="action-desc"> コマンド: ${cmd}</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
                 }
 
                 panel.innerHTML = html;
@@ -8340,7 +8340,7 @@
                 log("--- 敵勢力のターン ---", "info");
                 for (let id of world.turnOrder) {
                     if (id === PLAYER_ID) continue;
-                    await this.aiController.processFactionTurn(id);
+                    await this.processFactionTurn(id);
                 }
                 await aiController.checkLoyalty();
                 await turnController.nextTurn();
@@ -9345,7 +9345,7 @@
                     faction.inbox = faction.inbox.filter(m => !world.isMailReady(m));
                     ready.forEach(mail => this.evaluateActionAI(mail));
                 }
-                this.mailboxController.processBushoMailboxes();
+                this.processBushoMailboxes();
                 let playerFaction = world.factions[PLAYER_ID];
                 if (playerFaction && playerFaction.inbox && playerFaction.inbox.some(m => world.isMailReady(m))) {
                     await showMailboxListOverlayAsync();
@@ -9359,7 +9359,7 @@
                         busho.inbox = busho.inbox.filter(m => !world.isMailReady(m));
                         ready.forEach(mail => {
                             if (mail.type === 'bribe_req') {
-                                this.mailboxController.evaluateBushoInbox(busho, mail);
+                                this.evaluateBushoInbox(busho, mail);
                             }
                         });
                     }
@@ -9533,7 +9533,7 @@
                         Array.from(container.children).forEach(c => { c.style.background = '#2c3e50'; c.style.borderColor = '#34495e'; });
                         div.style.background = '#34495e';
                         div.style.borderColor = '#f1c40f';
-                        this.mailboxController.selectMail(index);
+                        this.selectMail(index);
                     };
                     container.appendChild(div);
                 });
@@ -10335,7 +10335,7 @@
 
                 log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
                 sidebarView.renderBushoList(uiState.currentProvince);
-                prepCommand('assign'); // Refresh the assign panel
+                modalView.prepCommand('assign'); // Refresh the assign panel
             }
 
             reduceTroops(c, loss) {
@@ -10738,7 +10738,7 @@
                 world.valGold = parseInt(document.getElementById('ms-gold').value);
                 world.valRice = parseInt(document.getElementById('ms-rice').value);
 
-                closeModal();
+                modalView.close();
                 uiState.selectingTarget = true;
                 uiState.sourceProvinceId = uiState.currentProvince.id;
                 let activeBusho = world.officers.find(b => b.uid === uiState.activeBushoUid);
@@ -10915,9 +10915,6 @@
 
         let sidebarCurrentTab = 'domestic';
 
-        // Legacy wrapper → SidebarView.switchTab
-        function sidebarSwitchTab(tabId) { sidebarView.switchTab(tabId); }
-
 
         function getTypeIcon(t) {
             if (t === "騎馬") return "🐎";
@@ -10926,13 +10923,7 @@
             return "🦶";
         }
 
-        // Legacy wrapper → ModalView.close
-        function closeModal() { modalView.close(); }
-
         // Action Panel Controller
-        // Legacy wrapper → ModalView.prepCommand
-        function prepCommand(type, busho) { modalView.prepCommand(type, busho); }
-
         // Helper for Equip/Market to inject slider dynamically
         function setMarketMode(mode, cost) {
             uiState.marketMode = mode;
@@ -10962,7 +10953,7 @@
                     <div class="action-controls">
                         <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-eq').innerText = this.value">
                             <span style="font-weight:bold; width:50px; text-align:right;"><span id="slider-val-eq">1</span></span>
-                            <button class="confirm-btn" onclick="executeAction()">編成</button>
+                            <button class="confirm-btn" onclick="actionController.execute()">編成</button>
                     </div>
                 `;
             }
@@ -10974,7 +10965,7 @@
                         <div class="action-controls">
                             <input type="range" id="amount-slider" min="1" max="${p.rice}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
                                 <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">売却</button>
+                                <button class="confirm-btn" onclick="actionController.execute()">売却</button>
                         </div>
                 `;
             }
@@ -10987,7 +10978,7 @@
                         <div class="action-controls">
                             <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
                                 <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
-                                <button class="confirm-btn" onclick="executeAction()">購入</button>
+                                <button class="confirm-btn" onclick="actionController.execute()">購入</button>
                         </div>
                 `;
             }
@@ -11007,9 +10998,6 @@
             document.getElementById('ms-rice-val').innerText = document.getElementById('ms-rice').value;
         }
 
-
-        // Legacy wrapper → ActionController.execute
-        function executeAction() { actionController.execute(); }
 
         function getBestAgent(targetId) {
             const neighbors = PROVINCES[targetId];
@@ -11033,9 +11021,6 @@
         }
 
         // 移動実行
-        // Legacy wrapper → ActionController.move
-        function executeMove() { actionController.move(); }
-
         // 戦闘処理 & レポート (Async)
 
         // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleSystem.autoPlay
@@ -11043,24 +11028,15 @@
         function closeReport() { reportView.close(); }
 
 
-        // Legacy wrapper → TurnController.endTurn
-        async function endTurn() { return turnController.endTurn(); }
-
         // Mailbox Overlay Functions
         let mailboxResolve = null;
 
         function showMailboxListOverlayAsync() {
             return new Promise(resolve => {
                 mailboxResolve = resolve;
-                openMailboxList();
+                mailboxView.open();
             });
         }
-
-        // Legacy wrapper → MailboxView.open
-        function openMailboxList() { mailboxView.open(); }
-
-        // Legacy wrapper → MailboxView.close
-        function closeMailboxListOverlay() { mailboxView.close(); }
 
         // Rebellion Battle Trigger
         // 委任・AIターン
