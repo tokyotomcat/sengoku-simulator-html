@@ -10929,13 +10929,6 @@
         let sidebarCurrentTab = 'domestic';
 
 
-        function getTypeIcon(t) {
-            if (t === "騎馬") return "🐎";
-            if (t === "鉄砲") return "🔫";
-            if (t === "混成") return "⚔️";
-            return "🦶";
-        }
-
         // Action Panel Controller
         // Helper for Equip/Market to inject slider dynamically
         function setMarketMode(mode, cost) {
@@ -11012,34 +11005,10 @@
         }
 
 
-        function getBestAgent(targetId) {
-            const neighbors = PROVINCES[targetId];
-            let bestAgent = null;
-            let bestProv = null;
-
-            for (let nid of neighbors) {
-                const p = world.provinces[nid];
-                if (p.factionId === PLAYER_ID) {
-                    new Province(p.id).commanders.forEach(c => {
-                        if (!c.acted) {
-                            if (!bestAgent || c.cha > bestAgent.cha) {
-                                bestAgent = c;
-                                bestProv = p;
-                            }
-                        }
-                    });
-                }
-            }
-            return bestAgent ? { agent: bestAgent, province: bestProv } : null;
-        }
-
         // 移動実行
         // 戦闘処理 & レポート (Async)
 
         // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleSystem.autoPlay
-        function showReport() { reportView.show(); }
-        function closeReport() { reportView.close(); }
-
 
         // Mailbox Overlay Functions
         let mailboxResolve = null;
@@ -11100,46 +11069,6 @@
             const delegateBtn = document.querySelector('[onclick="toggleDelegation()"]');
             if (delegateBtn) delegateBtn.innerText = c.isDelegated ? "🚫 委任解除" : "🤖 委任する";
             modalView.renderList(); // Re-render to show [委]
-        }
-
-        function toggleMarketMode(mode) {
-            uiState.marketMode = mode;
-            const statusLabel = (mode === 'sell') ? '売却 (米->金)' : (mode === 'buy') ? '購入 (金->米)' : (mode === 'horse') ? '騎馬購入 (金50/10頭)' : '鉄砲購入 (金80/10丁)';
-            document.getElementById('market-status').innerText = `現在: ${statusLabel} `;
-
-            let btns = document.querySelectorAll('#action-msg button');
-            btns.forEach(b => b.style.backgroundColor = '#7f8c8d');
-            if (btns.length > 0) {
-                if (mode === 'sell' || mode === 'horse') btns[0].style.backgroundColor = '#e67e22';
-                else if (mode === 'buy' || mode === 'gun') btns[1].style.backgroundColor = '#2ecc71';
-            }
-
-            const p = uiState.currentProvince;
-            const busho = world.officers.find(b => b.uid === uiState.activeBushoUid);
-            const slider = document.getElementById('amount-slider');
-
-            if (mode === 'sell') {
-                slider.max = Math.max(1, p.rice);
-                slider.value = Math.max(1, Math.floor(p.rice / 10));
-            } else if (mode === 'buy') {
-                let rate = getMarketRate(busho, p, 'buy');
-                let maxBuy = Math.floor(p.gold / rate);
-                slider.max = Math.max(1, maxBuy);
-                slider.value = Math.max(1, Math.min(10, maxBuy));
-            } else if (mode === 'bow') {
-                let max = Math.min(busho.troops.inf, p.bows || 0);
-                slider.max = Math.max(1, max);
-                slider.value = Math.min(10, max);
-            } else if (mode === 'horse') {
-                let max = Math.min(busho.troops.inf, p.horses || 0);
-                slider.max = Math.max(1, max);
-                slider.value = Math.min(10, max);
-            } else if (mode === 'gun') {
-                let max = Math.min(busho.troops.inf, p.guns || 0);
-                slider.max = Math.max(1, max);
-                slider.value = Math.min(10, max);
-            }
-            updateSliderVal();
         }
 
         function getMarketRate(busho, p, mode) {
