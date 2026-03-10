@@ -7248,19 +7248,10 @@
 
         const reportView = new ReportView();
 
-        class MapView {
-            /** Get faction display color */
-            getFactionColor(id) {
-                if (colors[id]) return colors[id];
-                let hash = id * 137;
-                let r = (hash % 127 + 127).toString(16).padStart(2, '0');
-                let g = ((hash >> 2) % 127 + 127).toString(16).padStart(2, '0');
-                let b = ((hash >> 4) % 127 + 127).toString(16).padStart(2, '0');
-                return `#${r}${g}${b}`;
-            }
-
+        class MapGridComponent extends Component {
             render() {
-                const mapGrid = document.getElementById('map-grid');
+                const mapGrid = this._container;
+                const getColor = this._state.getColor;
 
                 // Draw Adjacency SVG Lines Behind Provinces
                 let svgHTML = '<svg width="100%" height="100%" style="position:absolute; top:0; left:0; pointer-events:none; z-index:0;">';
@@ -7288,11 +7279,8 @@
                 world.provinces.forEach(p => {
                     const div = document.createElement('div');
                     div.className = 'province';
-                    div.style.backgroundColor = this.getFactionColor(p.factionId);
+                    div.style.backgroundColor = getColor(p.factionId);
                     if (PROVINCES[p.id]) {
-                        // Normalize X and Y to spread the nodes elegantly
-                        // X bounds: [0, 87] -> maps to [5, 95]
-                        // Y bounds: [15, 88] -> maps to [5, 95]
                         let nx = ((PROVINCES[p.id].x - 0) / 87) * 90 + 5;
                         let ny = ((PROVINCES[p.id].y - 15) / 73) * 90 + 5;
                         div.style.left = nx + '%';
@@ -7309,27 +7297,23 @@
                         acts += activeCount;
                         if (activeCount === 0) div.classList.add('all-acted');
                     } else if (p.factionId != null && world.factions[p.factionId] && new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
-                        // Vassal of player: show with cyan dashed border
                         div.style.border = "3px dashed #9b59b6";
                         div.style.opacity = "0.95";
                     } else if (new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
-                        // Player is vassal of this faction: show overlord with gold border
                         div.style.border = "3px dashed #f1c40f";
                         div.style.opacity = "0.95";
                     } else {
                         div.style.opacity = "0.95";
                         if (p.allies.includes(PLAYER_ID)) {
-                            div.style.border = "3px dashed #2ecc71"; // Ally Visual
+                            div.style.border = "3px dashed #2ecc71";
                         }
                     }
 
                     if (uiState.selectingTarget) {
                         let isTargetable = false;
                         if (world.commandType === 'gift') {
-                            // Legacy gift (Target-centric), kept for safety or if mixed
                             if (p.id !== uiState.sourceProvinceId) isTargetable = true;
                         } else {
-                            // Move/Attack: Adjacent only
                             if (world.isAdjacent(uiState.sourceProvinceId, p.id)) isTargetable = true;
                         }
 
@@ -7350,14 +7334,11 @@
                                 sidebarView.renderBushoList(p);
                                 sidebarView.hideCommands();
                             } else {
-                                // Enemy province: show info in sidebar, show diplomacy if busho selected
                                 uiState.currentProvince = p;
                                 sidebarView.updateProvince(p);
                                 sidebarView.hideCommands();
-                                // Hide busho list for enemy provinces
                                 const bushoSec = document.getElementById('sidebar-busho-section');
                                 if (bushoSec) bushoSec.style.display = 'none';
-                                // If a busho is selected, show diplomacy commands
                                 if (uiState.activeBushoUid) {
                                     sidebarView.showDiplomacy(p);
                                 }
@@ -7385,7 +7366,6 @@
                             div.style.opacity = '0.55';
                             mapStats = `<span style="color:#555">???</span>`;
                         } else if (intel === 1) {
-                            // Round to nearest 10k for rumor level
                             let approxPower = Math.round(p.power / 10000) * 10000;
                             let approxPowerStr = approxPower >= 100000 ? `~${Math.round(approxPower / 10000)}万` : `~${approxPower}`;
                             mapStats = `石${approxPowerStr}`;
@@ -7396,13 +7376,13 @@
                     mapGrid.appendChild(div);
                 });
 
+                // Update resource summary
                 document.getElementById('total-gold').innerText = tGold;
                 document.getElementById('total-rice').innerText = tRice;
                 document.getElementById('total-soldiers').innerText = tSoldiers;
                 document.getElementById('val-actions-left').innerText = acts;
                 document.getElementById('season-display').innerText = `${world.year}年目 ${world.month}月`;
 
-                // Riot Check (Visual Warning)
                 if (world.provinces.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
                     document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
                 }
@@ -7410,12 +7390,13 @@
                 // Update spy overview
                 sidebarView.renderSpyOverview();
             }
+        }
 
-            renderFactionSelect() {
-                const grid = document.getElementById('faction-grid');
-                grid.innerHTML = '';
+        class FactionSelectComponent extends Component {
+            render() {
+                this._container.innerHTML = '';
+                const getColor = this._state.getColor;
 
-                // Only show major factions in the selection screen to avoid clutter
                 const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
                 majorIds.forEach(id => {
                     const p = world.provinces.find(m => m.id === id);
@@ -7426,7 +7407,7 @@
                     div.className = 'faction-card';
                     div.innerHTML = `<div class="faction-name">${c.name}</div><div class="faction-desc">${p.name}<br>武${c.war} 知${c.int} 魅${c.cha}</div>`;
                     div.onclick = () => world.startGame(p.id);
-                    grid.appendChild(div);
+                    this._container.appendChild(div);
                 });
 
                 // Spectator Button
@@ -7436,7 +7417,37 @@
                 specDiv.style.border = '1px dashed #7f8c8d';
                 specDiv.innerHTML = `<div class="faction-name" style="color:#bdc3c7">不参加</div><div class="faction-desc">観戦モード</div>`;
                 specDiv.onclick = () => world.startGame(-1);
-                grid.appendChild(specDiv);
+                this._container.appendChild(specDiv);
+            }
+        }
+
+        class MapView {
+            constructor() {
+                this._mapGrid = null;
+                this._factionSelect = null;
+            }
+            /** Get faction display color */
+            getFactionColor(id) {
+                if (colors[id]) return colors[id];
+                let hash = id * 137;
+                let r = (hash % 127 + 127).toString(16).padStart(2, '0');
+                let g = ((hash >> 2) % 127 + 127).toString(16).padStart(2, '0');
+                let b = ((hash >> 4) % 127 + 127).toString(16).padStart(2, '0');
+                return `#${r}${g}${b}`;
+            }
+            get mapGrid() {
+                return this._mapGrid || (this._mapGrid = new MapGridComponent(document.getElementById('map-grid')));
+            }
+            get factionSelect() {
+                return this._factionSelect || (this._factionSelect = new FactionSelectComponent(document.getElementById('faction-grid')));
+            }
+
+            render() {
+                this.mapGrid.setState({ getColor: (id) => this.getFactionColor(id) });
+            }
+
+            renderFactionSelect() {
+                this.factionSelect.setState({ getColor: (id) => this.getFactionColor(id) });
             }
         }
 
