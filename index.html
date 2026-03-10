@@ -11162,6 +11162,66 @@
         // Vassal hierarchy helpers (delegate to Clan)
         // Combat Hierarchy Bonus: subordinates fighting with their master get morale boost
 
+        // --- Battle UI Components ---
+        class BattleResultComponent extends Component {
+            render() {
+                const { winner, detailLogs, onClose } = this._state;
+                const overlay = this._container;
+                const title = document.getElementById('br-title');
+                const content = document.getElementById('br-content');
+                const closeBtn = document.getElementById('br-close-btn');
+
+                let winnerName;
+                if (typeof winner === 'number') {
+                    winnerName = new Clan(winner).name;
+                } else if (winner === 'retreat_atk') {
+                    winnerName = '防衛軍 (敵退却)';
+                } else if (winner === 'retreat_def') {
+                    winnerName = '攻撃軍 (敵退却)';
+                } else {
+                    winnerName = '引き分け';
+                }
+                title.textContent = `${winnerName} の勝利！`;
+                if (detailLogs.length === 0) {
+                    content.innerHTML = "<div>特に特筆すべき損害なし</div>";
+                } else {
+                    content.innerHTML = detailLogs.map(l => `<div>• ${l}</div>`).join("");
+                }
+
+                closeBtn.onclick = onClose;
+                overlay.style.display = 'flex';
+            }
+        }
+
+        class AdvisorPanelComponent extends Component {
+            render() {
+                const { advisors, advisorLastSchemeDay, dayCount, autoPlay, isPlayerFaction } = this._state;
+                const panel = this._container;
+                const list = document.getElementById('advisor-list');
+                if (!advisors || advisors.length === 0) {
+                    panel.style.display = 'none';
+                    return;
+                }
+                panel.style.display = 'block';
+                let html = '';
+                advisors.forEach(adv => {
+                    let lastDay = advisorLastSchemeDay[adv.uid] || 0;
+                    let canScheme = (dayCount - lastDay) >= 1;
+                    let isPlayerSide = isPlayerFaction(adv.factionId);
+                    html += `<div style="display:flex; align-items:center; gap:4px; margin:2px 0; padding:2px; background:#333; border-radius:3px;">
+                            <span style="font-size:0.65em; color:${isPlayerSide ? '#3498db' : '#e74c3c'};">${isPlayerSide ? '味' : '敵'}</span>
+                            <span style="flex:1; color:${canScheme ? '#ecf0f1' : '#666'};">${adv.name}</span>
+                            <span style="color:#888; font-size:0.75em;">知${adv.int}</span>
+                            ${isPlayerSide && canScheme && !autoPlay ?
+                            `<button onclick="battleSystem.advisorScheme('${adv.uid}')" style="font-size:0.7em; padding:1px 4px; background:#8e44ad; color:#fff; border:none; border-radius:2px; cursor:pointer;">調略</button>` :
+                            `<span style="font-size:0.65em; color:#555;">${canScheme ? '' : '⏳'}</span>`
+                        }
+                        </div>`;
+                });
+                list.innerHTML = html;
+            }
+        }
+
         // --- Hex Battle System ---
         class HexGrid {
             constructor(containerId) {
@@ -11264,6 +11324,14 @@
                 this.autoPlay = false;
                 this.castleAdvisors = []; // Non-combatant busho acting from castle
                 this.advisorLastSchemeDay = {}; // {bushoUid: lastDay} for 1-per-day limit
+                this._battleResult = null;
+                this._advisorPanel = null;
+            }
+            get battleResult() {
+                return this._battleResult || (this._battleResult = new BattleResultComponent(document.getElementById('battle-result-overlay')));
+            }
+            get advisorPanel() {
+                return this._advisorPanel || (this._advisorPanel = new AdvisorPanelComponent(document.getElementById('castle-advisors')));
             }
 
             log(msg) {
@@ -12956,39 +13024,18 @@
                     this.closeBattle();
                     return;
                 }
-
-                const overlay = document.getElementById('battle-result-overlay');
-                const title = document.getElementById('br-title');
-                const content = document.getElementById('br-content');
-                const closeBtn = document.getElementById('br-close-btn');
-
-                let winnerName;
-                if (typeof winner === 'number') {
-                    winnerName = new Clan(winner).name;
-                } else if (winner === 'retreat_atk') {
-                    winnerName = '防衛軍 (敵退却)';
-                } else if (winner === 'retreat_def') {
-                    winnerName = '攻撃軍 (敵退却)';
-                } else {
-                    winnerName = '引き分け';
-                }
-                title.textContent = `${winnerName} の勝利！`;
-                if (detailLogs.length === 0) {
-                    content.innerHTML = "<div>特に特筆すべき損害なし</div>";
-                } else {
-                    content.innerHTML = detailLogs.map(l => `<div>• ${l}</div>`).join("");
-                }
-
-                closeBtn.onclick = () => {
-                    overlay.style.display = 'none';
-                    if (this.pendingCaptives && this.pendingCaptives.length > 0) {
-                        this.showNextCaptive();
-                    } else {
-                        this.closeBattle();
+                this.battleResult.setState({
+                    winner,
+                    detailLogs,
+                    onClose: () => {
+                        document.getElementById('battle-result-overlay').style.display = 'none';
+                        if (this.pendingCaptives && this.pendingCaptives.length > 0) {
+                            this.showNextCaptive();
+                        } else {
+                            this.closeBattle();
+                        }
                     }
-                };
-
-                overlay.style.display = 'flex';
+                });
             }
 
             showNextCaptive() {
@@ -13039,29 +13086,13 @@
 
             // Render castle advisor panel (non-combatant busho)
             renderAdvisors() {
-                let panel = document.getElementById('castle-advisors');
-                let list = document.getElementById('advisor-list');
-                if (!this.castleAdvisors || this.castleAdvisors.length === 0) {
-                    panel.style.display = 'none';
-                    return;
-                }
-                panel.style.display = 'block';
-                let html = '';
-                this.castleAdvisors.forEach(adv => {
-                    let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
-                    let canScheme = (this.dayCount - lastDay) >= 1;
-                    let isPlayerSide = this.isPlayerFaction(adv.factionId);
-                    html += `<div style="display:flex; align-items:center; gap:4px; margin:2px 0; padding:2px; background:#333; border-radius:3px;">
-                            <span style="font-size:0.65em; color:${isPlayerSide ? '#3498db' : '#e74c3c'};">${isPlayerSide ? '味' : '敵'}</span>
-                            <span style="flex:1; color:${canScheme ? '#ecf0f1' : '#666'};">${adv.name}</span>
-                            <span style="color:#888; font-size:0.75em;">知${adv.int}</span>
-                            ${isPlayerSide && canScheme && !this.autoPlay ?
-                            `<button onclick="battleSystem.advisorScheme('${adv.uid}')" style="font-size:0.7em; padding:1px 4px; background:#8e44ad; color:#fff; border:none; border-radius:2px; cursor:pointer;">調略</button>` :
-                            `<span style="font-size:0.65em; color:#555;">${canScheme ? '' : '⏳'}</span>`
-                        }
-                        </div>`;
+                this.advisorPanel.setState({
+                    advisors: this.castleAdvisors,
+                    advisorLastSchemeDay: this.advisorLastSchemeDay,
+                    dayCount: this.dayCount,
+                    autoPlay: this.autoPlay,
+                    isPlayerFaction: (fid) => this.isPlayerFaction(fid)
                 });
-                list.innerHTML = html;
             }
 
             // Castle advisor performs scheme (bribery)
