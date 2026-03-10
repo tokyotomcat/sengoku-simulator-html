@@ -6479,7 +6479,7 @@
                 this._state = {};
                 this._children = [];
                 this._parent = null;
-                this._listeners = {};
+                this._onStateChange = null;
             }
 
             // --- Parent-Child Hierarchy ---
@@ -6505,6 +6505,8 @@
                 this.render();
                 // Cascade re-render to all children
                 this._renderChildren();
+                // Notify controller of state change
+                if (this._onStateChange) this._onStateChange(this._state);
             }
 
             _renderChildren() {
@@ -6514,24 +6516,8 @@
                 });
             }
 
-            // --- Event Notification (bubbles up to parent) ---
-            on(event, fn) {
-                (this._listeners[event] ||= []).push(fn);
-                return this;
-            }
-
-            off(event, fn) {
-                if (this._listeners[event]) {
-                    this._listeners[event] = this._listeners[event].filter(f => f !== fn);
-                }
-            }
-
-            emit(event, data) {
-                // Fire own listeners
-                this._listeners[event]?.forEach(fn => fn(data));
-                // Bubble up to parent
-                if (this._parent) this._parent.emit(event, data);
-            }
+            // --- State Change Notification ---
+            set onStateChange(fn) { this._onStateChange = fn; }
 
             render() { }
         }
@@ -6673,7 +6659,7 @@
                             <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${new Officer(c.uid).loyalty}</span>
                         </div>
                     `;
-                    div.onclick = () => this.emit('busho:selected', { uid: c.uid, province: p });
+                    div.onclick = () => { if (this.onBushoSelected) this.onBushoSelected(c.uid, p); };
                     this._container.appendChild(div);
 
                     let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
@@ -6873,7 +6859,7 @@
                             <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb}</span> <span>兵${c.soldiers}</span>
                         </div>
                     `;
-                    div.onclick = () => this.emit('busho:selected', { uid: c.uid });
+                    div.onclick = () => { if (this.onBushoSelected) this.onBushoSelected(c.uid); };
                     this._container.appendChild(div);
 
                     let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
@@ -7564,8 +7550,8 @@
                         document.getElementById('sidebar-busho-section'),
                         document.getElementById('sidebar-busho-count')
                     );
-                    // Child emits 'busho:selected', parent handles it
-                    comp.on('busho:selected', ({ uid, province }) => this.select(uid, province));
+                    // Handler endpoint: parent assigns handler
+                    comp.onBushoSelected = (uid, province) => this.select(uid, province);
                     return comp;
                 });
             }
@@ -8159,7 +8145,7 @@
             get modalBushoList() {
                 return this._ensureChild('_modalBushoList', () => {
                     const comp = new ModalBushoListComponent(document.getElementById('busho-list-container'));
-                    comp.on('busho:selected', ({ uid }) => this.select(uid));
+                    comp.onBushoSelected = (uid) => this.select(uid);
                     return comp;
                 });
             }
