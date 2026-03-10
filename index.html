@@ -3942,6 +3942,85 @@
         };
         // --- TACTICAL_MAPS_END ---
 
+        // ===== Game Configuration Constants =====
+        const CONFIG = {
+            ACTION_COST: {
+                FARM: 20,
+                COMMERCE: 20,
+                TRAIN: 15,
+                FORTIFY: 40,
+                SPY: 20,
+                SEARCH: 10,
+                COUNTER_SPY: 10,
+                REWARD: 50,
+                RECRUIT_ASHIGARU: 3,
+                RECRUIT_PEASANT: 1,
+                RECRUIT_POP: 100,
+                SABOTAGE: 500,
+                ALLIANCE: 150,
+                VASSALIZE: 200,
+                BRIBE_BATTLE: 20,
+            },
+            EQUIP_COST: {
+                GUN: 8,
+                BOW: 3,
+                HORSE: 5,
+            },
+            DIPLOMACY: {
+                REL_VASSAL_SUCCESSION: -30,
+                REL_VASSAL_REVOLT: -30,
+                REL_CONFISCATE: -20,
+                REL_DEMOTE: -15,
+                REL_LAND_GRANT: 20,
+                REL_SUBORDINATE_ASSIGN: 50,
+                REL_BRIBE_SUCCESS: 60,
+                REL_BRIBE_LOYALTY_LOSS: -5,
+                REL_ALLIANCE: 50,
+                REL_GIFT: 30,
+                REL_SURRENDER: 90,
+                REL_TRAINING: 5,
+                REL_REWARD: 10,
+            },
+            BATTLE: {
+                VISION_DAY: 5,
+                VISION_NIGHT: 2,
+                FOG_PENALTY: 2,
+                COLLAPSE_HP: 10,
+                LOOT_HP_DANGER: 30,
+                DELAY_NEXT_UNIT: 300,
+                DELAY_ATTACK: 500,
+                DELAY_VICTORY: 1000,
+                BRIBE_COST: 20,
+                WARTIME_COST_MULT: 2,
+            },
+            EVENTS: {
+                DESERTION_CHANCE: 0.07,
+                REVOLT_CHANCE: 0.1,
+                BETRAYAL_CHANCE: 0.05,
+                DAIMYO_DEATH_CHANCE: 0.03,
+                EPIDEMIC_CHANCE: 0.05,
+                FAMINE_CHANCE: 0.05,
+                DISCOVERY_CHANCE: 0.07,
+                REINFORCEMENT_CHANCE: 0.3,
+                RETREAT_CHANCE: 0.5,
+                SEARCH_BASE_RATE: 0.2,
+                SEARCH_INT_BONUS: 0.6,
+                TYPHOON_CHANCE: 0.07,
+                HARVEST_CHANCE: 0.07,
+                TEA_CEREMONY_CHANCE: 0.03,
+                SPY_DISCOVERY_CHANCE: 0.05,
+                RONIN_WANDER_CHANCE: 0.2,
+            },
+            AI: {
+                LOW_GOLD: 10,
+                MIN_SOLDIERS_DISBAND: 30,
+                MIN_SOLDIERS_ATTACK: 10,
+                LOW_MORALE: 50,
+                GOOD_MORALE: 80,
+                MIN_ATTACK_FORCE: 300,
+            },
+        };
+
         let PLAYER_ID = 99;
         const colors = { 99: '#3498db', 0: '#e74c3c', 1: '#9b59b6', 2: '#e67e22', 3: '#1abc9c', 4: '#f1c40f', 5: '#34495e', 6: '#d35400', 7: '#c0392b', 8: '#27ae60' };
 
@@ -5983,7 +6062,7 @@
                         if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
                             vassal.overlord = null;
                             this._removeAlliance(vassal, this);
-                            vassalDaimyo.modRelation(successor.id, -30);
+                            vassalDaimyo.modRelation(successor.id, CONFIG.DIPLOMACY.REL_VASSAL_SUCCESSION);
                             result.independents.push(vassal);
                         }
                     });
@@ -6618,20 +6697,20 @@
                 { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
                 { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
                 { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
-                { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
-                { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
-                { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: '金10' },
+                { id: 'reward', label: '恩賞', icon: '🏆', cost: `金${CONFIG.ACTION_COST.REWARD}` },
+                { id: 'search', label: '尋出', icon: '🔍', cost: `金${CONFIG.ACTION_COST.SEARCH}` },
+                { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: `金${CONFIG.ACTION_COST.COUNTER_SPY}` },
                 { id: 'assign', label: '配属', icon: '📋', cost: '-' },
                 { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
             ];
             static MILITARY = [
-                { id: 'recruit', label: '徴兵', icon: '💂', costFn: (inBattle) => inBattle ? '金60' : '金30' },
+                { id: 'recruit', label: '徴兵', icon: '💂', costFn: (inBattle) => inBattle ? `金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU * 20 * CONFIG.BATTLE.WARTIME_COST_MULT}` : `金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU * 20}` },
                 { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
-                { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
+                { id: 'train', label: '訓練', icon: '⚔️', cost: `金${CONFIG.ACTION_COST.TRAIN}` },
                 { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
                 { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
-                { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
-                { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
+                { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: `金${CONFIG.EQUIP_COST.BOW}` },
+                { id: 'fortify', label: '普請', icon: '🧱', cost: `金${CONFIG.ACTION_COST.FORTIFY}` },
                 { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
             ];
             static WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
@@ -6923,8 +7002,8 @@
                         html = `
                             <div class="action-desc">徴兵 残枠:${room}</div>
                             <div style="display:flex; gap:4px; margin-bottom:4px;">
-                                <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="world.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金1/人</button>
-                                <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="world.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金3/人</button>
+                                <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="world.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人</button>
+                                <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="world.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人</button>
                             </div>
                             <div class="action-controls">
                                 <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
@@ -6960,11 +7039,11 @@
                     }
                 }
                 else if (cmd === 'train') {
-                    html = `<div class="action-desc">訓練 (金15) 兵忠・練度向上</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
+                    html = `<div class="action-desc">訓練 (金${CONFIG.ACTION_COST.TRAIN}) 兵忠・練度向上</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
                     html += '<input type="hidden" id="amount-slider" value="1">';
                 }
                 else if (cmd === 'fortify') {
-                    html = `<div class="action-desc">普請 (金40) 防御強化</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
+                    html = `<div class="action-desc">普請 (金${CONFIG.ACTION_COST.FORTIFY}) 防御強化</div><button class="confirm-btn" onclick="actionController.execute()">実行</button>`;
                     html += '<input type="hidden" id="amount-slider" value="1">';
                 }
                 else if (cmd === 'equip') {
@@ -6993,15 +7072,15 @@
                     `;
                 }
                 else if (cmd === 'bribe') {
-                    html = `<div class="action-desc">引抜工作 (金500) - 最適な担当者が自動実行</div>
+                    html = `<div class="action-desc">引抜工作 (金${CONFIG.ACTION_COST.SABOTAGE}) - 最適な担当者が自動実行</div>
                             <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                             <input type="hidden" id="amount-slider" value="1">`;
                 }
                 else if (cmd === 'buy_gun') {
-                    let max = Math.floor(p.gold / 8);
-                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(鉄砲1=金8)</span>'; }
+                    let max = Math.floor(p.gold / CONFIG.EQUIP_COST.GUN);
+                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(鉄砲1=金${CONFIG.EQUIP_COST.GUN})</span>'; }
                     else {
-                        html = `<div class="action-desc">鉄砲購入 (金8/1) 最大${max}丁</div>
+                        html = `<div class="action-desc">鉄砲購入 (金${CONFIG.EQUIP_COST.GUN}/1) 最大${max}丁</div>
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bg').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-bg">1</span></span>
@@ -7010,10 +7089,10 @@
                     }
                 }
                 else if (cmd === 'buy_bow') {
-                    let max = Math.floor(p.gold / 3);
-                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(弓矢1=金3)</span>'; }
+                    let max = Math.floor(p.gold / CONFIG.EQUIP_COST.BOW);
+                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(弓矢1=金${CONFIG.EQUIP_COST.BOW})</span>'; }
                     else {
-                        html = `<div class="action-desc">弓矢購入 (金3/1) 最大${max}張</div>
+                        html = `<div class="action-desc">弓矢購入 (金${CONFIG.EQUIP_COST.BOW}/1) 最大${max}張</div>
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bb').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-bb">1</span></span>
@@ -7022,10 +7101,10 @@
                     }
                 }
                 else if (cmd === 'buy_horse') {
-                    let max = Math.floor(p.gold / 5);
-                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(騎馬1=金5)</span>'; }
+                    let max = Math.floor(p.gold / CONFIG.EQUIP_COST.HORSE);
+                    if (max < 1) { html = '<span style="color:#e74c3c">金不足(騎馬1=金${CONFIG.EQUIP_COST.HORSE})</span>'; }
                     else {
-                        html = `<div class="action-desc">騎馬購入 (金5/1) 最大${max}頭</div>
+                        html = `<div class="action-desc">騎馬購入 (金${CONFIG.EQUIP_COST.HORSE}/1) 最大${max}頭</div>
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-bh').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-bh">1</span></span>
@@ -7101,10 +7180,10 @@
                 }
                 else if (cmd === 'search') {
                     if (p.gold < 10) {
-                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
+                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金${CONFIG.ACTION_COST.SEARCH})</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
                     } else {
                         html = `
-                            <div class="action-desc">尋出 (金10)</div>
+                            <div class="action-desc">尋出 (金${CONFIG.ACTION_COST.SEARCH})</div>
                             <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">未発見の武将を探します。（成功率は知略依存）</div>
                             <input type="hidden" id="amount-slider" value="10">
                             <div style="text-align:right"><button class="confirm-btn" onclick="actionController.execute()">実行</button></div>
@@ -7113,10 +7192,10 @@
                 }
                 else if (cmd === 'counter_spy') {
                     if (p.gold < 10) {
-                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金10)</div><div style="text-align:right"><button class="confirm-btn" disabled>防諜</button></div>`;
+                        html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金${CONFIG.ACTION_COST.COUNTER_SPY})</div><div style="text-align:right"><button class="confirm-btn" disabled>防諜</button></div>`;
                     } else {
                         html = `
-                            <div class="action-desc">🛡️ 防諜 (金10)</div>
+                            <div class="action-desc">🛡️ 防諜 (金${CONFIG.ACTION_COST.COUNTER_SPY})</div>
                             <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">領内の敵密偵を探索します。（成功率は知略依存）</div>
                             <div style="text-align:right"><button class="confirm-btn" onclick="spyController.counterEspionage(${p.id})">実行</button></div>
                         `;
@@ -7489,7 +7568,7 @@
                         </div>`;
                     } else {
                         html += `<div class="cmd-btn" onclick="spyController.deploy(${targetP.id})">
-                            <span class="cmd-icon">\ud83d\udd75\ufe0f</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金20</span>
+                            <span class="cmd-icon">\ud83d\udd75\ufe0f</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金${CONFIG.ACTION_COST.SPY}</span>
                         </div>`;
                     }
                     html += '</div>';
@@ -7720,7 +7799,7 @@
                 } else if (diploType === 'alliance') {
                     html = `
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (同盟)</div>
-                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金150)</div>
+                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金${CONFIG.ACTION_COST.ALLIANCE})</div>
                         <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" onclick="diplomacyController.execute('alliance')">使者を送る</button>`;
                 } else if (diploType === 'vassalize') {
                     let playerPower = 0, targetPower = 0;
@@ -7734,7 +7813,7 @@
                     let chanceColor = ratio >= 3 ? '#2ecc71' : ratio >= 2 ? '#f39c12' : '#e74c3c';
                     html = `
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName} (臣従)</div>
-                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">臣従要求: 相手勢力を従属させる (金200)</div>
+                        <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">臣従要求: 相手勢力を従属させる (金${CONFIG.ACTION_COST.VASSALIZE})</div>
                         <div style="font-size:0.75em; margin-bottom:4px;">兵力比: ${playerPower} vs ${targetPower} → 成功率: <span style="color:${chanceColor};font-weight:bold;">${chance}</span></div>
                         <button class="cmd-btn" style="width:100%; padding:4px; background:#8e44ad; color:#fff;" onclick="diplomacyController.execute('vassalize')">使者を送る</button>`;
                 } else {
@@ -8084,18 +8163,18 @@
                         { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
                         { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
                         { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
-                        { id: 'reward', label: '恩賞', icon: '🏆', cost: '金50' },
-                        { id: 'search', label: '尋出', icon: '🔍', cost: '金10' },
+                        { id: 'reward', label: '恩賞', icon: '🏆', cost: `金${CONFIG.ACTION_COST.REWARD}` },
+                        { id: 'search', label: '尋出', icon: '🔍', cost: `金${CONFIG.ACTION_COST.SEARCH}` },
                     ];
                 } else if (tabId === 'military') {
                     cmds = [
-                        { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? '金60+人 ※戦時' : '金30+人' },
+                        { id: 'recruit', label: '徴兵', icon: '💂', cost: bushoInBattle ? `金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU * 20 * CONFIG.BATTLE.WARTIME_COST_MULT}+人 ※戦時` : `金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU * 20}+人` },
                         { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
-                        { id: 'train', label: '訓練', icon: '⚔️', cost: '金15' },
+                        { id: 'train', label: '訓練', icon: '⚔️', cost: `金${CONFIG.ACTION_COST.TRAIN}` },
                         { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫消費' },
                         { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
-                        { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: '金3' },
-                        { id: 'fortify', label: '普請', icon: '🧱', cost: '金40' },
+                        { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: `金${CONFIG.EQUIP_COST.BOW}` },
+                        { id: 'fortify', label: '普請', icon: '🧱', cost: `金${CONFIG.ACTION_COST.FORTIFY}` },
                         { id: 'move', label: '出陣/移動', icon: '🚩', cost: '兵糧持参' },
                     ];
                 }
@@ -8243,7 +8322,7 @@
 
                 // 1. Typhoon (Summer/Autumn)
                 if (isSummer || isAutumn) {
-                    if (Math.random() < 0.07) {
+                    if (Math.random() < CONFIG.EVENTS.TYPHOON_CHANCE) {
                         let target = world.provinces[Math.floor(Math.random() * world.provinces.length)];
                         let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
                         let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
@@ -8262,7 +8341,7 @@
 
                 // 2. Epidemic (Winter)
                 if (isWinter) {
-                    if (Math.random() < 0.05) {
+                    if (Math.random() < CONFIG.EVENTS.EPIDEMIC_CHANCE) {
                         let target = world.provinces[Math.floor(Math.random() * world.provinces.length)];
                         let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
                         let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
@@ -8287,7 +8366,7 @@
 
                 // 3. Bumper Harvest (Autumn)
                 if (isAutumn) {
-                    if (Math.random() < 0.07) {
+                    if (Math.random() < CONFIG.EVENTS.HARVEST_CHANCE) {
                         log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
                         world.provinces.forEach(p => {
                             p.rice += Math.floor(p.power * 0.5);
@@ -8299,11 +8378,11 @@
 
                 // 4. Tea Ceremony (Spring)
                 if (isSpring) {
-                    if (Math.random() < 0.03) {
+                    if (Math.random() < CONFIG.EVENTS.TEA_CEREMONY_CHANCE) {
                         log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
                         world.provinces.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
                             let d = Clan.daimyoOf(p.factionId);
-                            if (d) new Officer(c.uid).modRelation(d.uid, 5);
+                            if (d) new Officer(c.uid).modRelation(d.uid, CONFIG.DIPLOMACY.REL_TRAINING);
                             c.morale = Math.min(100, (c.morale || 50) + 3);
                         }));
                     }
@@ -8312,7 +8391,7 @@
                 // 5. Riots (Autumn/Winter)
                 if (isAutumn || isWinter) {
                     world.provinces.forEach(p => {
-                        if (p.civil_loyalty < 40 && Math.random() < 0.1) {
+                        if (p.civil_loyalty < 40 && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
                             let mobCount = Math.floor(p.population * 0.1);
                             let unitCount = 3 + Math.floor(Math.random() * 3);
                             let soldiersPerUnit = Math.floor(mobCount / unitCount);
@@ -8377,7 +8456,7 @@
                         }
                         payingProv.gold -= spy.cost;
                         spy.turnsActive++;
-                        if (Math.random() < 0.05) {
+                        if (Math.random() < CONFIG.EVENTS.SPY_DISCOVERY_CHANCE) {
                             delete world.spies[pid];
                             log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
                         }
@@ -8402,7 +8481,7 @@
                         if (targetP && targetP.factionId !== spy.factionId) {
                             targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
                         }
-                        if (Math.random() < 0.05) {
+                        if (Math.random() < CONFIG.EVENTS.SPY_DISCOVERY_CHANCE) {
                             delete world.enemySpies[pid];
                             if (targetP && targetP.factionId === PLAYER_ID) {
                                 log(`⚠️ ${targetP.name}で${new Clan(spy.factionId).name}の密偵が発覚！追放しました`, 'warning');
@@ -8499,7 +8578,7 @@
                                 if (p.factionId == overlordId) p.allies = p.allies.filter(id => id != fid);
                             });
                         }
-                        new Officer(vassalDaimyo.uid).modRelation(overlordDaimyo.uid, -30);
+                        new Officer(vassalDaimyo.uid).modRelation(overlordDaimyo.uid, CONFIG.DIPLOMACY.REL_VASSAL_REVOLT);
                         if (parseInt(overlordId) === PLAYER_ID) {
                             log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
                         } else if (parseInt(fid) === PLAYER_ID) {
@@ -8585,7 +8664,7 @@
                 // Ronin Wandering AI
                 world.officers.forEach(c => {
                     if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
-                        if (Math.random() < 0.2) {
+                        if (Math.random() < CONFIG.EVENTS.RONIN_WANDER_CHANCE) {
                             const adj = PROVINCES[c.location];
                             if (adj && adj.length > 0) {
                                 const targetProv = adj[Math.floor(Math.random() * adj.length)];
@@ -8675,8 +8754,8 @@
                 if (!busho) return;
                 const sourceP = world.provinces.find(pp => new Province(pp.id).commanders.some(c => c.uid === busho.uid));
                 if (!sourceP) return;
-                if (sourceP.gold < 20) { alert('資金が不足しています (必要: 金20)'); return; }
-                sourceP.gold -= 20;
+                if (sourceP.gold < CONFIG.ACTION_COST.SPY) { alert(`資金が不足しています (必要: 金${CONFIG.ACTION_COST.SPY})`); return; }
+                sourceP.gold -= CONFIG.ACTION_COST.SPY;
                 if (!world.spies) world.spies = {};
                 world.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
                 busho.acted = true;
@@ -8701,8 +8780,8 @@
                 if (!busho) return;
                 const p = world.provinces.find(pp => pp.id === provinceId);
                 if (!p || p.factionId !== PLAYER_ID) return;
-                if (p.gold < 10) { alert('資金が不足しています (必要: 金10)'); return; }
-                p.gold -= 10;
+                if (p.gold < CONFIG.ACTION_COST.COUNTER_SPY) { alert(`資金が不足しています (必要: 金${CONFIG.ACTION_COST.COUNTER_SPY})`); return; }
+                p.gold -= CONFIG.ACTION_COST.COUNTER_SPY;
                 busho.acted = true;
                 let detectChance = Math.min(80, 20 + busho.int * 0.5);
                 let detected = Math.random() * 100 < detectChance;
@@ -9259,14 +9338,14 @@
                     else if (bestAction.type === 'farm') {
                         let hidenBonus = 1 + ((p.hiden || 0) / 200);
                         let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('farm') * hidenBonus);
-                        p.gold -= 20; p.power += gain; actor.acted = true;
+                        p.gold -= CONFIG.ACTION_COST.FARM; p.power += gain; actor.acted = true;
                         log(`[AI] ${actor.name} が開墾を実行(石高 + ${gain})`, 'info');
                         mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'commerce') {
                         let hidenBonus = 1 + ((p.hiden || 0) / 200);
                         let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('commerce') * hidenBonus);
-                        p.gold -= 20; p.commerce += gain; actor.acted = true;
+                        p.gold -= CONFIG.ACTION_COST.COMMERCE; p.commerce += gain; actor.acted = true;
                         log(`[AI] ${actor.name} が商業発展を実行(商値 + ${gain})`, 'info');
                         mapView.render(); // LIVE UPDATE
                     }
@@ -9294,7 +9373,7 @@
                         }
                     }
                     else if (bestAction.type === 'train') {
-                        p.gold -= 15;
+                        p.gold -= CONFIG.ACTION_COST.TRAIN;
                         actor.war = Math.min(100, actor.war + 2);
                         actor.morale = Math.min(100, actor.morale + 5);
                         actor.proficiency.inf = Math.min(100, actor.proficiency.inf + 5);
@@ -9305,7 +9384,7 @@
                         mapView.render();
                     }
                     else if (bestAction.type === 'fortify') {
-                        p.gold -= 40;
+                        p.gold -= CONFIG.ACTION_COST.FORTIFY;
                         let gain = Math.floor(actor.war / 5) + Math.floor(actor.int / 10);
                         p.defense = Math.min(999, p.defense + gain);
                         actor.acted = true;
@@ -9340,10 +9419,10 @@
                         }
                     }
                     else if (bestAction.type === 'search') {
-                        p.gold -= 10;
+                        p.gold -= CONFIG.ACTION_COST.SEARCH;
                         actor.acted = true;
                         const hiddenBushos = world.officers.filter(hb => hb.location === p.id && hb.status === 'alive' && hb.age >= 15 && !hb.isDiscovered);
-                        const successRate = 0.2 + (actor.int / 100) * 0.6;
+                        const successRate = CONFIG.EVENTS.SEARCH_BASE_RATE + (actor.int / 100) * CONFIG.EVENTS.SEARCH_INT_BONUS;
                         if (hiddenBushos.length > 0 && Math.random() < successRate) {
                             const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
                             found.isDiscovered = true;
@@ -9415,7 +9494,7 @@
                         mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'reward') {
-                        p.gold -= 50;
+                        p.gold -= CONFIG.ACTION_COST.REWARD;
                         let leader = Clan.daimyoOf(p.factionId);
                         let bonus = 0;
                         if (leader) {
@@ -9480,7 +9559,7 @@
                     }
                     else if (bestAction.type === 'bribe') {
                         let { target, province } = bestAction.data;
-                        p.gold -= 500;
+                        p.gold -= CONFIG.ACTION_COST.SABOTAGE;
 
                         let dist = world.getProvinceDistance(p.id, province.id);
                         let delay = Math.max(1, dist);
@@ -9619,7 +9698,7 @@
                                     } else {
                                         // Stay: Relation resets towards new leader (gov)
                                         // Gov becomes new factionId/leader
-                                        new Officer(sub.uid).modRelation(gov.uid, 50);
+                                        new Officer(sub.uid).modRelation(gov.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
                                         // Faction update handled by province flip
                                         officerService.changeFaction(sub, gov.factionId);
                                     }
@@ -9657,7 +9736,7 @@
                                     p.factionId = bestTarget.factionId; // Province Flip
 
                                     let newBoss = Clan.daimyoOf(bestTarget.factionId);
-                                    if (newBoss) new Officer(c.uid).modRelation(newBoss.uid, 50);
+                                    if (newBoss) new Officer(c.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
 
                                     c.isDaimyo = false;
                                     officerService.changeFaction(c, bestTarget.factionId); // Governor joins new faction
@@ -9714,7 +9793,7 @@
                                 if (bestTarget) {
                                     // Defect
                                     let newBoss = Clan.daimyoOf(bestTarget.factionId);
-                                    if (newBoss) new Officer(c.uid).modRelation(newBoss.uid, 50);
+                                    if (newBoss) new Officer(c.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
 
                                     c.isDaimyo = false;
                                     officerService.changeFaction(c, bestTarget.factionId);
@@ -9882,19 +9961,19 @@
                             targetP.factionId = toFaction;
                             officerService.changeFaction(targetBusho, toFaction);
                             let newDaimyo = Clan.daimyoOf(toFaction);
-                            if (newDaimyo) new Officer(targetBusho.uid).modRelation(newDaimyo.uid, 60);
+                            if (newDaimyo) new Officer(targetBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
                         } else {
                             officerService.changeFaction(targetBusho, toFaction);
                             officerService.move(targetBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
                             let newDaimyo = Clan.daimyoOf(toFaction);
-                            if (newDaimyo) new Officer(targetBusho.uid).modRelation(newDaimyo.uid, 60);
+                            if (newDaimyo) new Officer(targetBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
                         }
                     } else {
                         if (toFaction === PLAYER_ID) {
                             log(`[調略失敗] 報告によれば、${targetBusho.name} は当家の誘いを撥ね退けたようです。`, 'warning');
                         }
                         let targetBoss = Clan.daimyoOf(fromFaction);
-                        if (targetBoss) new Officer(targetBusho.uid).modRelation(targetBoss.uid, -5);
+                        if (targetBoss) new Officer(targetBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
                     }
                 }
             }
@@ -10024,7 +10103,7 @@
                         });
                         let myDaimyo = Clan.daimyoOf(toFaction);
                         let theirDaimyo = Clan.daimyoOf(fromFaction);
-                        if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, 50);
+                        if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_ALLIANCE);
                     } else {
                         log(`[同盟拒否] ${new Clan(fromFaction).name} に同盟を拒否されました。`, 'warning');
                     }
@@ -10054,7 +10133,7 @@
                             });
                             let myDaimyo = Clan.daimyoOf(toFaction);
                             let theirDaimyo = Clan.daimyoOf(fromFaction);
-                            if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, 30);
+                            if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_GIFT);
                         }
                     } else {
                         log(`[臣従拒否] ${new Clan(fromFaction).name} に臣従を拒否されました。`, 'warning');
@@ -10091,10 +10170,10 @@
                             officerService.move(senderBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
                         }
                         let newDaimyo = Clan.daimyoOf(toFaction);
-                        if (newDaimyo) new Officer(senderBusho.uid).modRelation(newDaimyo.uid, 60);
+                        if (newDaimyo) new Officer(senderBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
                     } else {
                         let targetBoss = Clan.daimyoOf(fromFaction);
-                        if (targetBoss) new Officer(senderBusho.uid).modRelation(targetBoss.uid, -5);
+                        if (targetBoss) new Officer(senderBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
                     }
                 }
 
@@ -10151,8 +10230,8 @@
                 sA.acted = true;
                 if (officerRepository.inBattle(sA)) sA.wartimeActed = true;
                 if (type === 'alliance') {
-                    if (sP.gold < 150) { alert("\u8cc7\u91d1\u4e0d\u8db3(\u91d1150\u5fc5\u8981)"); sA.acted = false; return; }
-                    sP.gold -= 150;
+                    if (sP.gold < CONFIG.ACTION_COST.ALLIANCE) { alert(`\u8cc7\u91d1\u4e0d\u8db3(\u91d1${CONFIG.ACTION_COST.ALLIANCE}\u5fc5\u8981)`); sA.acted = false; return; }
+                    sP.gold -= CONFIG.ACTION_COST.ALLIANCE;
                     let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
                     world.queueMail({ type: 'alliance_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: {} }, delay);
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
@@ -10168,7 +10247,7 @@
                     log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${new Clan(diploTarget.province.factionId).name}) \u3078\u8d08\u7269\u3092\u5c4a\u3051\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
                 } else if (type === 'vassalize') {
                     if (sP.gold < 200) { alert("\u8cc7\u91d1\u4e0d\u8db3(\u91d1200\u5fc5\u8981)"); sA.acted = false; return; }
-                    sP.gold -= 200;
+                    sP.gold -= CONFIG.ACTION_COST.VASSALIZE;
                     let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
                     world.queueMail({ type: 'vassalize_req', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: {} }, delay);
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
@@ -10212,7 +10291,7 @@
                     if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
                 });
                 let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, 10);
+                if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, CONFIG.DIPLOMACY.REL_REWARD);
                 let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
                 log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
                 const panel = document.getElementById('sidebar-action-area');
@@ -10256,7 +10335,7 @@
                 p.factionId = PLAYER_ID;
                 if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
                 let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, -20);
+                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_CONFISCATE);
                 let vName = new Clan(vassalFactionId).name;
                 let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
                 log(`\u26a1\u3010\u6ca1\u53ce\u3011${p.name}\u3092${vName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
@@ -10292,7 +10371,7 @@
                     world.alliances = world.alliances.filter(a => !((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)));
                     world.provinces.forEach(p => { if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId); });
                 }
-                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, -15);
+                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_DEMOTE);
                 let vName = world.factions[vassalFactionId] ? world.factions[vassalFactionId].name : '?\u5bb6';
                 delete world.factions[vassalFactionId];
                 log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${vName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
@@ -10334,7 +10413,7 @@
                 p.allies = p.allies.filter(id => id !== oldFaction);
                 if (!p.allies.includes(oldFaction)) p.allies.push(oldFaction);
                 let vassalDaimyo = Clan.daimyoOf(vassalFactionId);
-                if (vassalDaimyo) { let playerDaimyo = Clan.daimyoOf(PLAYER_ID); if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, 20); }
+                if (vassalDaimyo) { let playerDaimyo = Clan.daimyoOf(PLAYER_ID); if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_LAND_GRANT); }
                 let vName = new Clan(vassalFactionId).name;
                 if (movedNames.length > 0) { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${movedNames.join('\u3001')}\u306f${nearestOwn.name}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
                 else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
@@ -10540,7 +10619,7 @@
                     // Also set factionId
                     rebels.forEach(r => {
                         officerService.changeFaction(r, newFactionId);
-                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, 90);
+                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, CONFIG.DIPLOMACY.REL_SURRENDER);
                     });
 
                     log(`${p.name} は完全に制圧され、${governor.name} が独立しました！(忠義の士なし)`, 'danger');
@@ -10601,7 +10680,7 @@
                     // Update rebel faction membership (no location change)
                     defenderList.forEach(r => {
                         officerService.changeFaction(r, newRebelFactionId);
-                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, 90);
+                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, CONFIG.DIPLOMACY.REL_SURRENDER);
                     });
 
                     // Loyalists keep oldFactionId and stay at p.id
@@ -10745,15 +10824,15 @@
                     log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
                 }
                 else if (uiState.pendingCommand === 'search') {
-                    if (p.gold < 10) { alert("資金が足りません。"); return; }
-                    p.gold -= 10;
+                    if (p.gold < CONFIG.ACTION_COST.SEARCH) { alert("資金が足りません。"); return; }
+                    p.gold -= CONFIG.ACTION_COST.SEARCH;
                     busho.acted = true;
 
                     // Find undiscovered bushos in this province
                     const hiddenBushos = world.officers.filter(c => c.location === p.id && c.status === 'alive' && c.age >= 15 && !c.isDiscovered);
 
                     // Base chance is 20% + up to 60% based on intelligence
-                    const successRate = 0.2 + (busho.int / 100) * 0.6;
+                    const successRate = CONFIG.EVENTS.SEARCH_BASE_RATE + (busho.int / 100) * CONFIG.EVENTS.SEARCH_INT_BONUS;
 
                     if (hiddenBushos.length > 0 && Math.random() < successRate) {
                         // Pick a random hidden busho
@@ -10768,10 +10847,10 @@
                     let isPeasant = world.recruitType === 'peasant';
                     // Wartime cost penalty: 2x gold
                     let isWartime = officerRepository.inBattle(busho);
-                    let baseGoldPerUnit = isPeasant ? 1 : 3;
-                    let goldMultiplier = isWartime ? baseGoldPerUnit * 2 : baseGoldPerUnit;
+                    let baseGoldPerUnit = isPeasant ? CONFIG.ACTION_COST.RECRUIT_PEASANT : CONFIG.ACTION_COST.RECRUIT_ASHIGARU;
+                    let goldMultiplier = isWartime ? baseGoldPerUnit * CONFIG.BATTLE.WARTIME_COST_MULT : baseGoldPerUnit;
                     const cost = val * goldMultiplier;
-                    const popCost = val * 100;
+                    const popCost = val * CONFIG.ACTION_COST.RECRUIT_POP;
 
                     let currentSoldiers = new Province(p.id).clanCommanders(p.factionId).reduce((s, c) => s + c.soldiers, 0);
                     let cap = isWartime ? Math.floor(p.power * 2 / 3) : p.power * 2;
@@ -10940,7 +11019,7 @@
                 else if (uiState.pendingCommand === 'fortify') {
                     if (p.gold < 40) { alert("金不足"); return; }
                     let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
-                    p.gold -= 40; p.defense = Math.min(999, p.defense + gain); busho.acted = true;
+                    p.gold -= CONFIG.ACTION_COST.FORTIFY; p.defense = Math.min(999, p.defense + gain); busho.acted = true;
                     log(`${busho.name}: 普請実施 (城防御 + ${gain}, 金 - 40)`, 'success');
                 }
                 else if (uiState.pendingCommand === 'kufu') {
@@ -10977,8 +11056,8 @@
                     log(`${busho.name}: 開墾(投資${cost}) 石高 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
                 }
                 else if (uiState.pendingCommand === 'train') {
-                    if (p.gold < 15) { alert("金不足"); return; }
-                    p.gold -= 15;
+                    if (p.gold < CONFIG.ACTION_COST.TRAIN) { alert("金不足"); return; }
+                    p.gold -= CONFIG.ACTION_COST.TRAIN;
                     busho.war = Math.min(100, busho.war + 2);
                     let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (busho.morale || 50) / 100)));
                     busho.morale = Math.min(100, busho.morale + loyaltyBonus);
@@ -12044,8 +12123,8 @@
                 if (this.fastForward) return;
 
                 // Determine Fog of War vision radius
-                let visionRadius = (this.timePhase === 'Night') ? 2 : 5;
-                if (this.weather === '霧') visionRadius = Math.max(1, visionRadius - 2);
+                let visionRadius = (this.timePhase === 'Night') ? CONFIG.BATTLE.VISION_NIGHT : CONFIG.BATTLE.VISION_DAY;
+                if (this.weather === '霧') visionRadius = Math.max(1, visionRadius - CONFIG.BATTLE.FOG_PENALTY);
 
                 // Clear all units from grid visually
                 this.gridRenderer.clearAllUnits();
@@ -12177,7 +12256,7 @@
                                 } else {
                                     this.log(`${u.busho.name}: 物資枯湇により兵忠低下・脱走！`);
                                     u.hp = Math.floor(u.hp * 0.7);
-                                    if (u.hp < 10) u.hp = 0; // Collapse
+                                    if (u.hp < CONFIG.BATTLE.COLLAPSE_HP) u.hp = 0; // Collapse
                                 }
                             }
                         }
@@ -12197,7 +12276,7 @@
                         if (this.isPlayerFaction(adv.factionId) && !this.autoPlay) return; // Player controls manually
                         let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
                         if ((this.dayCount - lastDay) < 1) return; // Cooldown
-                        if (Math.random() > 0.3) return; // 30% chance each eligible turn
+                        if (Math.random() > CONFIG.EVENTS.REINFORCEMENT_CHANCE) return; // 30% chance each eligible turn
 
                         let cost = 20;
                         // Determine gold source: defenders use province gold, attackers use unit carried gold
@@ -12420,7 +12499,7 @@
                         }
 
                         // Execute Bribe
-                        u.gold -= 20;
+                        u.gold -= CONFIG.BATTLE.BRIBE_COST;
                         this.updateUI();
 
                         let successChance = (100 - new Officer(target.busho.uid).loyalty) + (u.busho.int - target.busho.int);
@@ -12436,7 +12515,7 @@
 
                             // Set Relation
                             let newBoss = Clan.daimyoOf(target.busho.factionId);
-                            if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, 50);
+                            if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
 
                             target.acted = true; // Cannot act immediately? Or can? Let's say acted.
 
@@ -12450,7 +12529,7 @@
                         u.acted = true;
                         this.gridRenderer.clearHighlights();
                         this.enableControls(false);
-                        this.delayCall(() => this.checkVictory(), 1000); // Check victory as side changed
+                        this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY); // Check victory as side changed
 
                     } else {
                         this.log('対象がいません');
@@ -12464,7 +12543,7 @@
                     u.acted = true;
                     if (!this.fastForward) this.renderUnits();
                     this.enableControls(false);
-                    this.delayCall(() => this.nextUnit(), 300);
+                    this.delayCall(() => this.nextUnit(), CONFIG.BATTLE.DELAY_NEXT_UNIT);
                 } else if (action === 'move') {
                     this.phase = 'move_target';
                     this.log('移動先を選択してください');
@@ -12479,7 +12558,7 @@
                     this.highlightRange(u.r, u.c, u.range, 'attackable');
                 } else if (action === 'bribe') {
                     this.phase = 'bribe_target';
-                    this.log('引抜対象を選択してください (金20消費)');
+                    this.log('引抜対象を選択してください (金${CONFIG.BATTLE.BRIBE_COST}消費)');
                     // Highlight Range 3
                     this.highlightRange(u.r, u.c, 3, 'attackable'); // Reuse red highlight for target
                 } else if (action === 'loot') {
@@ -12507,7 +12586,7 @@
                     u.acted = true;
                     if (!this.fastForward) this.renderUnits();
                     this.enableControls(false);
-                    this.delayCall(() => this.nextUnit(), 500);
+                    this.delayCall(() => this.nextUnit(), CONFIG.BATTLE.DELAY_ATTACK);
                 } else if (action === 'retreat') {
                     // Retreat Logic — use findRetreatDestination for the current unit
                     let dest = this.findRetreatDestination(u);
@@ -12738,7 +12817,7 @@
                 atk.acted = true;
                 if (!this.fastForward) this.renderUnits(); // Update visuals (removed if dead)
                 this.enableControls(false);
-                this.delayCall(() => this.checkVictory(), 1000);
+                this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
             }
 
             checkVictory(autoAdvance = true) {
@@ -13101,14 +13180,14 @@
                                 officerService.move(c, this.targetProvince.id);
                             } else {
                                 // Defeat Logic (Dead or Captured)
-                                if (Math.random() < 0.5 && returnDest) {
+                                if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE && returnDest) {
                                     let daimyo = Clan.daimyoOf(c.factionId);
                                     if (daimyo) new Officer(c.uid).modRelation(daimyo.uid, -20);
                                     returners.push(c);
                                     officerService.move(c, returnDest.id); // Limped back
                                     reportLog.push(`${c.name} は辛くも${returnDest.name} へ逃れました`);
                                 } else {
-                                    if (Math.random() < 0.5) {
+                                    if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE) {
                                         // Captured by defender (targetProvince.factionId)
                                         let wasDaimyo = c.isDaimyo;
 
@@ -13648,7 +13727,7 @@
                         officerService.changeFaction(target.busho, unit.busho.factionId);
                         target.factionId = target.busho.factionId;
                         let newBoss = Clan.daimyoOf(target.busho.factionId);
-                        if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, 50);
+                        if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
                         target.acted = true;
                         if (!this.fastForward) this.renderUnits();
                     } else {
