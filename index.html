@@ -11309,22 +11309,31 @@
         }
 
         // --- Hex Battle System ---
-        class HexGrid {
-            constructor(containerId) {
-                this.container = document.getElementById(containerId);
+        // Character-to-terrain mapping (shared between Model and Renderer)
+        const CHAR_TO_TERRAIN = {
+            '_': 'void',
+            'P': 'plain', 'T': 'town', 'C': 'castle', 'W': 'castle-town',
+            'H': 'post-town', 'O': 'port-town', 'J': 'temple', 'j': 'temple-town',
+            'S': 'sea', 'L': 'lake', 'D': 'deep-river', 'R': 'river',
+            'B': 'riverbed', 'M': 'swamp', 't': 'tidal-flat',
+            'm': 'mountain', 'X': 'high-mountain', 'F': 'forest', 'b': 'bamboo',
+            'p': 'pass', 'c': 'cut', 'x': 'cliff',
+            'r': 'road', 'n': 'narrow-path', 'k': 'checkpoint', 'A': 'field-fort',
+            'd': 'dry-moat', 'w': 'water-moat', 'e': 'levee', 'a': 'wasteland',
+            'G': 'mine', 'V': 'village'
+        };
+
+        class HexGridModel {
+            constructor() {
                 this.rows = 0;
                 this.cols = 0;
-                this.cells = new Map(); // "q,r" -> {q,r,el,unit}
+                this.cells = new Map(); // "r,c" -> {r, c, terrain, unit}
+                this._highlighted = new Map(); // "r,c" -> Set of types
             }
 
-            seededRandom(seed) {
-                var x = Math.sin(seed++) * 10000;
-                return x - Math.floor(x);
-            }
-
-            init(terrainType, provinceId) {
-                this.container.innerHTML = '';
+            init(provinceId) {
                 this.cells.clear();
+                this._highlighted.clear();
 
                 let mapLayout = TACTICAL_MAPS[provinceId];
                 if (!mapLayout || mapLayout.length === 0) {
@@ -11335,63 +11344,127 @@
                 this.rows = mapLayout.length;
                 this.cols = mapLayout[0].length;
 
-                const charToType = {
-                    '_': 'void',
-                    'P': 'plain', 'T': 'town', 'C': 'castle', 'W': 'castle-town',
-                    'H': 'post-town', 'O': 'port-town', 'J': 'temple', 'j': 'temple-town',
-                    'S': 'sea', 'L': 'lake', 'D': 'deep-river', 'R': 'river',
-                    'B': 'riverbed', 'M': 'swamp', 't': 'tidal-flat',
-                    'm': 'mountain', 'X': 'high-mountain', 'F': 'forest', 'b': 'bamboo',
-                    'p': 'pass', 'c': 'cut', 'x': 'cliff',
-                    'r': 'road', 'n': 'narrow-path', 'k': 'checkpoint', 'A': 'field-fort',
-                    'd': 'dry-moat', 'w': 'water-moat', 'e': 'levee', 'a': 'wasteland',
-                    'G': 'mine', 'V': 'village'
-                };
-
-                // Offset Coords -> Axial
-                // Row (y), Col (x)
                 for (let r = 0; r < this.rows; r++) {
+                    for (let c = 0; c < this.cols; c++) {
+                        let char = mapLayout[r][c] || 'P';
+                        let terrain = CHAR_TO_TERRAIN[char] || 'plain';
+                        this.cells.set(`${r},${c}`, { r, c, terrain, unit: null });
+                    }
+                }
+            }
+
+            getCell(r, c) { return this.cells.get(`${r},${c}`); }
+
+            clearUnits() {
+                this.cells.forEach(cell => { cell.unit = null; });
+            }
+
+            placeUnit(r, c, unit) {
+                const cell = this.getCell(r, c);
+                if (cell) cell.unit = unit;
+            }
+
+            highlightCell(r, c, type) {
+                const key = `${r},${c}`;
+                if (!this._highlighted.has(key)) this._highlighted.set(key, new Set());
+                this._highlighted.get(key).add(type);
+            }
+
+            isHighlighted(r, c, type) {
+                const set = this._highlighted.get(`${r},${c}`);
+                return set ? set.has(type) : false;
+            }
+
+            clearHighlights() {
+                this._highlighted.clear();
+            }
+        }
+
+        // Abstract Renderer interface (for future WebGL2 etc.)
+        class HexGridRenderer {
+            init(model) { }
+            renderUnit(r, c, unitData) { }
+            clearAllUnits() { }
+            highlightCell(r, c, type) { }
+            clearHighlights() { }
+            getCellRect(r, c) { return null; }
+        }
+
+        class DOMHexGridRenderer extends HexGridRenderer {
+            constructor(containerId) {
+                super();
+                this.container = document.getElementById(containerId);
+                this._elements = new Map(); // "r,c" -> DOM element
+            }
+
+            init(model) {
+                this.container.innerHTML = '';
+                this._elements.clear();
+
+                for (let r = 0; r < model.rows; r++) {
                     let rowDiv = document.createElement('div');
                     rowDiv.className = `hex-row ${r % 2 === 1 ? 'offset' : ''}`;
-                    for (let c = 0; c < this.cols; c++) {
+                    for (let c = 0; c < model.cols; c++) {
+                        const cell = model.getCell(r, c);
                         let hex = document.createElement('div');
-
-                        let char = mapLayout[r][c] || 'P';
-                        let type = charToType[char] || 'plain';
-
-                        hex.className = `hex-cell ${type}`;
+                        hex.className = `hex-cell ${cell.terrain}`;
                         hex.dataset.r = r;
                         hex.dataset.c = c;
-                        hex.dataset.type = type;
-
+                        hex.dataset.type = cell.terrain;
                         hex.onclick = () => battleSystem.onHexClick(r, c);
 
-                        // Storage
-                        this.cells.set(`${r},${c}`, {
-                            r: r, c: c,
-                            el: hex,
-                            unit: null,
-                            terrain: type
-                        });
-
+                        this._elements.set(`${r},${c}`, hex);
                         rowDiv.appendChild(hex);
                     }
                     this.container.appendChild(rowDiv);
                 }
             }
 
-            getCell(r, c) { return this.cells.get(`${r},${c}`); }
+            renderUnit(r, c, unitData) {
+                const el = this._elements.get(`${r},${c}`);
+                if (!el) return;
+                let div = document.createElement('div');
+                div.className = `battle-unit ${unitData.acted ? 'acted' : ''}`;
+                div.style.backgroundColor = mapView.getFactionColor(unitData.factionId);
+                let icon = (unitData.type === 'gun') ? '🔫' : (unitData.type === 'bow') ? '🏹' : (unitData.move > 3) ? '🐎' : '⚔️';
+                div.innerHTML = `<span>${icon}</span><span>${unitData.busho.name[0]}</span>`;
+                el.appendChild(div);
+            }
+
+            clearAllUnits() {
+                this._elements.forEach(el => {
+                    if (el.firstChild) el.innerHTML = '';
+                });
+            }
+
+            highlightCell(r, c, type) {
+                const el = this._elements.get(`${r},${c}`);
+                if (el) el.classList.add(type);
+            }
 
             clearHighlights() {
-                this.cells.forEach(cell => {
-                    cell.el.classList.remove('movable', 'attackable');
+                this._elements.forEach(el => {
+                    el.classList.remove('movable', 'attackable');
                 });
+            }
+
+            isHighlighted(r, c, type) {
+                const el = this._elements.get(`${r},${c}`);
+                return el ? el.classList.contains(type) : false;
+            }
+
+            getCellRect(r, c) {
+                const el = this._elements.get(`${r},${c}`);
+                return el ? el.getBoundingClientRect() : null;
             }
         }
 
         class BattleSystem {
             constructor() {
-                this.grid = new HexGrid('hex-grid');
+                this.gridModel = new HexGridModel();
+                this.gridRenderer = new DOMHexGridRenderer('hex-grid');
+                // Backward-compatible alias for grid data access
+                this.grid = this.gridModel;
                 this.active = false;
                 this.units = [];
                 this.turn = 1;
@@ -11563,7 +11636,8 @@
                 // Track start of battle logs
                 this.logStartIndex = reportLog ? reportLog.length : 0;
 
-                this.grid.init(targetProvince.terrain, targetProvince.id);
+                this.gridModel.init(targetProvince.id);
+                this.gridRenderer.init(this.gridModel);
 
                 // Initial Time Setup
                 this.updateTimePhase();
@@ -11774,7 +11848,8 @@
                 this.logStartIndex = reportLog ? reportLog.length : 0;
 
                 // Re-initialize the hex grid for the same province
-                this.grid.init(targetProvince.terrain, targetProvince.id);
+                this.gridModel.init(targetProvince.id);
+                this.gridRenderer.init(this.gridModel);
 
                 // Track reinforcement count
                 let reinforcementCount = 0;
@@ -11973,10 +12048,8 @@
                 if (this.weather === '霧') visionRadius = Math.max(1, visionRadius - 2);
 
                 // Clear all units from grid visually
-                this.grid.cells.forEach(c => {
-                    if (c.el.firstChild) c.el.innerHTML = '';
-                    c.unit = null;
-                });
+                this.gridRenderer.clearAllUnits();
+                this.gridModel.clearUnits();
 
                 this.units.forEach(u => {
                     if (u.hp <= 0) return;
@@ -12005,16 +12078,9 @@
                         }
 
                         if (isVisible) {
-                            let div = document.createElement('div');
-                            div.className = `battle-unit ${u.acted ? 'acted' : ''}`;
-                            div.style.backgroundColor = mapView.getFactionColor(u.factionId);
-                            // Icon
-                            let icon = (u.type === 'gun') ? '🔫' : (u.type === 'bow') ? '🏹' : (u.move > 3) ? '🐎' : '⚔️';
-                            div.innerHTML = `<span>${icon}</span><span>${u.busho.name[0]}</span>`;
-                            cell.el.appendChild(div);
+                            this.gridRenderer.renderUnit(u.r, u.c, u);
                         } else {
-                            // Render a question mark or completely hide? (Completely hiding is more realistic FoW)
-                            // In this case, we just don't append it to the cell.el, making it invisible to the player.
+                            // Fog of War: don't render invisible enemies
                         }
                     }
                 });
@@ -12211,11 +12277,9 @@
             }
 
             focusOnUnit(u) {
-                let cell = this.grid.getCell(u.r, u.c);
-                if (cell && cell.el) {
+                const hexRect = this.gridRenderer.getCellRect(u.r, u.c);
+                if (hexRect) {
                     const stage = document.getElementById('battle-stage');
-                    // Calculate center position
-                    const hexRect = cell.el.getBoundingClientRect();
                     const stageRect = stage.getBoundingClientRect();
 
                     // Simple relative scroll (cell center to stage center)
@@ -12236,7 +12300,7 @@
                 document.getElementById('b-unit-stats').innerText = `兵${u.hp} 攻${u.busho.war} (金 ${strKan(u.gold)}貫 米${u.rice})`;
 
                 // Clear highlights
-                this.grid.clearHighlights();
+                this.gridRenderer.clearHighlights();
 
                 // Show Move Range if active and player
                 if (!u.acted && this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId) && this.phase === 'select') {
@@ -12308,7 +12372,7 @@
                 if (this.phase === 'move_target') {
                     // Check if valid move
                     let cell = this.grid.getCell(r, c);
-                    if (cell && cell.el.classList.contains('movable')) {
+                    if (cell && this.gridRenderer.isHighlighted(r, c, 'movable')) {
                         // Move
                         u.r = r; u.c = c;
                         this.phase = 'select'; // Back to Select (to Attack or Wait)
@@ -12322,7 +12386,7 @@
                     } else {
                         this.log('そこへは移動できません');
                         this.phase = 'select';
-                        this.grid.clearHighlights();
+                        this.gridRenderer.clearHighlights();
                     }
                 } else if (this.phase === 'attack_target') {
                     let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
@@ -12331,7 +12395,7 @@
                     } else {
                         this.log('攻撃対象がいません');
                         this.phase = 'select';
-                        this.grid.clearHighlights();
+                        this.gridRenderer.clearHighlights();
                     }
                 } else if (this.phase === 'bribe_target') {
                     let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
@@ -12384,7 +12448,7 @@
                         }
 
                         u.acted = true;
-                        this.grid.clearHighlights();
+                        this.gridRenderer.clearHighlights();
                         this.enableControls(false);
                         this.delayCall(() => this.checkVictory(), 1000); // Check victory as side changed
 
@@ -12509,7 +12573,7 @@
                 let queue = [{ r: startR, c: startC, cost: 0 }];
 
                 costs.set(`${startR},${startC}`, 0);
-                this.grid.clearHighlights();
+                this.gridRenderer.clearHighlights();
 
                 while (queue.length > 0) {
                     // Sort by cost (Priority Queue simulation)
@@ -12548,9 +12612,9 @@
                                 queue.push({ r: nr, c: nc, cost: newCost });
 
                                 if (type === 'movable') {
-                                    if (!cell.unit) cell.el.classList.add(type);
+                                    if (!cell.unit) this.gridRenderer.highlightCell(nr, nc, type);
                                 } else if (type === 'attackable') {
-                                    cell.el.classList.add(type);
+                                    this.gridRenderer.highlightCell(nr, nc, type);
                                 }
                             }
                         }
