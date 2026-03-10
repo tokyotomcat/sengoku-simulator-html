@@ -11817,6 +11817,241 @@
             }
         }
 
+        // =========================================================
+        // BattleLogic — Pure game-logic functions (no DOM, no this)
+        // =========================================================
+        const BattleLogic = {
+            // --- Faction / Alliance helpers ---
+            isEnemy(fid1, fid2) {
+                if (fid1 === fid2) return false;
+                if (fid1 == null || fid2 == null) return true;
+                let p1 = world.provinces.find(p => p.factionId === fid1);
+                return !p1 || !p1.allies.includes(fid2);
+            },
+            isEnemyUnit(u, target) {
+                return BattleLogic.isEnemy(u.factionId, target.factionId);
+            },
+            isPlayerFaction(fid) {
+                if (fid === PLAYER_ID) return true;
+                let pp = world.provinces.find(p => p.factionId === PLAYER_ID);
+                return pp && pp.allies.includes(fid);
+            },
+
+            // --- Hex geometry ---
+            getHexDistance(r1, c1, r2, c2) {
+                let x1 = c1 - (r1 - (r1 & 1)) / 2;
+                let z1 = r1;
+                let y1 = -x1 - z1;
+                let x2 = c2 - (r2 - (r2 & 1)) / 2;
+                let z2 = r2;
+                let y2 = -x2 - z2;
+                return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2), Math.abs(z1 - z2));
+            },
+            getNeighbors(r, c) {
+                let offsets = (r % 2 === 1)
+                    ? [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [0, -1]]
+                    : [[-1, -1], [-1, 0], [0, 1], [1, 0], [1, -1], [0, -1]];
+                return offsets.map(o => [r + o[0], c + o[1]]);
+            },
+
+            // --- Terrain ---
+            getTerrainCost(terrain, weather) {
+                let cost = 1;
+                switch (terrain) {
+                    case 'road': cost = 0.5; break;
+                    case 'town': case 'post-town': case 'port-town': case 'temple': case 'temple-town': cost = 1; break;
+                    case 'castle': case 'castle-town': case 'village': cost = 1; break;
+                    case 'narrow-path': case 'checkpoint': case 'pass': case 'cut': cost = 1.5; break;
+                    case 'plain': case 'riverbed': case 'levee': case 'wasteland': case 'field-fort': cost = 1; break;
+                    case 'forest': case 'bamboo': cost = 2; break;
+                    case 'mountain': case 'mine': cost = 3; break;
+                    case 'swamp': cost = 4; break;
+                    case 'river': case 'dry-moat': case 'water-moat': case 'tidal-flat': cost = 99; break;
+                    case 'sea': case 'lake': case 'deep-river': case 'high-mountain': case 'cliff': cost = 999; break;
+                    default: cost = 1; break;
+                }
+                if (weather === '雪' && cost < 99) cost += 1;
+                return cost;
+            },
+
+            // --- Unit factory ---
+            createUnit(busho, factionId, r, c) {
+                let maxType = 'inf';
+                let max = busho.troops.inf;
+                if (busho.troops.bow > max) { maxType = 'bow'; max = busho.troops.bow; }
+                if (busho.troops.cav > max) { maxType = 'cav'; max = busho.troops.cav; }
+                if (busho.troops.gun > max) { maxType = 'gun'; max = busho.troops.gun; }
+
+                let move = 2;
+                if (maxType === 'cav') move = 4;
+                let range = (maxType === 'gun') ? 3 : (maxType === 'bow') ? 2 : 1;
+
+                let peasantCount = busho.troops.peasant || 0;
+                let totalTroops = busho.soldiers || 1;
+                let peasantRatio = peasantCount / totalTroops;
+                let combatMultiplier = 1.0 - (peasantRatio * 0.5);
+                let effectiveHp = Math.max(1, Math.floor(busho.soldiers * combatMultiplier));
+
+                return {
+                    busho, factionId, r, c,
+                    type: maxType,
+                    maxHp: effectiveHp,
+                    hp: effectiveHp,
+                    range, move,
+                    acted: false,
+                    gold: 0, rice: 0,
+                    id: Math.random().toString(36).substr(2, 9),
+                    sourceProvinceId: null
+                };
+            },
+
+            // --- Time phase calculation ---
+            calcTimePhase(turn) {
+                let dayCount = Math.floor((turn - 1) / 6) + 1;
+                let phaseTurn = (turn - 1) % 6;
+                let timePhase;
+                if (phaseTurn < 2) timePhase = 'Morning';
+                else if (phaseTurn < 4) timePhase = 'Noon';
+                else timePhase = 'Night';
+                return { dayCount, timePhase };
+            },
+
+            // --- Combat calculation (pure — returns result, no side effects) ---
+            calculateCombat(atk, def, weather, timePhase, gridModel) {
+                let atkPulse = Math.floor(atk.busho.war * (atk.hp / atk.maxHp) * 0.5);
+
+                let teppoMoved = false;
+                if (atk.type === 'gun' && (atk.r !== atk.startR || atk.c !== atk.startC)) {
+                    atkPulse = Math.floor(atkPulse * 0.5);
+                    teppoMoved = true;
+                }
+
+                let atkRainDebuff = false;
+                if (weather === '雨' && atk.type === 'gun') {
+                    atkPulse = Math.floor(atkPulse * 0.5);
+                    atkRainDebuff = true;
+                }
+
+                if (timePhase === 'Night') atkPulse = Math.floor(atkPulse * 0.8);
+
+                let defCell = gridModel.getCell(def.r, def.c);
+                let atkCell = gridModel.getCell(atk.r, atk.c);
+
+                if (atkCell) {
+                    if (atkCell.terrain === 'swamp' && (atk.type === 'cav' || atk.type === 'gun')) atkPulse = Math.floor(atkPulse * 0.7);
+                    if (atkCell.terrain === 'bamboo' && atk.type === 'gun') atkPulse = Math.floor(atkPulse * 0.8);
+                    if (atkCell.terrain === 'river' || atkCell.terrain === 'water-moat') atkPulse = Math.floor(atkPulse * 0.8);
+                }
+
+                if (defCell) {
+                    if (defCell.terrain === 'forest' || defCell.terrain === 'bamboo') atkPulse = Math.floor(atkPulse * 0.9);
+                    if (defCell.terrain === 'mountain' || defCell.terrain === 'pass' || defCell.terrain === 'cut' || defCell.terrain === 'checkpoint') atkPulse = Math.floor(atkPulse * 0.7);
+                    if (defCell.terrain === 'castle' || defCell.terrain === 'field-fort') atkPulse = Math.floor(atkPulse * 0.5);
+                    if (defCell.terrain === 'town' || defCell.terrain === 'castle-town' || defCell.terrain === 'temple-town') atkPulse = Math.floor(atkPulse * 0.9);
+                }
+                atkPulse = Math.floor(atkPulse * (0.8 + Math.random() * 0.4));
+
+                let defPulse = 0;
+                let canCounter = false;
+                let defRainDebuff = false;
+                if (def.hp > 0) {
+                    let rangeDist = BattleLogic.getHexDistance(atk.r, atk.c, def.r, def.c);
+                    canCounter = (rangeDist <= def.range);
+
+                    if (canCounter) {
+                        defPulse = Math.floor(def.busho.war * (def.hp / def.maxHp) * 0.5);
+                        if (weather === '雨' && def.type === 'gun') {
+                            defPulse = Math.floor(defPulse * 0.5);
+                            defRainDebuff = true;
+                        }
+                        if (timePhase === 'Night') defPulse = Math.floor(defPulse * 0.8);
+
+                        if (defCell) {
+                            if (defCell.terrain === 'swamp' && (def.type === 'cav' || def.type === 'gun')) defPulse = Math.floor(defPulse * 0.7);
+                            if (defCell.terrain === 'bamboo' && def.type === 'gun') defPulse = Math.floor(defPulse * 0.8);
+                            if (defCell.terrain === 'river' || defCell.terrain === 'water-moat') defPulse = Math.floor(defPulse * 0.8);
+                        }
+
+                        if (atkCell) {
+                            if (atkCell.terrain === 'forest' || atkCell.terrain === 'bamboo') defPulse = Math.floor(defPulse * 0.9);
+                            if (atkCell.terrain === 'mountain' || atkCell.terrain === 'pass' || atkCell.terrain === 'cut' || atkCell.terrain === 'checkpoint') defPulse = Math.floor(defPulse * 0.7);
+                            if (atkCell.terrain === 'castle' || atkCell.terrain === 'field-fort') defPulse = Math.floor(defPulse * 0.5);
+                        }
+                        defPulse = Math.floor(defPulse * (0.8 + Math.random() * 0.4));
+                    }
+                }
+
+                return { atkPulse, defPulse, canCounter, teppoMoved, atkRainDebuff, defRainDebuff };
+            },
+
+            // --- Victory check (pure — returns result, no side effects) ---
+            checkVictoryCondition(units, isEnemyFn) {
+                let liveFactions = [...new Set(units.filter(u => u.hp > 0).map(u => u.factionId))];
+
+                if (liveFactions.length === 0) return { decided: true, winner: null };
+
+                let allAllied = true;
+                for (let i = 0; i < liveFactions.length && allAllied; i++) {
+                    for (let j = i + 1; j < liveFactions.length && allAllied; j++) {
+                        if (isEnemyFn(liveFactions[i], liveFactions[j])) {
+                            allAllied = false;
+                        }
+                    }
+                }
+
+                if (allAllied) {
+                    let factionCounts = {};
+                    units.filter(u => u.hp > 0).forEach(u => {
+                        factionCounts[u.factionId] = (factionCounts[u.factionId] || 0) + 1;
+                    });
+                    let winnerFid = Object.keys(factionCounts).reduce((a, b) => factionCounts[a] > factionCounts[b] ? a : b);
+                    return { decided: true, winner: parseInt(winnerFid) };
+                }
+
+                return { decided: false };
+            },
+
+            // --- Retreat destination (pure — reads world globals but no DOM) ---
+            findRetreatDestination(unit, targetProvinceId) {
+                let fid = unit.factionId;
+                let neighbors = (PROVINCES[targetProvinceId].adj || []).map(nid => world.provinces.find(m => m.id === nid)).filter(p => p);
+
+                if (unit.sourceProvinceId) {
+                    let origin = world.provinces.find(p => p.id === unit.sourceProvinceId);
+                    if (origin && origin.factionId === fid && neighbors.some(n => n.id === origin.id)) {
+                        return origin;
+                    }
+                }
+
+                let ownLands = neighbors.filter(p => p.factionId === fid);
+                if (ownLands.length > 0) return ownLands[0];
+
+                let alliedLands = neighbors.filter(p => {
+                    if (p.factionId === fid) return false;
+                    let myProv = world.provinces.find(mp => mp.factionId === fid);
+                    return myProv && myProv.allies.includes(p.factionId);
+                });
+                if (alliedLands.length > 0) return alliedLands[0];
+
+                if (neighbors.length > 0) {
+                    let weighted = neighbors.map(p => {
+                        let soldiers = new Province(p.id).clanCommanders(p.factionId).reduce((s, c) => s + c.soldiers, 0);
+                        return { prov: p, weight: Math.max(1, 10000 - soldiers) };
+                    });
+                    let totalWeight = weighted.reduce((s, w) => s + w.weight, 0);
+                    let roll = Math.random() * totalWeight;
+                    let cumulative = 0;
+                    for (let w of weighted) {
+                        cumulative += w.weight;
+                        if (roll <= cumulative) return w.prov;
+                    }
+                    return weighted[weighted.length - 1].prov;
+                }
+
+                return null;
+            },
+        };
+
         // --- Hex Battle System ---
         // Character-to-terrain mapping (shared between Model and Renderer)
         const CHAR_TO_TERRAIN = {
@@ -12469,107 +12704,18 @@
 
                 this.startTurn();
             }
-
             createUnit(busho, factionId, r, c) {
-                // Determine Type & Range
-                let maxType = 'inf';
-                let max = busho.troops.inf;
-                if (busho.troops.bow > max) { maxType = 'bow'; max = busho.troops.bow; }
-                if (busho.troops.cav > max) { maxType = 'cav'; max = busho.troops.cav; }
-                if (busho.troops.gun > max) { maxType = 'gun'; max = busho.troops.gun; }
-
-                // Mobility based on 1 Turn = 4 Hours (Approx 1 hex = 3-4km)
-                let move = 2; // Infantry marches steadily
-                if (maxType === 'cav') move = 4; // Cavalry is fast
-
-                let range = (maxType === 'gun') ? 3 : (maxType === 'bow') ? 2 : 1;
-
-                // Peasant combat penalty: peasants fight at 0.5x effectiveness
-                let peasantCount = busho.troops.peasant || 0;
-                let totalTroops = busho.soldiers || 1;
-                let peasantRatio = peasantCount / totalTroops;
-                let combatMultiplier = 1.0 - (peasantRatio * 0.5); // 100% peasant = 0.5x, 0% = 1.0x
-                let effectiveHp = Math.max(1, Math.floor(busho.soldiers * combatMultiplier));
-
-                return {
-                    busho: busho,
-                    factionId: factionId,
-                    r: r, c: c,
-                    type: maxType,
-                    maxHp: effectiveHp,
-                    hp: effectiveHp,
-                    range: range,
-                    move: move,
-                    acted: false,
-                    gold: 0,
-                    rice: 0,
-                    id: Math.random().toString(36).substr(2, 9),
-                    sourceProvinceId: null
-                };
+                return BattleLogic.createUnit(busho, factionId, r, c);
             }
 
-            // Alliance helpers
-            isEnemy(fid1, fid2) {
-                if (fid1 === fid2) return false;
-                if (fid1 == null || fid2 == null) return true; // null faction is enemy to all
-                let p1 = world.provinces.find(p => p.factionId === fid1);
-                return !p1 || !p1.allies.includes(fid2);
-            }
+            // Alliance helpers — delegate to BattleLogic
+            isEnemy(fid1, fid2) { return BattleLogic.isEnemy(fid1, fid2); }
+            isEnemyUnit(u, target) { return BattleLogic.isEnemyUnit(u, target); }
+            isPlayerFaction(fid) { return BattleLogic.isPlayerFaction(fid); }
 
-            isEnemyUnit(u, target) {
-                return this.isEnemy(u.factionId, target.factionId);
-            }
-
-            isPlayerFaction(fid) {
-                if (fid === PLAYER_ID) return true;
-                let pp = world.provinces.find(p => p.factionId === PLAYER_ID);
-                return pp && pp.allies.includes(fid);
-            }
-
-            // Find best retreat destination for a unit
-            // Priority: 1) origin province (if still own) 2) adjacent own territory 3) allied territory 4) weakest neighbor
+            // Find best retreat destination — delegate to BattleLogic
             findRetreatDestination(unit) {
-                let fid = unit.factionId;
-                let neighbors = (PROVINCES[this.targetProvince.id].adj || []).map(nid => world.provinces.find(m => m.id === nid)).filter(p => p);
-
-                // 1. Origin province if still own territory and adjacent
-                if (unit.sourceProvinceId) {
-                    let origin = world.provinces.find(p => p.id === unit.sourceProvinceId);
-                    if (origin && origin.factionId === fid && neighbors.some(n => n.id === origin.id)) {
-                        return origin;
-                    }
-                }
-
-                // 2. Adjacent own territory
-                let ownLands = neighbors.filter(p => p.factionId === fid);
-                if (ownLands.length > 0) return ownLands[0];
-
-                // 3. Allied territory
-                let alliedLands = neighbors.filter(p => {
-                    if (p.factionId === fid) return false;
-                    let myProv = world.provinces.find(mp => mp.factionId === fid);
-                    return myProv && myProv.allies.includes(p.factionId);
-                });
-                if (alliedLands.length > 0) return alliedLands[0];
-
-                // 4. Weakest neighbor (weighted random, lower soldiers = higher chance)
-                if (neighbors.length > 0) {
-                    // Calculate soldiers per province
-                    let weighted = neighbors.map(p => {
-                        let soldiers = new Province(p.id).clanCommanders(p.factionId).reduce((s, c) => s + c.soldiers, 0);
-                        return { prov: p, weight: Math.max(1, 10000 - soldiers) };
-                    });
-                    let totalWeight = weighted.reduce((s, w) => s + w.weight, 0);
-                    let roll = Math.random() * totalWeight;
-                    let cumulative = 0;
-                    for (let w of weighted) {
-                        cumulative += w.weight;
-                        if (roll <= cumulative) return w.prov;
-                    }
-                    return weighted[weighted.length - 1].prov;
-                }
-
-                return null; // No neighbors at all (shouldn't happen)
+                return BattleLogic.findRetreatDestination(unit, this.targetProvince.id);
             }
 
             renderUnits() {
@@ -12619,15 +12765,10 @@
             }
 
             updateTimePhase() {
-                // 1 Day = 6 Turns. Turn 1,2=Morning, 3,4=Noon, 5,6=Night
-                this.dayCount = Math.floor((this.turn - 1) / 6) + 1;
-                let phaseTurn = (this.turn - 1) % 6;
-
                 let oldPhase = this.timePhase;
-
-                if (phaseTurn < 2) this.timePhase = 'Morning';
-                else if (phaseTurn < 4) this.timePhase = 'Noon';
-                else this.timePhase = 'Night';
+                const { dayCount, timePhase } = BattleLogic.calcTimePhase(this.turn);
+                this.dayCount = dayCount;
+                this.timePhase = timePhase;
 
                 // Log time changes
                 if (oldPhase !== this.timePhase && this.turn > 1) {
@@ -13048,24 +13189,9 @@
                 }
             }
 
-            // BFS for Range
+            // BFS for Range — delegate to BattleLogic
             getTerrainCost(terrain) {
-                let cost = 1;
-                switch (terrain) {
-                    case 'road': cost = 0.5; break;
-                    case 'town': case 'post-town': case 'port-town': case 'temple': case 'temple-town': cost = 1; break;
-                    case 'castle': case 'castle-town': case 'village': cost = 1; break;
-                    case 'narrow-path': case 'checkpoint': case 'pass': case 'cut': cost = 1.5; break;
-                    case 'plain': case 'riverbed': case 'levee': case 'wasteland': case 'field-fort': cost = 1; break;
-                    case 'forest': case 'bamboo': cost = 2; break;
-                    case 'mountain': case 'mine': cost = 3; break;
-                    case 'swamp': cost = 4; break;
-                    case 'river': case 'dry-moat': case 'water-moat': case 'tidal-flat': cost = 99; break;
-                    case 'sea': case 'lake': case 'deep-river': case 'high-mountain': case 'cliff': cost = 999; break;
-                    default: cost = 1; break;
-                }
-                if (this.weather === '雪' && cost < 99) cost += 1;
-                return cost;
+                return BattleLogic.getTerrainCost(terrain, this.weather);
             }
 
             // Dijkstra for Variable Range Costs
@@ -13129,92 +13255,15 @@
             }
 
             getNeighbors(r, c, nextDist) {
-                // Axial neighbors logic needed or Offset logic?
-                // Using Offset neighbors (odd-r layout)
-                // Directions: TopLeft, TopRight, Right, BottomRight, BottomLeft, Left
-                // Odd Row: (-1,0), (-1,+1), (0,+1), (+1,+1), (+1,0), (0,-1)
-                // Even Row: (-1,-1), (-1,0), (0,+1), (+1,0), (+1,-1), (0,-1)
-
-                let offsets = (r % 2 === 1)
-                    ? [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [0, -1]]
-                    : [[-1, -1], [-1, 0], [0, 1], [1, 0], [1, -1], [0, -1]];
-
-                return offsets.map(o => [r + o[0], c + o[1], nextDist]);
+                return BattleLogic.getNeighbors(r, c).map(([nr, nc]) => [nr, nc, nextDist]);
             }
 
             executeAttack(atk, def) {
-                // 1. Calculate Attacker Damage
-                let atkPulse = Math.floor(atk.busho.war * (atk.hp / atk.maxHp) * 0.5);
+                // Pure combat calculation
+                const result = BattleLogic.calculateCombat(atk, def, this.weather, this.timePhase, this.grid);
+                const { atkPulse, defPulse, canCounter, teppoMoved, atkRainDebuff, defRainDebuff } = result;
 
-                // Teppo Movement Penalty (Half damage if moved)
-                let teppoMoved = false;
-                if (atk.type === 'gun' && (atk.r !== atk.startR || atk.c !== atk.startC)) {
-                    atkPulse = Math.floor(atkPulse * 0.5);
-                    teppoMoved = true;
-                }
-
-                // Weather: Rain (Teppo damage halved)
-                let atkRainDebuff = false;
-                if (this.weather === '雨' && atk.type === 'gun') {
-                    atkPulse = Math.floor(atkPulse * 0.5);
-                    atkRainDebuff = true;
-                }
-
-                if (this.timePhase === 'Night') atkPulse = Math.floor(atkPulse * 0.8);
-
-                let defCell = this.grid.getCell(def.r, def.c);
-                let atkCell = this.grid.getCell(atk.r, atk.c);
-
-                // Attacker Debuffs based on Attacker's terrain
-                if (atkCell) {
-                    if (atkCell.terrain === 'swamp' && (atk.type === 'cav' || atk.type === 'gun')) atkPulse = Math.floor(atkPulse * 0.7);
-                    if (atkCell.terrain === 'bamboo' && atk.type === 'gun') atkPulse = Math.floor(atkPulse * 0.8);
-                    if (atkCell.terrain === 'river' || atkCell.terrain === 'water-moat') atkPulse = Math.floor(atkPulse * 0.8);
-                }
-
-                // Defender Buffs based on Defender's terrain (reduces Attack pulse)
-                if (defCell) {
-                    if (defCell.terrain === 'forest' || defCell.terrain === 'bamboo') atkPulse = Math.floor(atkPulse * 0.9);
-                    if (defCell.terrain === 'mountain' || defCell.terrain === 'pass' || defCell.terrain === 'cut' || defCell.terrain === 'checkpoint') atkPulse = Math.floor(atkPulse * 0.7);
-                    if (defCell.terrain === 'castle' || defCell.terrain === 'field-fort') atkPulse = Math.floor(atkPulse * 0.5);
-                    if (defCell.terrain === 'town' || defCell.terrain === 'castle-town' || defCell.terrain === 'temple-town') atkPulse = Math.floor(atkPulse * 0.9);
-                }
-                atkPulse = Math.floor(atkPulse * (0.8 + Math.random() * 0.4));
-
-                // 2. Calculate Defender Retaliation (Simultaneous)
-                let defPulse = 0;
-                let canCounter = false;
-                let defRainDebuff = false;
-                if (def.hp > 0) {
-                    let rangeDist = this.getHexDistance(atk.r, atk.c, def.r, def.c);
-                    canCounter = (rangeDist <= def.range);
-
-                    if (canCounter) {
-                        defPulse = Math.floor(def.busho.war * (def.hp / def.maxHp) * 0.5);
-                        if (this.weather === '雨' && def.type === 'gun') {
-                            defPulse = Math.floor(defPulse * 0.5);
-                            defRainDebuff = true;
-                        }
-                        if (this.timePhase === 'Night') defPulse = Math.floor(defPulse * 0.8);
-
-                        // Defender debuffs based on Defender's terrain
-                        if (defCell) {
-                            if (defCell.terrain === 'swamp' && (def.type === 'cav' || def.type === 'gun')) defPulse = Math.floor(defPulse * 0.7);
-                            if (defCell.terrain === 'bamboo' && def.type === 'gun') defPulse = Math.floor(defPulse * 0.8);
-                            if (defCell.terrain === 'river' || defCell.terrain === 'water-moat') defPulse = Math.floor(defPulse * 0.8);
-                        }
-
-                        // Attacker buff based on Attacker's terrain (reduces Def pulse)
-                        if (atkCell) {
-                            if (atkCell.terrain === 'forest' || atkCell.terrain === 'bamboo') defPulse = Math.floor(defPulse * 0.9);
-                            if (atkCell.terrain === 'mountain' || atkCell.terrain === 'pass' || atkCell.terrain === 'cut' || atkCell.terrain === 'checkpoint') defPulse = Math.floor(defPulse * 0.7);
-                            if (atkCell.terrain === 'castle' || atkCell.terrain === 'field-fort') defPulse = Math.floor(defPulse * 0.5);
-                        }
-                        defPulse = Math.floor(defPulse * (0.8 + Math.random() * 0.4));
-                    }
-                }
-
-                // 3. Apply Damages Simultaneously
+                // Apply Damages
                 def.hp = Math.max(0, def.hp - atkPulse);
                 atk.hp = Math.max(0, atk.hp - defPulse);
 
@@ -13222,13 +13271,9 @@
                 if (def.hp <= 0) def.capturedByFactionId = atk.factionId;
                 if (atk.hp <= 0) atk.capturedByFactionId = def.factionId;
 
-                // 4. Log Combat Results
-                if (teppoMoved) {
-                    this.log(`⚠️ 移動後のため鉄砲の威力が半減！`);
-                }
-                if (atkRainDebuff || defRainDebuff) {
-                    this.log(`☔ 雨天のため火縄銃の威力が大幅に低下！`);
-                }
+                // Log Combat Results
+                if (teppoMoved) this.log(`⚠️ 移動後のため鉄砲の威力が半減！`);
+                if (atkRainDebuff || defRainDebuff) this.log(`☔ 雨天のため火縄銃の威力が大幅に低下！`);
                 this.log(`⚔️ ${atk.busho.name} の部隊と ${def.busho.name} の部隊が激突！`);
                 this.log(` 💥 ${def.busho.name} は ${atkPulse} の損害を受けた！`);
 
@@ -13242,39 +13287,15 @@
                 if (def.hp <= 0) this.log(`💀 ${def.busho.name} は壊滅し敗走しました！`);
 
                 atk.acted = true;
-                if (!this.fastForward) this.renderUnits(); // Update visuals (removed if dead)
+                if (!this.fastForward) this.renderUnits();
                 this.enableControls(false);
                 this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
             }
 
             checkVictory(autoAdvance = true) {
-                // Collect live factions
-                let liveFactions = [...new Set(this.units.filter(u => u.hp > 0).map(u => u.factionId))];
-
-                if (liveFactions.length === 0) {
-                    // Mutual destruction
-                    this.endBattle(null);
-                    return;
-                }
-
-                // Group by alliance: check if all remaining factions are allied with each other
-                let allAllied = true;
-                for (let i = 0; i < liveFactions.length && allAllied; i++) {
-                    for (let j = i + 1; j < liveFactions.length && allAllied; j++) {
-                        if (this.isEnemy(liveFactions[i], liveFactions[j])) {
-                            allAllied = false;
-                        }
-                    }
-                }
-
-                if (allAllied) {
-                    // One allied group remains — winner is the faction with most surviving units
-                    let factionCounts = {};
-                    this.units.filter(u => u.hp > 0).forEach(u => {
-                        factionCounts[u.factionId] = (factionCounts[u.factionId] || 0) + 1;
-                    });
-                    let winnerFid = Object.keys(factionCounts).reduce((a, b) => factionCounts[a] > factionCounts[b] ? a : b);
-                    this.endBattle(parseInt(winnerFid));
+                const result = BattleLogic.checkVictoryCondition(this.units, BattleLogic.isEnemy);
+                if (result.decided) {
+                    this.endBattle(result.winner);
                 } else {
                     if (autoAdvance) this.nextUnit();
                 }
@@ -14224,21 +14245,9 @@
                 return moves;
             }
 
-            // Helper: Offset (Odd-R) to Cube, then Distance
+            // Helper: Hex distance — delegate to BattleLogic
             getHexDistance(r1, c1, r2, c2) {
-                // Convert Od-R to Cube
-                // x = col - (row - (row&1)) / 2
-                // z = row
-                // y = -x-z
-                let x1 = c1 - (r1 - (r1 & 1)) / 2;
-                let z1 = r1;
-                let y1 = -x1 - z1;
-
-                let x2 = c2 - (r2 - (r2 & 1)) / 2;
-                let z2 = r2;
-                let y2 = -x2 - z2;
-
-                return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2), Math.abs(z1 - z2));
+                return BattleLogic.getHexDistance(r1, c1, r2, c2);
             }
         }
 
