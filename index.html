@@ -6477,11 +6477,62 @@
             constructor(containerEl) {
                 this._container = containerEl;
                 this._state = {};
+                this._children = [];
+                this._parent = null;
+                this._listeners = {};
             }
+
+            // --- Parent-Child Hierarchy ---
+            addChild(name, child) {
+                child._parent = this;
+                this._children.push(child);
+                this[name] = child;
+                return child;
+            }
+
+            removeChild(name) {
+                const child = this[name];
+                if (child) {
+                    child._parent = null;
+                    this._children = this._children.filter(c => c !== child);
+                    delete this[name];
+                }
+            }
+
+            // --- State Management ---
             setState(newState) {
                 Object.assign(this._state, newState);
                 this.render();
+                // Cascade re-render to all children
+                this._renderChildren();
             }
+
+            _renderChildren() {
+                this._children.forEach(c => {
+                    c.render();
+                    c._renderChildren();
+                });
+            }
+
+            // --- Event Notification (bubbles up to parent) ---
+            on(event, fn) {
+                (this._listeners[event] ||= []).push(fn);
+                return this;
+            }
+
+            off(event, fn) {
+                if (this._listeners[event]) {
+                    this._listeners[event] = this._listeners[event].filter(f => f !== fn);
+                }
+            }
+
+            emit(event, data) {
+                // Fire own listeners
+                this._listeners[event]?.forEach(fn => fn(data));
+                // Bubble up to parent
+                if (this._parent) this._parent.emit(event, data);
+            }
+
             render() { }
         }
 
@@ -6585,9 +6636,7 @@
                 super(containerEl);
                 this._section = sectionEl;
                 this._countEl = countEl;
-                this._onSelect = null;
             }
-            setOnSelect(fn) { this._onSelect = fn; }
 
             render() {
                 const p = this._state.province;
@@ -6624,7 +6673,7 @@
                             <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${new Officer(c.uid).loyalty}</span>
                         </div>
                     `;
-                    div.onclick = () => { if (this._onSelect) this._onSelect(c.uid, p); };
+                    div.onclick = () => this.emit('busho:selected', { uid: c.uid, province: p });
                     this._container.appendChild(div);
 
                     let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
@@ -6786,9 +6835,7 @@
         class ModalBushoListComponent extends Component {
             constructor(containerEl) {
                 super(containerEl);
-                this._onSelect = null;
             }
-            setOnSelect(fn) { this._onSelect = fn; }
 
             render() {
                 const p = this._state.province;
@@ -6826,7 +6873,7 @@
                             <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb}</span> <span>兵${c.soldiers}</span>
                         </div>
                     `;
-                    div.onclick = () => { if (this._onSelect) this._onSelect(c.uid); };
+                    div.onclick = () => this.emit('busho:selected', { uid: c.uid });
                     this._container.appendChild(div);
 
                     let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
@@ -7485,44 +7532,50 @@
 
         // ===== View Layer =====
 
-        class SidebarView {
+        class SidebarView extends Component {
             constructor() {
+                super(null); // container set lazily when DOM ready
                 // DOM references cached on first access
-                this._sidebar = null;
-                this._bushoSection = null;
                 this._detailSection = null;
                 this._cmdSection = null;
                 this._actionArea = null;
-                // Components (lazy init — DOM not ready at construct time)
-                this._provinceInfo = null;
-                this._spyOverview = null;
-                this._bushoList = null;
-                this._bushoDetail = null;
-                this._commandGrid = null;
+            }
+
+            // Lazy child registration (DOM not ready at construct time)
+            _ensureChild(name, factory) {
+                if (!this[name]) {
+                    this.addChild(name, factory());
+                }
+                return this[name];
             }
 
             get provinceInfo() {
-                return this._provinceInfo || (this._provinceInfo = new ProvinceInfoComponent(document.getElementById('sidebar-province-info')));
+                return this._ensureChild('_provinceInfo',
+                    () => new ProvinceInfoComponent(document.getElementById('sidebar-province-info')));
             }
             get spyOverview() {
-                return this._spyOverview || (this._spyOverview = new SpyOverviewComponent(document.getElementById('sidebar-spy-overview')));
+                return this._ensureChild('_spyOverview',
+                    () => new SpyOverviewComponent(document.getElementById('sidebar-spy-overview')));
             }
             get bushoList() {
-                if (!this._bushoList) {
-                    this._bushoList = new BushoListComponent(
+                return this._ensureChild('_bushoList', () => {
+                    const comp = new BushoListComponent(
                         document.getElementById('sidebar-busho-list'),
                         document.getElementById('sidebar-busho-section'),
                         document.getElementById('sidebar-busho-count')
                     );
-                    this._bushoList.setOnSelect((uid, p) => this.select(uid, p));
-                }
-                return this._bushoList;
+                    // Child emits 'busho:selected', parent handles it
+                    comp.on('busho:selected', ({ uid, province }) => this.select(uid, province));
+                    return comp;
+                });
             }
             get bushoDetail() {
-                return this._bushoDetail || (this._bushoDetail = new BushoDetailComponent(document.getElementById('sidebar-busho-detail')));
+                return this._ensureChild('_bushoDetail',
+                    () => new BushoDetailComponent(document.getElementById('sidebar-busho-detail')));
             }
             get commandGrid() {
-                return this._commandGrid || (this._commandGrid = new CommandGridComponent(document.getElementById('sidebar-cmd-area')));
+                return this._ensureChild('_commandGrid',
+                    () => new CommandGridComponent(document.getElementById('sidebar-cmd-area')));
             }
             get detailSection() { return this._detailSection || (this._detailSection = document.getElementById('sidebar-busho-detail')); }
             get cmdSection() { return this._cmdSection || (this._cmdSection = document.getElementById('sidebar-cmd-section')); }
@@ -7830,20 +7883,27 @@
             }
         }
 
-        class DiplomacyView {
+        class DiplomacyView extends Component {
             constructor() {
-                this._factionSelector = null;
-                this._targetBushoList = null;
-                this._agentPanel = null;
+                super(null);
             }
+
+            _ensureChild(name, factory) {
+                if (!this[name]) this.addChild(name, factory());
+                return this[name];
+            }
+
             get factionSelector() {
-                return this._factionSelector || (this._factionSelector = new FactionSelectorComponent(document.getElementById('busho-list-container')));
+                return this._ensureChild('_factionSelector',
+                    () => new FactionSelectorComponent(document.getElementById('busho-list-container')));
             }
             get targetBushoList() {
-                return this._targetBushoList || (this._targetBushoList = new TargetBushoListComponent(document.getElementById('sidebar-action-area')));
+                return this._ensureChild('_targetBushoList',
+                    () => new TargetBushoListComponent(document.getElementById('sidebar-action-area')));
             }
             get agentPanel() {
-                return this._agentPanel || (this._agentPanel = new DiplomacyAgentPanelComponent(document.getElementById('sidebar-action-area')));
+                return this._ensureChild('_agentPanel',
+                    () => new DiplomacyAgentPanelComponent(document.getElementById('sidebar-action-area')));
             }
 
             showFactionSelector() {
@@ -8046,11 +8106,16 @@
             }
         }
 
-        class MapView {
+        class MapView extends Component {
             constructor() {
-                this._mapGrid = null;
-                this._factionSelect = null;
+                super(null);
             }
+
+            _ensureChild(name, factory) {
+                if (!this[name]) this.addChild(name, factory());
+                return this[name];
+            }
+
             /** Get faction display color */
             getFactionColor(id) {
                 if (colors[id]) return colors[id];
@@ -8061,10 +8126,12 @@
                 return `#${r}${g}${b}`;
             }
             get mapGrid() {
-                return this._mapGrid || (this._mapGrid = new MapGridComponent(document.getElementById('map-grid')));
+                return this._ensureChild('_mapGrid',
+                    () => new MapGridComponent(document.getElementById('map-grid')));
             }
             get factionSelect() {
-                return this._factionSelect || (this._factionSelect = new FactionSelectComponent(document.getElementById('faction-grid')));
+                return this._ensureChild('_factionSelect',
+                    () => new FactionSelectComponent(document.getElementById('faction-grid')));
             }
 
             render() {
@@ -8078,22 +8145,27 @@
 
         const mapView = new MapView();
 
-        class ModalView {
+        class ModalView extends Component {
             constructor() {
-                this._modalBushoList = null;
-                this._bushoTab = null;
+                super(null);
                 this._cmdPanel = null;
             }
 
+            _ensureChild(name, factory) {
+                if (!this[name]) this.addChild(name, factory());
+                return this[name];
+            }
+
             get modalBushoList() {
-                if (!this._modalBushoList) {
-                    this._modalBushoList = new ModalBushoListComponent(document.getElementById('busho-list-container'));
-                    this._modalBushoList.setOnSelect((uid) => this.select(uid));
-                }
-                return this._modalBushoList;
+                return this._ensureChild('_modalBushoList', () => {
+                    const comp = new ModalBushoListComponent(document.getElementById('busho-list-container'));
+                    comp.on('busho:selected', ({ uid }) => this.select(uid));
+                    return comp;
+                });
             }
             get bushoTab() {
-                return this._bushoTab || (this._bushoTab = new BushoTabComponent(document.getElementById('tab-content-area')));
+                return this._ensureChild('_bushoTab',
+                    () => new BushoTabComponent(document.getElementById('tab-content-area')));
             }
             get commandPanel() {
                 return this._cmdPanel || (this._cmdPanel = {});
