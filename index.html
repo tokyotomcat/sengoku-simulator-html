@@ -6463,7 +6463,7 @@
 
 
 
-        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell' };
+        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell', recruitType: 'ashigaru', giftType: 'gold' };
         // provinces are accessed via world.provinces
         // officers are accessed via world.officers
         let reportLog = [];
@@ -7002,8 +7002,8 @@
                         html = `
                             <div class="action-desc">徴兵 残枠:${room}</div>
                             <div style="display:flex; gap:4px; margin-bottom:4px;">
-                                <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="world.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人</button>
-                                <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="world.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人</button>
+                                <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" onclick="uiState.recruitType='peasant';document.getElementById('recruit-type-peasant').style.outline='2px solid #fff';document.getElementById('recruit-type-ashigaru').style.outline='none';document.getElementById('recruit-cost-label').innerText='金1/人'">👨‍🌾農兵 金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人</button>
+                                <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" onclick="uiState.recruitType='ashigaru';document.getElementById('recruit-type-ashigaru').style.outline='2px solid #fff';document.getElementById('recruit-type-peasant').style.outline='none';document.getElementById('recruit-cost-label').innerText='金3/人'">🦶足軽 金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人</button>
                             </div>
                             <div class="action-controls">
                                 <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
@@ -7011,7 +7011,7 @@
                                 <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
                                 <button class="confirm-btn" onclick="actionController.execute()">実行</button>
                             </div>`;
-                        world.recruitType = 'ashigaru';
+                        uiState.recruitType = 'ashigaru';
                     }
                 }
                 else if (cmd === 'farm') {
@@ -7122,25 +7122,25 @@
                             </div>`;
                 }
                 else if (cmd === 'gift') {
-                    if (!world.giftType) world.giftType = 'gold';
-                    const btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+                    if (!uiState.giftType) uiState.giftType = 'gold';
+                    const btnStyle = (t) => (uiState.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
 
                     let max = 0;
-                    if (world.giftType === 'gold') max = p.gold;
-                    else if (world.giftType === 'rice') max = p.rice;
-                    else if (world.giftType === 'gun') max = p.guns || 0;
-                    else if (world.giftType === 'horse') max = p.horses || 0;
+                    if (uiState.giftType === 'gold') max = p.gold;
+                    else if (uiState.giftType === 'rice') max = p.rice;
+                    else if (uiState.giftType === 'gun') max = p.guns || 0;
+                    else if (uiState.giftType === 'horse') max = p.horses || 0;
                     if (max < 1) max = 1;
 
                     html = `
                         <div class="action-desc" style="font-size:0.9em;">贈物: 友好度を上げます</div>
                         <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; this.prepCommand('gift')">金</button>
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; this.prepCommand('gift')">米</button>
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; this.prepCommand('gift')">鉄</button>
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; this.prepCommand('gift')">馬</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="uiState.giftType='gold'; this.prepCommand('gift')">金</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="uiState.giftType='rice'; this.prepCommand('gift')">米</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="uiState.giftType='gun'; this.prepCommand('gift')">鉄</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="uiState.giftType='horse'; this.prepCommand('gift')">馬</button>
                         </div>
-                        <div class="action-desc" style="margin-top:0; font-size:0.8em;">贈る${world.giftType === 'gold' ? '金' : world.giftType === 'rice' ? '米' : world.giftType === 'gun' ? '鉄砲' : '騎馬'}の量</div>
+                        <div class="action-desc" style="margin-top:0; font-size:0.8em;">贈る${uiState.giftType === 'gold' ? '金' : uiState.giftType === 'rice' ? '米' : uiState.giftType === 'gun' ? '鉄砲' : '騎馬'}の量</div>
                         <div class="action-controls">
                             <input type="range" id="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-gift').innerText = this.value">
                             <span style="font-weight:bold; width:50px;"><span id="slider-val-gift">1</span></span>
@@ -7348,15 +7348,15 @@
             render() {
                 const { type, source, province } = this._state;
 
-                let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-                if (!world.giftType) world.giftType = 'gold';
+                let btnStyle = (t) => (uiState.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+                if (!uiState.giftType) uiState.giftType = 'gold';
 
                 let max = 0;
                 if (type === 'gift') {
-                    if (world.giftType === 'gold') max = province.gold;
-                    else if (world.giftType === 'rice') max = province.rice;
-                    else if (world.giftType === 'gun') max = province.guns || 0;
-                    else if (world.giftType === 'horse') max = province.horses || 0;
+                    if (uiState.giftType === 'gold') max = province.gold;
+                    else if (uiState.giftType === 'rice') max = province.rice;
+                    else if (uiState.giftType === 'gun') max = province.guns || 0;
+                    else if (uiState.giftType === 'horse') max = province.horses || 0;
                 } else { max = province.gold; }
                 if (max < 1) max = 1;
 
@@ -7366,10 +7366,10 @@
                     this._container.innerHTML = `
                         <div class="action-desc">贈物 (担当: ${sourceName})</div>
                         <div style="display:flex; justify-content:center; gap:5px; margin-bottom:10px;">
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; diplomacyController.renderPanel('gift')">金</button>
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; diplomacyController.renderPanel('gift')">米</button>
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; diplomacyController.renderPanel('gift')">鉄</button>
-                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; diplomacyController.renderPanel('gift')">馬</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gold')}" onclick="uiState.giftType='gold'; diplomacyController.renderPanel('gift')">金</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('rice')}" onclick="uiState.giftType='rice'; diplomacyController.renderPanel('gift')">米</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('gun')}" onclick="uiState.giftType='gun'; diplomacyController.renderPanel('gift')">鉄</button>
+                            <button class="modal-menu-btn" style="width:auto; padding:3px 8px; font-size:0.8em; ${btnStyle('horse')}" onclick="uiState.giftType='horse'; diplomacyController.renderPanel('gift')">馬</button>
                         </div>
                         <div class="action-controls">
                             <input type="range" id="diplo-slider" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
@@ -7769,14 +7769,14 @@
         class DiplomacyAgentPanelComponent extends Component {
             render() {
                 this._container.style.display = 'block';
-                let btnStyle = (t) => (world.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
-                if (!world.giftType) world.giftType = 'gold';
+                let btnStyle = (t) => (uiState.giftType === t) ? 'background:var(--accent-gold); border-color:#fff;' : 'background:#444;';
+                if (!uiState.giftType) uiState.giftType = 'gold';
                 let max = 0;
                 if (diploType === 'gift') {
-                    if (world.giftType === 'gold') max = diploSource.province.gold;
-                    else if (world.giftType === 'rice') max = diploSource.province.rice;
-                    else if (world.giftType === 'gun') max = diploSource.province.guns || 0;
-                    else if (world.giftType === 'horse') max = diploSource.province.horses || 0;
+                    if (uiState.giftType === 'gold') max = diploSource.province.gold;
+                    else if (uiState.giftType === 'rice') max = diploSource.province.rice;
+                    else if (uiState.giftType === 'gun') max = diploSource.province.guns || 0;
+                    else if (uiState.giftType === 'horse') max = diploSource.province.horses || 0;
                 } else { max = diploSource.province.gold; }
                 if (max < 1) max = 1;
                 let sourceName = `${diploSource.agent.name}`;
@@ -7786,10 +7786,10 @@
                     html = `
                         <div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">${sourceName} ➡ ${targetName}</div>
                         <div style="display:flex; gap:3px; margin-bottom:4px;">
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="world.giftType='gold'; diplomacyView.renderAgentPanel()">金</button>
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="world.giftType='rice'; diplomacyView.renderAgentPanel()">米</button>
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="world.giftType='gun'; diplomacyView.renderAgentPanel()">鉄</button>
-                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="world.giftType='horse'; diplomacyView.renderAgentPanel()">馬</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gold')}" onclick="uiState.giftType='gold'; diplomacyView.renderAgentPanel()">金</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('rice')}" onclick="uiState.giftType='rice'; diplomacyView.renderAgentPanel()">米</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('gun')}" onclick="uiState.giftType='gun'; diplomacyView.renderAgentPanel()">鉄</button>
+                            <button class="cmd-btn" style="flex:1; padding:2px; font-size:0.8em; ${btnStyle('horse')}" onclick="uiState.giftType='horse'; diplomacyView.renderAgentPanel()">馬</button>
                         </div>
                         <div style="display:flex; align-items:center; gap:4px;">
                             <input type="range" id="diplo-slider" style="flex:1;" min="1" max="${max}" step="1" value="10" oninput="document.getElementById('diplo-val').innerText = this.value">
@@ -10237,12 +10237,12 @@
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
                     log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${new Clan(diploTarget.province.factionId).name}) \u3078\u540c\u76df\u3092\u6253\u8a3a\u3059\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
                 } else if (type === 'gift') {
-                    if (world.giftType === 'gold') { if (sP.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; } sP.gold -= val; }
-                    else if (world.giftType === 'rice') { if (sP.rice < val) { alert("\u7c73\u5175\u4e0d\u8db3"); sA.acted = false; return; } sP.rice -= val; }
-                    else if (world.giftType === 'gun') { if ((sP.guns || 0) < val) { alert("\u9244\u7832\u4e0d\u8db3"); sA.acted = false; return; } sP.guns -= val; }
-                    else if (world.giftType === 'horse') { if ((sP.horses || 0) < val) { alert("\u9a0e\u99ac\u4e0d\u8db3"); sA.acted = false; return; } sP.horses -= val; }
+                    if (uiState.giftType === 'gold') { if (sP.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; } sP.gold -= val; }
+                    else if (uiState.giftType === 'rice') { if (sP.rice < val) { alert("\u7c73\u5175\u4e0d\u8db3"); sA.acted = false; return; } sP.rice -= val; }
+                    else if (uiState.giftType === 'gun') { if ((sP.guns || 0) < val) { alert("\u9244\u7832\u4e0d\u8db3"); sA.acted = false; return; } sP.guns -= val; }
+                    else if (uiState.giftType === 'horse') { if ((sP.horses || 0) < val) { alert("\u9a0e\u99ac\u4e0d\u8db3"); sA.acted = false; return; } sP.horses -= val; }
                     let delay = Math.max(0, world.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
-                    world.queueMail({ type: 'gift', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val, giftType: world.giftType } }, delay);
+                    world.queueMail({ type: 'gift', fromFactionId: PLAYER_ID, fromProvId: sP.id, toFactionId: diploTarget.province.factionId, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val, giftType: uiState.giftType } }, delay);
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
                     log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${new Clan(diploTarget.province.factionId).name}) \u3078\u8d08\u7269\u3092\u5c4a\u3051\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
                 } else if (type === 'vassalize') {
@@ -10844,7 +10844,7 @@
                     }
                 }
                 else if (uiState.pendingCommand === 'recruit') {
-                    let isPeasant = world.recruitType === 'peasant';
+                    let isPeasant = uiState.recruitType === 'peasant';
                     // Wartime cost penalty: 2x gold
                     let isWartime = officerRepository.inBattle(busho);
                     let baseGoldPerUnit = isPeasant ? CONFIG.ACTION_COST.RECRUIT_PEASANT : CONFIG.ACTION_COST.RECRUIT_ASHIGARU;
@@ -11154,7 +11154,7 @@
                     // Let's show a modal or overlay to pick a busho from 'target.commanders'.
 
                     let amount = world.giftAmount;
-                    let type = world.giftType;
+                    let type = uiState.giftType;
                     let boost = 0;
                     if (type === 'gold' || type === 'rice') boost = Math.ceil(amount / 50);
                     else boost = Math.ceil(amount / 5);
