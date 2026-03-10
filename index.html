@@ -6704,6 +6704,160 @@
             }
         }
 
+        class ModalBushoListComponent extends Component {
+            constructor(containerEl) {
+                super(containerEl);
+                this._onSelect = null;
+            }
+            setOnSelect(fn) { this._onSelect = fn; }
+
+            render() {
+                const p = this._state.province;
+                if (!p) return;
+                this._container.innerHTML = '';
+
+                let pCommanders = new Province(p.id).commanders;
+                let daimyo = pCommanders.find(c => c.isDaimyo);
+                let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(pp => pp.uid === c.masterUid));
+
+                const renderBushoCard = (c, depth) => {
+                    const div = document.createElement('div');
+                    div.className = 'busho-card';
+                    if (c.acted) div.classList.add('acted');
+                    if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
+                    if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
+
+                    let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
+                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+
+                    if (c.factionId == null) {
+                        nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
+                    } else if (isMarching) {
+                        nameDisplay += `<span style="color:#e74c3c; font-size:0.8em; margin-left:5px; font-weight:bold;">[出陣中]</span>`;
+                    } else if (c.isDelegated) {
+                        nameDisplay += `<span style="color:#3498db; font-size:0.8em; margin-left:5px;">[委]</span>`;
+                    }
+
+                    let loyaltyVal = c.isDaimyo ? 100 : (c.morale || 50);
+                    let loyaltyColor = loyaltyVal >= 80 ? '#2ecc71' : loyaltyVal >= 50 ? '#f39c12' : '#e74c3c';
+
+                    div.innerHTML = `
+                        <div class="busho-name">${nameDisplay}</div>
+                        <div class="busho-stats">
+                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb}</span> <span>兵${c.soldiers}</span>
+                        </div>
+                    `;
+                    div.onclick = () => { if (this._onSelect) this._onSelect(c.uid); };
+                    this._container.appendChild(div);
+
+                    let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                    children.forEach(child => renderBushoCard(child, depth + 1));
+                };
+
+                roots.forEach(r => renderBushoCard(r, 0));
+
+                // Orphans
+                let rendered = new Set();
+                function collectRendered(c) { rendered.add(c.uid); pCommanders.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+                roots.forEach(collectRendered);
+                pCommanders.filter(c => !rendered.has(c.uid)).forEach(c => renderBushoCard(c, 0));
+            }
+        }
+
+        class BushoTabComponent extends Component {
+            render() {
+                const { busho, province, isOwn } = this._state;
+
+                if (!busho) {
+                    this._container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">左のリストから武将を選択してください</div>';
+                    return;
+                }
+
+                const p = province;
+                const isRonin = (busho.factionId == null);
+
+                let html = `
+                    <div style="background:#333; padding:15px; border-radius:4px;">
+                        <div style="font-size:1.4em; color:var(--accent-gold); font-weight:bold; margin-bottom:10px;">${busho.name}${isRonin ? ' <span style="font-size:0.6em; color:#9e9e9e;">[浪人]</span>' : ''}</div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:1.1em;">
+                            <div>統率 (War): <span style="color:#e74c3c">${busho.war}</span></div>
+                            <div>知略 (Int): <span style="color:#3498db">${busho.int}</span></div>
+                            <div>魅力 (Cha): <span style="color:#2ecc71">${busho.cha}</span></div>
+                            <div>年齢 (Age): <span style="color:#e67e22">${busho.age}</span></div>
+                            <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
+                            ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${new Officer(busho.uid).loyalty}</span></div>` : ''}
+                            <div>兵忠: ${busho.morale}</div>
+                            ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${((_pd => Clan.daimyoOf(PLAYER_ID)) ? new Officer(busho.uid).getRelation(_pd.uid) : 50)(Clan.daimyoOf(PLAYER_ID))}</span></div>` : ''}
+                        </div>
+                        <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
+                        <div style="font-size:1.1em; color:#ddd; margin-bottom:5px;">兵力構成 (Total: ${busho.soldiers})</div>
+                        <div style="display:flex; justify-content:space-between;">
+                            <span>🦶 足軽: ${busho.troops.inf} <small style="color:#777">(練${busho.proficiency.inf})</small></span>
+                            <span>🏹 弓兵: ${busho.troops.bow} <small style="color:#777">(練${busho.proficiency.bow})</small></span>
+                            <span>🐎 騎馬: ${busho.troops.cav} <small style="color:#777">(練${busho.proficiency.cav})</small></span>
+                            <span>🔫 鉄砲: ${busho.troops.gun} <small style="color:#777">(練${busho.proficiency.gun})</small></span>
+                        </div>
+                        <div style="margin-top:10px; font-size:0.9em; color:#aaa;">特殊戦術: ⚡${busho.tactic}</div>
+                        
+                        ${(isOwn && !isRonin) ? `
+                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
+                             <label style="font-size:0.9em; color:#ccc;">AI方針 (Policy):</label>
+                             <select onchange="actionController.changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
+                                <option value="neutral" ${busho.policy === 'neutral' ? 'selected' : ''}>委任なし (Default)</option>
+                                <option value="agri" ${busho.policy === 'agri' ? 'selected' : ''}>農業内政 (Farm)</option>
+                                <option value="comm" ${busho.policy === 'comm' ? 'selected' : ''}>商業内政 (Trade)</option>
+                                <option value="military" ${busho.policy === 'military' ? 'selected' : ''}>軍備増強 (Military)</option>
+                                <option value="attack" ${busho.policy === 'attack' ? 'selected' : ''}>攻略目標 (Attack)</option>
+                             </select>
+                        </div>
+                        <div style="margin-top:20px; text-align:right;">
+                             <button class="modal-menu-btn" style="width:auto; padding:5px 15px; background:${busho.isDelegated ? '#c0392b' : '#2980b9'}" onclick="sidebarView.toggleDelegation()">
+                                ${busho.isDelegated ? '委任解除' : '🤖 委任設定'}
+                             </button>
+                        </div>
+                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
+                            <div style="font-size:0.9em; color:#ccc;">外交/調略 (Diplomacy):</div>
+                            <div style="display:flex; gap:10px; margin-top:5px;">
+                                <button class="modal-menu-btn" style="background:#e67e22" onclick="diplomacyController.prepAgent('gift')">🎁 贈物</button>
+                                <button class="modal-menu-btn" style="background:#8e44ad" onclick="diplomacyController.prepAgent('bribe')">🤫 引抜</button>
+                                <button class="modal-menu-btn" style="background:#2980b9" onclick="diplomacyController.prepAgent('alliance')">🤝 同盟</button>
+                            </div>
+                        </div>` : ''}
+                        
+                        ${(isOwn && isRonin) ? `
+                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
+                            <div style="font-size:1.1em; color:#ccc; margin-bottom:10px;">この武将は現在浪人です。</div>
+                            <button class="modal-menu-btn" style="width:100%; padding:10px; background:#27ae60; font-size:1.1em;" onclick="modalView.prepCommand('hire')">
+                                🤝 召抱 (Hire)
+                            </button>
+                        </div>` : ''}
+                        
+                        ${(isOwn && !isRonin && (() => { let d = Clan.daimyoOf(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
+                        <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
+                            <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
+                            <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" onclick="modalView.prepCommand('succession')">
+                                👑 家督譲渡
+                            </button>
+                        </div>` : ''}
+                    </div>
+                `;
+
+                // Enemy busho actions
+                if (!isOwn && !isRonin) {
+                    html += `
+                        <div style="margin-top:15px; background:#333; padding:15px; border-radius:4px;">
+                            <div style="font-size:1.1em; color:#eee; margin-bottom:10px;">他国武将への調略</div>
+                            <div style="display:grid; grid-template-columns:1fr; gap:10px;">
+                                <button class="modal-menu-btn" style="background:#8e44ad" onclick="diplomacyController.prepDiplomacy('bribe')">🤫 引抜 (Bribe)</button>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                this._container.innerHTML = html;
+            }
+        }
+
         // ===== View Layer =====
 
         class SidebarView {
@@ -7259,63 +7413,24 @@
         const mapView = new MapView();
 
         class ModalView {
-            renderList() {
-                const container = document.getElementById('busho-list-container');
-                container.innerHTML = '';
-                let pCommanders = new Province(uiState.currentProvince.id).commanders;
+            constructor() {
+                this._modalBushoList = null;
+                this._bushoTab = null;
+            }
 
-                // Build tree: find daimyo and roots first
-                let daimyo = pCommanders.find(c => c.isDaimyo);
-                let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(p => p.uid === c.masterUid));
-                let nonRoots = pCommanders.filter(c => !roots.includes(c));
-
-                const renderBushoCard = (c, depth) => {
-                    const div = document.createElement('div');
-                    div.className = 'busho-card';
-                    if (c.acted) div.classList.add('acted');
-                    if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
-                    if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
-
-                    let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
-
-                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
-
-                    if (c.factionId == null) {
-                        nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
-                    } else if (isMarching) {
-                        nameDisplay += `<span style="color:#e74c3c; font-size:0.8em; margin-left:5px; font-weight:bold;">[出陣中]</span>`;
-                    } else if (c.isDelegated) {
-                        nameDisplay += `<span style="color:#3498db; font-size:0.8em; margin-left:5px;">[委]</span>`;
-                    }
-
-                    let loyaltyVal = c.isDaimyo ? 100 : (c.morale || 50);
-                    let loyaltyColor = loyaltyVal >= 80 ? '#2ecc71' : loyaltyVal >= 50 ? '#f39c12' : '#e74c3c';
-
-                    div.innerHTML = `
-                        <div class="busho-name">
-                            ${nameDisplay}
-                        </div>
-                        <div class="busho-stats">
-                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb}</span> <span>兵${c.soldiers}</span>
-                        </div>
-                    `;
-                    div.onclick = () => {
-                        this.select(c.uid);
-                    };
-                    container.appendChild(div);
-
-                    // Render children
-                    let children = pCommanders.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
-                    children.forEach(child => renderBushoCard(child, depth + 1));
+            get modalBushoList() {
+                if (!this._modalBushoList) {
+                    this._modalBushoList = new ModalBushoListComponent(document.getElementById('busho-list-container'));
+                    this._modalBushoList.setOnSelect((uid) => this.select(uid));
                 }
+                return this._modalBushoList;
+            }
+            get bushoTab() {
+                return this._bushoTab || (this._bushoTab = new BushoTabComponent(document.getElementById('tab-content-area')));
+            }
 
-                roots.forEach(r => renderBushoCard(r, 0));
-
-                // Render any orphans not connected to the tree
-                let rendered = new Set();
-                function collectRendered(c) { rendered.add(c.uid); pCommanders.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
-                roots.forEach(collectRendered);
-                pCommanders.filter(c => !rendered.has(c.uid)).forEach(c => renderBushoCard(c, 0));
+            renderList() {
+                this.modalBushoList.setState({ province: uiState.currentProvince });
             }
 
             select(uid) {
@@ -7343,91 +7458,7 @@
                 const busho = uiState.activeBushoUid ? world.officers.find(b => b.uid === uiState.activeBushoUid) : null;
 
                 if (tabId === 'generals') {
-                    if (!busho) {
-                        container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">左のリストから武将を選択してください</div>';
-                        return;
-                    }
-
-                    const isRonin = (busho.factionId == null);
-
-                    // Detailed Busho View
-                    container.innerHTML = `
-                        <div style="background:#333; padding:15px; border-radius:4px;">
-                            <div style="font-size:1.4em; color:var(--accent-gold); font-weight:bold; margin-bottom:10px;">${busho.name}${isRonin ? ' <span style="font-size:0.6em; color:#9e9e9e;">[浪人]</span>' : ''}</div>
-                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:1.1em;">
-                                <div>統率 (War): <span style="color:#e74c3c">${busho.war}</span></div>
-                                <div>知略 (Int): <span style="color:#3498db">${busho.int}</span></div>
-                                <div>魅力 (Cha): <span style="color:#2ecc71">${busho.cha}</span></div>
-                                <div>年齢 (Age): <span style="color:#e67e22">${busho.age}</span></div>
-                                <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
-                                ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${new Officer(busho.uid).loyalty}</span></div>` : ''}
-                                <div>兵忠: ${busho.morale}</div>
-                                ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${((_pd => Clan.daimyoOf(PLAYER_ID)) ? new Officer(busho.uid).getRelation(_pd.uid) : 50)(Clan.daimyoOf(PLAYER_ID))}</span></div>` : ''}
-                            </div>
-                            <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
-                            <div style="font-size:1.1em; color:#ddd; margin-bottom:5px;">兵力構成 (Total: ${busho.soldiers})</div>
-                            <div style="display:flex; justify-content:space-between;">
-                                <span>🦶 足軽: ${busho.troops.inf} <small style="color:#777">(練${busho.proficiency.inf})</small></span>
-                                <span>🏹 弓兵: ${busho.troops.bow} <small style="color:#777">(練${busho.proficiency.bow})</small></span>
-                                <span>🐎 騎馬: ${busho.troops.cav} <small style="color:#777">(練${busho.proficiency.cav})</small></span>
-                                <span>🔫 鉄砲: ${busho.troops.gun} <small style="color:#777">(練${busho.proficiency.gun})</small></span>
-                            </div>
-                            <div style="margin-top:10px; font-size:0.9em; color:#aaa;">特殊戦術: ⚡${busho.tactic}</div>
-                            
-                            ${(isOwn && !isRonin) ? `
-                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
-                                 <label style="font-size:0.9em; color:#ccc;">AI方針 (Policy):</label>
-                                 <select onchange="actionController.changeBushoPolicy(${p.id}, ${busho.uid}, this.value)" style="margin-left:5px; padding:3px; background:#444; color:white; border:1px solid #666;">
-                                    <option value="neutral" ${busho.policy === 'neutral' ? 'selected' : ''}>委任なし (Default)</option>
-                                    <option value="agri" ${busho.policy === 'agri' ? 'selected' : ''}>農業内政 (Farm)</option>
-                                    <option value="comm" ${busho.policy === 'comm' ? 'selected' : ''}>商業内政 (Trade)</option>
-                                    <option value="military" ${busho.policy === 'military' ? 'selected' : ''}>軍備増強 (Military)</option>
-                                    <option value="attack" ${busho.policy === 'attack' ? 'selected' : ''}>攻略目標 (Attack)</option>
-                                 </select>
-                            </div>
-                            <div style="margin-top:20px; text-align:right;">
-                                 <button class="modal-menu-btn" style="width:auto; padding:5px 15px; background:${busho.isDelegated ? '#c0392b' : '#2980b9'}" onclick="sidebarView.toggleDelegation()">
-                                    ${busho.isDelegated ? '委任解除' : '🤖 委任設定'}
-                                 </button>
-                            </div>
-                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px;">
-                                <div style="font-size:0.9em; color:#ccc;">外交/調略 (Diplomacy):</div>
-                                <div style="display:flex; gap:10px; margin-top:5px;">
-                                    <button class="modal-menu-btn" style="background:#e67e22" onclick="diplomacyController.prepAgent('gift')">🎁 贈物</button>
-                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="diplomacyController.prepAgent('bribe')">🤫 引抜</button>
-                                    <button class="modal-menu-btn" style="background:#2980b9" onclick="diplomacyController.prepAgent('alliance')">🤝 同盟</button>
-                                </div>
-                            </div>` : ''}
-                            
-                            ${(isOwn && isRonin) ? `
-                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
-                                <div style="font-size:1.1em; color:#ccc; margin-bottom:10px;">この武将は現在浪人です。</div>
-                                <button class="modal-menu-btn" style="width:100%; padding:10px; background:#27ae60; font-size:1.1em;" onclick="this.prepCommand('hire')">
-                                    🤝 召抱 (Hire)
-                                </button>
-                            </div>` : ''}
-                            
-                            ${(isOwn && !isRonin && (() => { let d = Clan.daimyoOf(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
-                            <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
-                                <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
-                                <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" onclick="this.prepCommand('succession')">
-                                    👑 家督譲渡
-                                </button>
-                            </div>` : ''}
-                        </div>
-                    `;
-
-                    // Enemy Busho Actions
-                    if (!isOwn && !isRonin) {
-                        container.innerHTML += `
-                            <div style="margin-top:15px; background:#333; padding:15px; border-radius:4px;">
-                                <div style="font-size:1.1em; color:#eee; margin-bottom:10px;">他国武将への調略</div>
-                                <div style="display:grid; grid-template-columns:1fr; gap:10px;">
-                                    <button class="modal-menu-btn" style="background:#8e44ad" onclick="diplomacyController.prepDiplomacy('bribe')">🤫 引抜 (Bribe)</button>
-                                </div>
-                            </div>
-                        `;
-                    }
+                    this.bushoTab.setState({ busho, province: p, isOwn });
                     return;
                 }
 
