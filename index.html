@@ -5472,6 +5472,10 @@
 
             initGame() {
                 world.init();
+                world.spyManager = new SpyManager(world);
+                world.warManager = new WarManager(world);
+                world.allianceManager = new AllianceManager(world);
+                world.mailboxManager = new MailboxManager(world);
                 mapView.renderFactionSelect();
             }
 
@@ -5655,6 +5659,10 @@
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
 
+                    this.spyManager = new SpyManager(this);
+                    this.warManager = new WarManager(this);
+                    this.allianceManager = new AllianceManager(this);
+                    this.mailboxManager = new MailboxManager(this);
                     mapView.render();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
                     backupState = null; // clear backup on success
@@ -6514,6 +6522,226 @@
             set onStateChange(fn) { this._onStateChange = fn; }
 
             render() { }
+        }
+
+
+        // ====================== Entity Managers ======================
+
+        class SpyManager {
+            constructor(world) { this.world = world; }
+
+            deploy(targetProvinceId, factionId) {
+                if (!this.world.spies) this.world.spies = {};
+                this.world.spies[targetProvinceId] = { factionId, cost: 5, turnsActive: 0 };
+            }
+
+            recall(targetProvinceId) {
+                if (this.world.spies && this.world.spies[targetProvinceId]) {
+                    delete this.world.spies[targetProvinceId];
+                    return true;
+                }
+                return false;
+            }
+
+            hasSpy(provinceId) {
+                return !!(this.world.spies && this.world.spies[provinceId]);
+            }
+
+            getSpy(provinceId) {
+                return this.world.spies ? this.world.spies[provinceId] : null;
+            }
+
+            getAll() {
+                return this.world.spies ? Object.entries(this.world.spies) : [];
+            }
+
+            // Enemy spies
+            hasEnemySpy(provinceId) {
+                return !!(this.world.enemySpies && this.world.enemySpies[provinceId]);
+            }
+
+            getEnemySpy(provinceId) {
+                return this.world.enemySpies ? this.world.enemySpies[provinceId] : null;
+            }
+
+            deployEnemy(targetProvinceId, factionId, bushoName) {
+                if (!this.world.enemySpies) this.world.enemySpies = {};
+                this.world.enemySpies[targetProvinceId] = { factionId, cost: 5, turnsActive: 0, bushoName };
+            }
+
+            removeEnemy(provinceId) {
+                if (this.world.enemySpies && this.world.enemySpies[provinceId]) {
+                    delete this.world.enemySpies[provinceId];
+                    return true;
+                }
+                return false;
+            }
+
+            detectEnemy(provinceId, intScore) {
+                let detectChance = Math.min(80, 20 + intScore * 0.5);
+                return Math.random() * 100 < detectChance;
+            }
+        }
+
+        class WarManager {
+            constructor(world) { this.world = world; }
+
+            addPending(battleData) {
+                if (!this.world.pendingBattles) this.world.pendingBattles = [];
+                this.world.pendingBattles.push(battleData);
+            }
+
+            hasPending() {
+                return !!(this.world.pendingBattles && this.world.pendingBattles.length > 0);
+            }
+
+            getPendingBattles() {
+                return this.world.pendingBattles || [];
+            }
+
+            clearPending() {
+                this.world.pendingBattles = [];
+            }
+
+            setPending(battles) {
+                this.world.pendingBattles = battles;
+            }
+
+            isMarching(bushoUid) {
+                return !!(this.world.pendingBattles && this.world.pendingBattles.some(b => b.attackers.some(a => a.uid === bushoUid)));
+            }
+
+            isUnderAttack(provinceId) {
+                const pending = this.world.pendingBattles && this.world.pendingBattles.some(b => b.targetProvince.id === provinceId);
+                const active = this.world.activeWars && this.world.activeWars.some(w => w.targetProvinceId === provinceId);
+                return pending || active;
+            }
+
+            hasPendingForTarget(provinceId) {
+                return !!(this.world.pendingBattles && this.world.pendingBattles.some(b => b.targetProvince.id === provinceId));
+            }
+
+            addActiveWar(warData) {
+                if (!this.world.activeWars) this.world.activeWars = [];
+                this.world.activeWars.push(warData);
+            }
+
+            getActiveWars() {
+                return this.world.activeWars || [];
+            }
+
+            hasActiveWars() {
+                return !!(this.world.activeWars && this.world.activeWars.length > 0);
+            }
+
+            clearActiveWars() {
+                this.world.activeWars = [];
+            }
+
+            isInBattle(bushoUid) {
+                if (this.isMarching(bushoUid)) return true;
+                if (this.world.pendingBattles && this.world.pendingBattles.some(b =>
+                    b.targetProvince && new Province(b.targetProvince.id).commanders.some(c => c.uid === bushoUid)
+                )) return true;
+                if (this.world.activeWars && this.world.activeWars.some(w =>
+                    w.units && w.units.some(u => u.bushoUid === bushoUid)
+                )) return true;
+                return false;
+            }
+        }
+
+        class AllianceManager {
+            constructor(world) { this.world = world; }
+
+            form(factionId1, factionId2) {
+                if (!this.world.alliances) this.world.alliances = [];
+                // Avoid duplicates
+                if (this.exists(factionId1, factionId2)) return;
+                this.world.alliances.push({ f1: factionId1, f2: factionId2 });
+                // Update province allies arrays
+                this.world.provinces.forEach(p => {
+                    if (p.factionId === factionId1 && !p.allies.includes(factionId2)) p.allies.push(factionId2);
+                    if (p.factionId === factionId2 && !p.allies.includes(factionId1)) p.allies.push(factionId1);
+                });
+            }
+
+            dissolve(factionId1, factionId2) {
+                if (this.world.alliances) {
+                    this.world.alliances = this.world.alliances.filter(a =>
+                        !((a.f1 == factionId1 && a.f2 == factionId2) || (a.f1 == factionId2 && a.f2 == factionId1))
+                    );
+                }
+                this.world.provinces.forEach(p => {
+                    if (p.factionId == factionId1) p.allies = p.allies.filter(id => id != factionId2);
+                    if (p.factionId == factionId2) p.allies = p.allies.filter(id => id != factionId1);
+                });
+            }
+
+            exists(factionId1, factionId2) {
+                if (!this.world.alliances) return false;
+                return this.world.alliances.some(a =>
+                    (a.f1 == factionId1 && a.f2 == factionId2) || (a.f1 == factionId2 && a.f2 == factionId1)
+                );
+            }
+
+            isAlly(factionId1, factionId2) {
+                let p1 = this.world.provinces.find(p => p.factionId === factionId1);
+                return p1 && p1.allies.includes(factionId2);
+            }
+
+            getAlliesOf(factionId) {
+                let p = this.world.provinces.find(pp => pp.factionId === factionId);
+                return p ? p.allies || [] : [];
+            }
+        }
+
+        class MailboxManager {
+            constructor(world) { this.world = world; }
+
+            send(fromFactionId, toFactionId, message) {
+                if (!this.world.factions[toFactionId]) return;
+                if (!this.world.factions[toFactionId].inbox) this.world.factions[toFactionId].inbox = [];
+                this.world.factions[toFactionId].inbox.push({
+                    from: fromFactionId,
+                    ...message
+                });
+            }
+
+            getInbox(factionId) {
+                if (!this.world.factions[factionId]) return [];
+                return this.world.factions[factionId].inbox || [];
+            }
+
+            clearInbox(factionId) {
+                if (this.world.factions[factionId]) {
+                    this.world.factions[factionId].inbox = [];
+                }
+            }
+
+            hasMessages(factionId) {
+                return this.getInbox(factionId).length > 0;
+            }
+
+            migrateOldFormat() {
+                // Migrate from old world.playerInbox / world.mailbox to per-faction inbox
+                if (this.world.playerInbox && this.world.playerInbox.length > 0) {
+                    if (this.world.factions[PLAYER_ID]) {
+                        if (!this.world.factions[PLAYER_ID].inbox) this.world.factions[PLAYER_ID].inbox = [];
+                        this.world.factions[PLAYER_ID].inbox.push(...this.world.playerInbox);
+                    }
+                }
+                delete this.world.playerInbox;
+                if (this.world.mailbox && this.world.mailbox.length > 0) {
+                    this.world.mailbox.forEach(mail => {
+                        let toFid = mail.to;
+                        if (toFid != null && this.world.factions[toFid]) {
+                            if (!this.world.factions[toFid].inbox) this.world.factions[toFid].inbox = [];
+                            this.world.factions[toFid].inbox.push(mail);
+                        }
+                    });
+                }
+                delete this.world.mailbox;
+            }
         }
 
         class ProvinceInfoComponent extends Component {
