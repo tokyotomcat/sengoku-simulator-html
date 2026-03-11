@@ -12791,65 +12791,24 @@
 
             startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, onComplete = null, isIkki = false, explicitDefenders = null) {
                 this._initBattleCommon({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn: 1 });
-
-                // Initial Time Setup
                 this.updateTimePhase();
 
                 // Calculate Supply Per Unit
                 let atkCount = attackers.filter(b => b.soldiers > 0).length || 1;
                 let defCount = explicitDefenders ? explicitDefenders.length : new Province(targetProvince.id).clanCommanders(targetProvince.factionId).filter(c => !attackers.includes(c)).length;
+                let atkSupply = { gold: Math.floor(carriedGold / Math.max(1, atkCount)), rice: Math.floor(carriedRice / Math.max(1, atkCount)) };
+                let defSupply = { gold: Math.floor(targetProvince.gold / Math.max(1, defCount)), rice: Math.floor(targetProvince.rice / Math.max(1, defCount)) };
 
-                let atkGoldPer = Math.floor(carriedGold / Math.max(1, atkCount));
-                let atkRicePer = Math.floor(carriedRice / Math.max(1, atkCount));
-
-                let defGoldPer = Math.floor(targetProvince.gold / Math.max(1, defCount));
-                let defRicePer = Math.floor(targetProvince.rice / Math.max(1, defCount));
-
-                // Calculate Attack Vector — delegate to BattleLogic
-                let atkEdge = BattleLogic.calcAttackEdge(sourceProvince.id, targetProvince.id);
-
-                // Deploy Attackers — delegate position calculation to BattleLogic
                 let occupied = new Set();
                 let castle = BattleLogic.findCastle(this.grid);
+                let atkEdge = BattleLogic.calcAttackEdge(sourceProvince.id, targetProvince.id);
 
-                if (this.isIkki) {
-                    attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
-                        let pos = BattleLogic.findIkkiSpawn(i, attackers.length, castle.r, castle.c, this.grid, occupied);
-                        if (pos) {
-                            let u = this.createUnit(busho, busho.factionId, pos.r, pos.c);
-                            u.sourceProvinceId = this.sourceProvince.id;
-                            u.gold = atkGoldPer;
-                            u.rice = atkRicePer;
-                            this.units.push(u);
-                            occupied.add(`${pos.r},${pos.c}`);
-                        }
-                    });
-                } else {
-                    attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
-                        let pos = BattleLogic.findSpawnEdge(i, atkEdge, this.grid);
-                        let u = this.createUnit(busho, busho.factionId, pos.r, pos.c);
-                        u.sourceProvinceId = this.sourceProvince.id;
-                        u.gold = atkGoldPer;
-                        u.rice = atkRicePer;
-                        this.units.push(u);
-                    });
-                }
+                this._deployAttackers(attackers, atkEdge, castle, occupied, atkSupply);
 
-                // Deploy Defenders around Castle
                 let defCommanders = this.explicitDefenders || new Province(targetProvince.id).clanCommanders(targetProvince.factionId).filter(c => !attackers.includes(c));
-                defCommanders.forEach((busho, i) => {
-                    let pos = BattleLogic.findSpawnAroundCenter(i, castle.r, castle.c, this.grid, occupied);
-                    if (pos) {
-                        let u = this.createUnit(busho, busho.factionId, pos.r, pos.c);
-                        u.sourceProvinceId = this.targetProvince.id;
-                        u.gold = defGoldPer;
-                        u.rice = defRicePer;
-                        this.units.push(u);
-                        occupied.add(`${pos.r},${pos.c}`);
-                    }
-                });
+                this._deployDefenders(defCommanders, castle, occupied, defSupply);
 
-                // Collect non-combatant busho (soldiers = 0) as castle advisors
+                // Castle advisors (non-combatants with soldiers=0)
                 let defAdvisors = new Province(targetProvince.id).clanCommanders(targetProvince.factionId)
                     .filter(b => b.soldiers <= 0 && !defCommanders.includes(b) && !attackers.includes(b));
                 let atkAdvisors = attackers.filter(b => b.soldiers <= 0);
@@ -12859,6 +12818,37 @@
                 if (!this.fastForward) this.renderUnits();
                 if (!this.fastForward) this.renderAdvisors();
                 this.startTurn();
+            }
+
+            _deployAttackers(attackers, atkEdge, castle, occupied, supply) {
+                attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
+                    let pos;
+                    if (this.isIkki) {
+                        pos = BattleLogic.findIkkiSpawn(i, attackers.length, castle.r, castle.c, this.grid, occupied);
+                        if (!pos) return;
+                    } else {
+                        pos = BattleLogic.findSpawnEdge(i, atkEdge, this.grid);
+                    }
+                    let u = this.createUnit(busho, busho.factionId, pos.r, pos.c);
+                    u.sourceProvinceId = this.sourceProvince.id;
+                    u.gold = supply.gold;
+                    u.rice = supply.rice;
+                    this.units.push(u);
+                    occupied.add(`${pos.r},${pos.c}`);
+                });
+            }
+
+            _deployDefenders(defenders, castle, occupied, supply) {
+                defenders.forEach((busho, i) => {
+                    let pos = BattleLogic.findSpawnAroundCenter(i, castle.r, castle.c, this.grid, occupied);
+                    if (!pos) return;
+                    let u = this.createUnit(busho, busho.factionId, pos.r, pos.c);
+                    u.sourceProvinceId = this.targetProvince.id;
+                    u.gold = supply.gold;
+                    u.rice = supply.rice;
+                    this.units.push(u);
+                    occupied.add(`${pos.r},${pos.c}`);
+                });
             }
 
             // Resume a battle from saved state (activeWars)
@@ -12873,7 +12863,7 @@
                 });
                 this.timePhase = warData.timePhase || 'Morning';
 
-                // Additional auto-play check: resumed battles may have player units not visible from province ownership
+                // Resumed battles may have player units not visible from province ownership
                 let participatingFactions = [...new Set(warData.units.map(u => u.factionId))];
                 if (participatingFactions.includes(PLAYER_ID)) {
                     this.playerFactionId = PLAYER_ID;
@@ -12881,76 +12871,7 @@
                     this.fastForward = false;
                 }
 
-                // Track reinforcement count
-                let reinforcementCount = 0;
-
-                // Restore units from serialized data
-                warData.units.forEach((savedUnit, idx) => {
-                    let busho = world.officers.find(b => b.uid === savedUnit.bushoUid);
-                    if (!busho || busho.status !== 'alive') return; // Skip dead bushos
-
-                    let u;
-                    if (savedUnit.isReinforcement) {
-                        // Create proper unit from busho (reinforcements need full type calc)
-                        u = this.createUnit(busho, savedUnit.factionId, 0, 0);
-                        u.gold = savedUnit.gold;
-                        u.rice = savedUnit.rice;
-                        u.sourceProvinceId = savedUnit.sourceProvinceId || this.sourceProvince.id;
-
-                        // Place at edge (like new attacker arriving)
-                        let spawnR = 0, spawnC = reinforcementCount % this.grid.cols;
-                        let foundSpawn = false;
-                        for (let depth = 0; depth < this.grid.rows && !foundSpawn; depth++) {
-                            spawnR = depth;
-                            spawnC = (reinforcementCount + depth) % this.grid.cols;
-                            let cell = this.grid.getCell(spawnR, spawnC);
-                            if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain') {
-                                foundSpawn = true;
-                            }
-                        }
-                        u.r = spawnR;
-                        u.c = spawnC;
-                        reinforcementCount++;
-                    } else {
-                        u = {
-                            busho: busho,
-                            factionId: savedUnit.factionId || savedUnit.side, // backward compat
-                            r: savedUnit.r,
-                            c: savedUnit.c,
-                            type: savedUnit.type,
-                            maxHp: savedUnit.maxHp,
-                            hp: savedUnit.hp,   // Restored HP (includes damage from previous month)
-                            range: savedUnit.range,
-                            move: savedUnit.move,
-                            acted: false,
-                            gold: savedUnit.gold,
-                            rice: savedUnit.rice,
-                            id: Math.random().toString(36).substr(2, 9),
-                            sourceProvinceId: savedUnit.sourceProvinceId || this.sourceProvince.id
-                        };
-                    }
-
-                    // Validate position is on valid terrain
-                    let cell = this.grid.getCell(u.r, u.c);
-                    if (!cell || cell.terrain === 'void' || cell.terrain === 'sea') {
-                        // Fallback: find nearest valid cell
-                        let found = false;
-                        for (let radius = 1; radius < 10 && !found; radius++) {
-                            for (let dr = -radius; dr <= radius && !found; dr++) {
-                                for (let dc = -radius; dc <= radius && !found; dc++) {
-                                    let tc = this.grid.getCell(u.r + dr, u.c + dc);
-                                    if (tc && tc.terrain !== 'void' && tc.terrain !== 'sea' && tc.terrain !== 'lake') {
-                                        u.r = u.r + dr;
-                                        u.c = u.c + dc;
-                                        found = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    this.units.push(u);
-                });
+                this._restoreUnits(warData);
 
                 this.log(`--- 戦闘再開: ${this.turn}ターン目 / ${this.weather} ---`);
                 let atkCount = this.units.filter(u => u.factionId !== this.targetProvince.factionId && u.hp > 0).length;
@@ -12958,14 +12879,68 @@
                 this.log(`攻撃軍: ${atkCount}部隊 / 防衛軍: ${defCount}部隊`);
 
                 if (!this.fastForward) this.renderUnits();
-
-                // Restore castle advisors from serialized data
                 this.castleAdvisors = (warData.castleAdvisorUids || []).map(uid => world.officers.find(b => b.uid === uid)).filter(b => b && b.status === 'alive');
-                // Castle advisors' inBattle is derived dynamically
                 this.advisorLastSchemeDay = warData.advisorLastSchemeDay || {};
                 if (!this.fastForward) this.renderAdvisors();
-
                 this.startTurn();
+            }
+
+            _restoreUnits(warData) {
+                let reinforcementCount = 0;
+                warData.units.forEach(savedUnit => {
+                    let busho = world.officers.find(b => b.uid === savedUnit.bushoUid);
+                    if (!busho || busho.status !== 'alive') return;
+
+                    let u;
+                    if (savedUnit.isReinforcement) {
+                        u = this.createUnit(busho, savedUnit.factionId, 0, 0);
+                        u.gold = savedUnit.gold;
+                        u.rice = savedUnit.rice;
+                        u.sourceProvinceId = savedUnit.sourceProvinceId || this.sourceProvince.id;
+
+                        // Find spawn at edge
+                        let spawnR = 0, spawnC = reinforcementCount % this.grid.cols;
+                        for (let depth = 0; depth < this.grid.rows; depth++) {
+                            spawnR = depth;
+                            spawnC = (reinforcementCount + depth) % this.grid.cols;
+                            let cell = this.grid.getCell(spawnR, spawnC);
+                            if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea' && cell.terrain !== 'lake' && cell.terrain !== 'high-mountain') break;
+                        }
+                        u.r = spawnR;
+                        u.c = spawnC;
+                        reinforcementCount++;
+                    } else {
+                        u = {
+                            busho, factionId: savedUnit.factionId || savedUnit.side,
+                            r: savedUnit.r, c: savedUnit.c, type: savedUnit.type,
+                            maxHp: savedUnit.maxHp, hp: savedUnit.hp, range: savedUnit.range, move: savedUnit.move,
+                            acted: false, gold: savedUnit.gold, rice: savedUnit.rice,
+                            id: Math.random().toString(36).substr(2, 9),
+                            sourceProvinceId: savedUnit.sourceProvinceId || this.sourceProvince.id
+                        };
+                    }
+
+                    // Validate position — fallback to nearest valid cell
+                    let validPos = this._findValidCell(u.r, u.c);
+                    if (validPos) { u.r = validPos.r; u.c = validPos.c; }
+                    this.units.push(u);
+                });
+            }
+
+            _findValidCell(r, c) {
+                let cell = this.grid.getCell(r, c);
+                if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea') return null; // already valid
+                for (let radius = 1; radius < 10; radius++) {
+                    for (let dr = -radius; dr <= radius; dr++) {
+                        for (let dc = -radius; dc <= radius; dc++) {
+                            let tc = this.grid.getCell(r + dr, c + dc);
+                            if (tc && tc.terrain !== 'void' && tc.terrain !== 'sea' && tc.terrain !== 'lake') {
+                                return { r: r + dr, c: c + dc };
+                            }
+                        }
+                    }
+                }
+                return null;
             }
             createUnit(busho, factionId, r, c) {
                 return BattleLogic.createUnit(busho, factionId, r, c);
@@ -12984,47 +12959,33 @@
             renderUnits() {
                 if (this.fastForward) return;
 
-                // Determine Fog of War vision radius
                 let visionRadius = (this.timePhase === 'Night') ? CONFIG.BATTLE.VISION_NIGHT : CONFIG.BATTLE.VISION_DAY;
                 if (this.weather === '霧') visionRadius = Math.max(1, visionRadius - CONFIG.BATTLE.FOG_PENALTY);
 
-                // Clear all units from grid visually
                 this.gridRenderer.clearAllUnits();
                 this.gridModel.clearUnits();
 
                 this.units.forEach(u => {
                     if (u.hp <= 0) return;
                     let cell = this.grid.getCell(u.r, u.c);
-                    if (cell) {
-                        cell.unit = u;
-
-                        // Visibility Check (Fog of War)
-                        // Only apply Fog of War to human players (AI "sees" all for now, or is restricted differently)
-                        // If autoPlay (AI vs AI), show everything to spectator.
-                        let isVisible = true;
-                        if (!this.autoPlay && !this.isPlayerFaction(u.factionId)) {
-                            // Find nearest friendly unit to this enemy
-                            let nearestDist = 999;
-                            this.units.forEach(friend => {
-                                if (friend.hp > 0 && this.isPlayerFaction(friend.factionId)) {
-                                    let dist = this.getHexDistance(u.r, u.c, friend.r, friend.c);
-                                    if (dist < nearestDist) nearestDist = dist;
-                                }
-                            });
-
-                            // If outside vision range, hide it
-                            if (nearestDist > visionRadius) {
-                                isVisible = false;
-                            }
-                        }
-
-                        if (isVisible) {
-                            this.gridRenderer.renderUnit(u.r, u.c, u);
-                        } else {
-                            // Fog of War: don't render invisible enemies
-                        }
+                    if (!cell) return;
+                    cell.unit = u;
+                    if (this._isUnitVisible(u, visionRadius)) {
+                        this.gridRenderer.renderUnit(u.r, u.c, u);
                     }
                 });
+            }
+
+            _isUnitVisible(unit, visionRadius) {
+                if (this.autoPlay || this.isPlayerFaction(unit.factionId)) return true;
+                let nearestDist = 999;
+                this.units.forEach(friend => {
+                    if (friend.hp > 0 && this.isPlayerFaction(friend.factionId)) {
+                        let dist = this.getHexDistance(unit.r, unit.c, friend.r, friend.c);
+                        if (dist < nearestDist) nearestDist = dist;
+                    }
+                });
+                return nearestDist <= visionRadius;
             }
 
             updateTimePhase() {
@@ -13127,16 +13088,8 @@
                     if (Math.random() > CONFIG.EVENTS.REINFORCEMENT_CHANCE) return;
 
                     let cost = 20;
-                    let isDefSide = adv.factionId === this.targetProvince.factionId;
-                    let goldSource = null;
-                    if (isDefSide) {
-                        if (this.targetProvince.gold < cost) return;
-                        goldSource = this.targetProvince;
-                    } else {
-                        let allyUnit = this.units.find(u => u.factionId === adv.factionId && u.gold >= cost);
-                        if (!allyUnit) return;
-                        goldSource = allyUnit;
-                    }
+                    let goldSource = this._findSchemeGoldSource(adv, cost);
+                    if (!goldSource) return;
 
                     let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(adv.factionId, u.factionId));
                     if (enemyUnits.length === 0) return;
@@ -13144,17 +13097,7 @@
                     let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
                     goldSource.gold -= cost;
                     this.advisorLastSchemeDay[adv.uid] = this.dayCount;
-
-                    let chance = (adv.int * 0.5) / (target.busho.cha + 50) * 100;
-                    chance = Math.min(50, Math.max(2, chance));
-
-                    if (Math.random() * 100 < chance) {
-                        this.log(`🎉 ${adv.name}(${new Clan(adv.factionId).name})の調略成功！ ${target.busho.name} が寝返り！`);
-                        officerService.changeFaction(target.busho, adv.factionId);
-                        target.factionId = target.busho.factionId;
-                    } else {
-                        this.log(`${adv.name}(${new Clan(adv.factionId).name})の調略失敗...`);
-                    }
+                    this._executeAdvisorScheme(adv, target);
                 });
                 if (!this.fastForward) this.renderAdvisors();
             }
@@ -13910,51 +13853,47 @@
                     return;
                 }
 
-                // Need gold: defenders use province gold, attackers use carried gold from their units
                 let cost = 20;
-                let isDefenderSide = advisor.factionId === this.targetProvince.factionId;
-                let goldSource = isDefenderSide ? this.targetProvince : null;
-                if (!isDefenderSide) {
-                    // Find an allied unit with gold
-                    let allyUnit = this.units.find(u => u.factionId === advisor.factionId && u.gold >= cost);
-                    if (!allyUnit) {
-                        this.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
-                        return;
-                    }
-                    goldSource = allyUnit;
-                } else if (this.targetProvince.gold < cost) {
+                let goldSource = this._findSchemeGoldSource(advisor, cost);
+                if (!goldSource) {
                     this.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
                     return;
                 }
 
-                // Find enemy units to bribe
                 let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(advisor.factionId, u.factionId));
                 if (enemyUnits.length === 0) {
                     this.log(`${advisor.name}: 敵兵がいません`);
                     return;
                 }
 
-                // Pick random enemy target
                 let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
-
                 goldSource.gold -= cost;
                 this.advisorLastSchemeDay[advisor.uid] = this.dayCount;
+                this._executeAdvisorScheme(advisor, target);
+                this.renderAdvisors();
+            }
 
-                // Success chance based on advisor's int vs target's busho loyalty/cha
+            _findSchemeGoldSource(advisor, cost) {
+                let isDefSide = advisor.factionId === this.targetProvince.factionId;
+                if (isDefSide) {
+                    return this.targetProvince.gold >= cost ? this.targetProvince : null;
+                }
+                return this.units.find(u => u.factionId === advisor.factionId && u.gold >= cost) || null;
+            }
+
+            _executeAdvisorScheme(advisor, target) {
                 let chance = (advisor.int * 0.5) / (target.busho.cha + 50) * 100;
-                chance = Math.min(50, Math.max(2, chance)); // 2%~50%
-
+                chance = Math.min(50, Math.max(2, chance));
                 if (Math.random() * 100 < chance) {
-                    // Success! Target defects to advisor's faction
                     this.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
                     officerService.changeFaction(target.busho, advisor.factionId);
                     target.factionId = target.busho.factionId;
                     if (!this.fastForward) this.renderUnits();
+                    return true;
                 } else {
-                    this.log(`❌ ${advisor.name}の ${target.busho.name} への調略は失敗...`);
+                    this.log(`❌ ${advisor.name}の調略失敗...`);
+                    return false;
                 }
-
-                this.renderAdvisors();
             }
 
 
