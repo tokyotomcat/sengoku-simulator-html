@@ -13308,23 +13308,46 @@
                 u.gold -= CONFIG.BATTLE.BRIBE_COST;
                 this.updateUI();
 
-                let successChance = (100 - new Officer(target.busho.uid).loyalty) + (u.busho.int - target.busho.int);
-                if ((Math.random() * 100) < successChance) {
-                    this.log(`${u.busho.name}: ${target.busho.name} の引き抜きに成功！`);
-                    officerService.changeFaction(target.busho, u.busho.factionId);
-                    target.factionId = target.busho.factionId;
-                    let newBoss = Clan.daimyoOf(target.busho.factionId);
-                    if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
-                    target.acted = true;
-                    this.renderUnits();
-                } else {
-                    this.log(`${u.busho.name}: 引き抜き失敗...`);
-                }
-
+                this._executeBribe(u.busho, target, '');
                 u.acted = true;
                 this.gridRenderer.clearHighlights();
                 this.enableControls(false);
                 this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
+            }
+
+            // --- Canonical bribe execution (shared by player, AI, advisor) ---
+            _executeBribe(actor, target, logPrefix = '') {
+                let successChance = (100 - new Officer(target.busho.uid).loyalty) + (actor.int - target.busho.int);
+                if ((Math.random() * 100) < successChance) {
+                    this.log(`${logPrefix}${actor.name}: ${target.busho.name} の引き抜きに成功！`);
+                    officerService.changeFaction(target.busho, actor.factionId);
+                    target.factionId = target.busho.factionId;
+                    let newBoss = Clan.daimyoOf(target.busho.factionId);
+                    if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
+                    target.acted = true;
+                    if (!this.fastForward) this.renderUnits();
+                    return true;
+                } else {
+                    this.log(`${logPrefix}${actor.name}: 引き抜き失敗...`);
+                    return false;
+                }
+            }
+
+            // --- Canonical loot execution (shared by player and AI) ---
+            _executeLoot(unit, logPrefix = '') {
+                let amount = Math.floor(Math.random() * 50) + 10;
+                if (this.targetProvince.gold >= amount) {
+                    this.targetProvince.gold -= amount;
+                    unit.gold += amount;
+                    this.log(`${logPrefix}${unit.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を獲得`);
+                } else if (this.targetProvince.gold > 0) {
+                    let stolen = this.targetProvince.gold;
+                    this.targetProvince.gold = 0;
+                    unit.gold += stolen;
+                    this.log(`${logPrefix}${unit.busho.name}: 略奪成功！ 残りの金 ${strKan(stolen)}貫 を全て奪いました`);
+                } else {
+                    this.log(`${logPrefix}${unit.busho.name}: 略奪失敗...金がありません`);
+                }
             }
 
             battleAction(action) {
@@ -13354,19 +13377,7 @@
             }
 
             _actionLoot(u) {
-                let amount = Math.floor(Math.random() * 50) + 10;
-                if (this.targetProvince.gold >= amount) {
-                    this.targetProvince.gold -= amount;
-                    u.gold += amount;
-                    this.log(`${u.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を獲得`);
-                } else if (this.targetProvince.gold > 0) {
-                    let stolen = this.targetProvince.gold;
-                    this.targetProvince.gold = 0;
-                    u.gold += stolen;
-                    this.log(`${u.busho.name}: 略奪成功！ 残りの金 ${strKan(stolen)}貫 を全て奪いました`);
-                } else {
-                    this.log(`${u.busho.name}: 略奪失敗...金がありません`);
-                }
+                this._executeLoot(u);
                 u.acted = true;
                 if (!this.fastForward) this.renderUnits();
                 this.enableControls(false);
@@ -13971,44 +13982,18 @@
                         this.delayCall(() => this.executeAttack(unit, action.target), 300);
                         return;
 
-                    case 'bribe': {
-                        let target = action.target;
+                    case 'bribe':
                         unit.gold -= 20;
-                        let chance = (100 - new Officer(target.busho.uid).loyalty) + (unit.busho.int - target.busho.int);
-                        if ((Math.random() * 100) < chance) {
-                            this.log(`[AI] ${unit.busho.name}: ${target.busho.name} の引き抜きに成功！`, 'danger');
-                            officerService.changeFaction(target.busho, unit.busho.factionId);
-                            target.factionId = target.busho.factionId;
-                            let newBoss = Clan.daimyoOf(target.busho.factionId);
-                            if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
-                            target.acted = true;
-                            if (!this.fastForward) this.renderUnits();
-                        } else {
-                            this.log(`[AI] ${unit.busho.name}: 引き抜き失敗...`, 'info');
-                        }
+                        this._executeBribe(unit.busho, action.target, '[AI] ');
                         unit.acted = true;
                         this.checkVictory();
                         return;
-                    }
 
-                    case 'loot': {
-                        let amount = Math.floor(Math.random() * 50) + 10;
-                        if (this.targetProvince.gold >= amount) {
-                            this.targetProvince.gold -= amount;
-                            unit.gold += amount;
-                            this.log(`[AI] ${unit.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を奪取`, 'danger');
-                        } else if (this.targetProvince.gold > 0) {
-                            let stolen = this.targetProvince.gold;
-                            this.targetProvince.gold = 0;
-                            unit.gold += stolen;
-                            this.log(`[AI] ${unit.busho.name}: 略奪成功！ 残金 ${strKan(stolen)}貫 を全て奪取`, 'danger');
-                        } else {
-                            this.log(`[AI] ${unit.busho.name}: 略奪失敗...金がありません`, 'info');
-                        }
+                    case 'loot':
+                        this._executeLoot(unit, '[AI] ');
                         unit.acted = true;
                         this.checkVictory();
                         return;
-                    }
 
                     default: // wait, siege-hold, siege-move, search-*
                         if (action.logMessage && !action.logMessage.includes('移動')) {
