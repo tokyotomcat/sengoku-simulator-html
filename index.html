@@ -6524,8 +6524,147 @@
             render() { }
         }
 
+        // ====================== Entities (Identity + Accessors) ======================
 
-        // ====================== Entity Managers ======================
+        /**
+         * Spy entity - represents a single spy operation.
+         * Identity: targetProvinceId (key in world.spies / world.enemySpies)
+         */
+        class Spy {
+            constructor(data, targetProvinceId) {
+                this._data = data;
+                this._targetProvinceId = targetProvinceId;
+            }
+
+            get targetProvinceId() { return this._targetProvinceId; }
+            get factionId() { return this._data.factionId; }
+            get cost() { return this._data.cost || 5; }
+            get turnsActive() { return this._data.turnsActive || 0; }
+            set turnsActive(v) { this._data.turnsActive = v; }
+            get bushoName() { return this._data.bushoName || '不明'; }
+            get data() { return this._data; }
+
+            /** Get Province entity for this spy's target */
+            get targetProvince() {
+                const p = world.provinces[this._targetProvinceId] || world.provinces.find(pp => pp.id == this._targetProvinceId);
+                return p ? new Province(p.id) : null;
+            }
+
+            /** Get the faction name that dispatched this spy */
+            get factionName() { return new Clan(this.factionId).name; }
+
+            /** Increment turns active */
+            tick() { this._data.turnsActive = (this._data.turnsActive || 0) + 1; }
+
+            /** Check if spy is discovered (random based on config) */
+            isDiscovered() { return Math.random() < CONFIG.EVENTS.SPY_DISCOVERY_CHANCE; }
+        }
+
+        /**
+         * War entity - represents a single pending battle or active war.
+         * Identity: targetProvince.id
+         */
+        class War {
+            constructor(data) {
+                this._data = data;
+            }
+
+            get data() { return this._data; }
+
+            // Pending battle accessors
+            get attackers() { return this._data.attackers || []; }
+            get targetProvince() { return this._data.targetProvince; }
+            get targetProvinceId() { return this._data.targetProvinceId || (this._data.targetProvince ? this._data.targetProvince.id : null); }
+            get sourceProvince() { return this._data.sourceProvince; }
+            get gold() { return this._data.gold || 0; }
+            get rice() { return this._data.rice || 0; }
+
+            // Active war accessors
+            get units() { return this._data.units || []; }
+            get stalemateData() { return this._data.stalemateData || null; }
+
+            /** Check if a busho is participating as an attacker */
+            hasAttacker(bushoUid) {
+                return this.attackers.some(a => a.uid === bushoUid);
+            }
+
+            /** Check if a busho is participating in active war units */
+            hasUnit(bushoUid) {
+                return this.units.some(u => u.bushoUid === bushoUid);
+            }
+
+            /** Add reinforcements to this war */
+            addReinforcements(newAttackers) {
+                if (this._data.attackers) {
+                    this._data.attackers.push(...newAttackers);
+                }
+            }
+        }
+
+        /**
+         * Alliance entity - represents a single alliance between two factions.
+         * Identity: the (f1, f2) pair
+         */
+        class Alliance {
+            constructor(data) {
+                this._data = data;
+            }
+
+            get data() { return this._data; }
+            get f1() { return this._data.f1; }
+            get f2() { return this._data.f2; }
+            get duration() { return this._data.duration || 0; }
+            get expires() { return this._data.expires || 0; }
+
+            /** Check if this alliance involves a specific faction */
+            involves(factionId) {
+                return this.f1 == factionId || this.f2 == factionId;
+            }
+
+            /** Get the partner faction ID given one side */
+            getPartner(factionId) {
+                if (this.f1 == factionId) return this.f2;
+                if (this.f2 == factionId) return this.f1;
+                return null;
+            }
+
+            /** Check if this alliance has expired */
+            isExpired(currentYear, currentMonth) {
+                const currentTime = currentYear * 12 + currentMonth;
+                return currentTime >= this.expires;
+            }
+
+            /** Check if this alliance is between two specific factions */
+            isBetween(fid1, fid2) {
+                return (this.f1 == fid1 && this.f2 == fid2) || (this.f1 == fid2 && this.f2 == fid1);
+            }
+        }
+
+        /**
+         * Mail entity - represents a single diplomatic message.
+         * Identity: index in faction inbox
+         */
+        class Mail {
+            constructor(data) {
+                this._data = data;
+            }
+
+            get data() { return this._data; }
+            get from() { return this._data.from; }
+            get type() { return this._data.type; }
+            get targetFactionId() { return this._data.targetFactionId; }
+            get text() { return this._data.text || ''; }
+            get gold() { return this._data.gold || 0; }
+            get provinceId() { return this._data.provinceId; }
+
+            /** Get the sender's clan name */
+            get senderName() { return new Clan(this.from).name; }
+
+            /** Check if this mail is a specific type */
+            isType(type) { return this._data.type === type; }
+        }
+
+
 
         class SpyManager {
             constructor(world) { this.world = world; }
