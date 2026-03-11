@@ -13061,107 +13061,102 @@
                     return;
                 }
 
-                // Supply Consumption (Occurs once per Day, not every Turn (which is 6 / day))
-                // Turn 1 = Morning D1. Turn 7 = Morning D2.
+                // Daily supply consumption
                 if (this.turn > 1 && (this.turn - 1) % 6 === 0) {
-                    this.log(`--- ${this.dayCount}日目: 兵糧消費 ---`);
-                    this.units.forEach(u => {
-                        if (u.hp <= 0) return;
-
-                        // 100 soldiers = 0.5 Koku per day. So 1 soldier = 0.005 Koku per day.
-                        let consumption = Math.max(0, u.hp * 0.005);
-                        if (u.hp > 0 && consumption < 0.1) consumption = 0.1; // Minimal floor
-
-                        if (u.rice >= consumption) {
-                            u.rice -= consumption;
-                        } else {
-                            // Starvation Imminent - Emergency Merchant
-                            let shortage = consumption - u.rice;
-                            u.rice = 0; // Empty the rest
-
-                            // Koku = 1 Kan standard market price. 3x is 3 Gold per 1 Koku.
-                            let emergencyRate = 3;
-
-                            let goldNeeded = shortage * emergencyRate;
-
-                            if (u.gold >= goldNeeded) {
-                                u.gold -= goldNeeded;
-                                this.log(`【陣中商人】${u.busho.name}は不足分の兵糧（${Math.ceil(shortage)}石）を相場の3倍の金で調達しました。`);
-                            } else {
-                                // Could buy partial, but simpler to just say they bought what they could and starved the rest.
-                                let affordableKoku = u.gold / emergencyRate;
-                                u.gold = 0;
-                                let actualShortage = shortage - affordableKoku;
-
-                                if (affordableKoku > 0) {
-                                    this.log(`【陣中商人】${u.busho.name}は所持金全てを使い兵糧を調達しましたが、足りません！`);
-                                }
-
-                                // Apply Starvation Penalty
-                                if (u.factionId !== this.targetProvince.factionId) {
-                                    this.log(`${u.busho.name}: 兵糧が尽き撤退します！`);
-                                    u.hp = 0; // Treated as retreat
-                                } else {
-                                    this.log(`${u.busho.name}: 物資枯湇により兵忠低下・脱走！`);
-                                    u.hp = Math.floor(u.hp * 0.7);
-                                    if (u.hp < CONFIG.BATTLE.COLLAPSE_HP) u.hp = 0; // Collapse
-                                }
-                            }
-                        }
-                    });
-                    this.renderUnits();
-                    this.checkVictory(false);
-                    if (!this.active) return; // Battle might end due to starvation
+                    this._processSupplyConsumption();
+                    if (!this.active) return;
                 }
 
                 this.units.sort((a, b) => (b.busho.war + b.busho.int) - (a.busho.war + a.busho.int));
-
                 this.units.forEach(u => u.acted = false);
 
-                // AI advisors auto-scheme (non-player castle advisors)
-                if (this.castleAdvisors && this.castleAdvisors.length > 0) {
-                    this.castleAdvisors.forEach(adv => {
-                        if (this.isPlayerFaction(adv.factionId) && !this.autoPlay) return; // Player controls manually
-                        let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
-                        if ((this.dayCount - lastDay) < 1) return; // Cooldown
-                        if (Math.random() > CONFIG.EVENTS.REINFORCEMENT_CHANCE) return; // 30% chance each eligible turn
-
-                        let cost = 20;
-                        // Determine gold source: defenders use province gold, attackers use unit carried gold
-                        let isDefSide = adv.factionId === this.targetProvince.factionId;
-                        let goldSource = null;
-                        if (isDefSide) {
-                            if (this.targetProvince.gold < cost) return;
-                            goldSource = this.targetProvince;
-                        } else {
-                            let allyUnit = this.units.find(u => u.factionId === adv.factionId && u.gold >= cost);
-                            if (!allyUnit) return;
-                            goldSource = allyUnit;
-                        }
-
-                        let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(adv.factionId, u.factionId));
-                        if (enemyUnits.length === 0) return;
-
-                        let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
-                        goldSource.gold -= cost;
-                        this.advisorLastSchemeDay[adv.uid] = this.dayCount;
-
-                        let chance = (adv.int * 0.5) / (target.busho.cha + 50) * 100;
-                        chance = Math.min(50, Math.max(2, chance));
-
-                        if (Math.random() * 100 < chance) {
-                            this.log(`🎉 ${adv.name}(${new Clan(adv.factionId).name})の調略成功！ ${target.busho.name} が寝返り！`);
-                            officerService.changeFaction(target.busho, adv.factionId);
-                            target.factionId = target.busho.factionId;
-                        } else {
-                            this.log(`${adv.name}(${new Clan(adv.factionId).name})の調略失敗...`);
-                        }
-                    });
-                    if (!this.fastForward) this.renderAdvisors();
-                }
+                // AI advisor auto-schemes
+                this._processAdvisorSchemes();
 
                 this.currentUnitIdx = -1;
                 this.nextUnit();
+            }
+
+            _processSupplyConsumption() {
+                this.log(`--- ${this.dayCount}日目: 兵糧消費 ---`);
+                this.units.forEach(u => {
+                    if (u.hp <= 0) return;
+
+                    let consumption = Math.max(0, u.hp * 0.005);
+                    if (u.hp > 0 && consumption < 0.1) consumption = 0.1;
+
+                    if (u.rice >= consumption) {
+                        u.rice -= consumption;
+                    } else {
+                        let shortage = consumption - u.rice;
+                        u.rice = 0;
+                        let emergencyRate = 3;
+                        let goldNeeded = shortage * emergencyRate;
+
+                        if (u.gold >= goldNeeded) {
+                            u.gold -= goldNeeded;
+                            this.log(`【陣中商人】${u.busho.name}は不足分の兵糧（${Math.ceil(shortage)}石）を相場の3倍の金で調達しました。`);
+                        } else {
+                            let affordableKoku = u.gold / emergencyRate;
+                            u.gold = 0;
+                            if (affordableKoku > 0) {
+                                this.log(`【陣中商人】${u.busho.name}は所持金全てを使い兵糧を調達しましたが、足りません！`);
+                            }
+                            if (u.factionId !== this.targetProvince.factionId) {
+                                this.log(`${u.busho.name}: 兵糧が尽き撤退します！`);
+                                u.hp = 0;
+                            } else {
+                                this.log(`${u.busho.name}: 物資枯湇により兵忠低下・脱走！`);
+                                u.hp = Math.floor(u.hp * 0.7);
+                                if (u.hp < CONFIG.BATTLE.COLLAPSE_HP) u.hp = 0;
+                            }
+                        }
+                    }
+                });
+                this.renderUnits();
+                this.checkVictory(false);
+            }
+
+            _processAdvisorSchemes() {
+                if (!this.castleAdvisors || this.castleAdvisors.length === 0) return;
+
+                this.castleAdvisors.forEach(adv => {
+                    if (this.isPlayerFaction(adv.factionId) && !this.autoPlay) return;
+                    let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
+                    if ((this.dayCount - lastDay) < 1) return;
+                    if (Math.random() > CONFIG.EVENTS.REINFORCEMENT_CHANCE) return;
+
+                    let cost = 20;
+                    let isDefSide = adv.factionId === this.targetProvince.factionId;
+                    let goldSource = null;
+                    if (isDefSide) {
+                        if (this.targetProvince.gold < cost) return;
+                        goldSource = this.targetProvince;
+                    } else {
+                        let allyUnit = this.units.find(u => u.factionId === adv.factionId && u.gold >= cost);
+                        if (!allyUnit) return;
+                        goldSource = allyUnit;
+                    }
+
+                    let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(adv.factionId, u.factionId));
+                    if (enemyUnits.length === 0) return;
+
+                    let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
+                    goldSource.gold -= cost;
+                    this.advisorLastSchemeDay[adv.uid] = this.dayCount;
+
+                    let chance = (adv.int * 0.5) / (target.busho.cha + 50) * 100;
+                    chance = Math.min(50, Math.max(2, chance));
+
+                    if (Math.random() * 100 < chance) {
+                        this.log(`🎉 ${adv.name}(${new Clan(adv.factionId).name})の調略成功！ ${target.busho.name} が寝返り！`);
+                        officerService.changeFaction(target.busho, adv.factionId);
+                        target.factionId = target.busho.factionId;
+                    } else {
+                        this.log(`${adv.name}(${new Clan(adv.factionId).name})の調略失敗...`);
+                    }
+                });
+                if (!this.fastForward) this.renderAdvisors();
             }
 
             nextUnit() {
@@ -13271,27 +13266,16 @@
             onHexClick(r, c) {
                 if (!this.active) return;
                 if (this.currentUnitIdx < 0) return;
-
                 let u = this.units[this.currentUnitIdx];
-                // Check if Player Turn
-                // Simplified: We assume Player controls 'atk' side for now.
-                // TODO: Strict check.
-
                 if (u.acted) return;
 
                 if (this.phase === 'move_target') {
-                    // Check if valid move
                     let cell = this.grid.getCell(r, c);
                     if (cell && this.gridRenderer.isHighlighted(r, c, 'movable')) {
-                        // Move
                         u.r = r; u.c = c;
-                        this.phase = 'select'; // Back to Select (to Attack or Wait)
+                        this.phase = 'select';
                         this.log(`${u.busho.name}: 移動しました`);
-                        if (!this.fastForward) {
-                            this.renderUnits();
-                            this.updateUI(); // clear highlights
-                        }
-                        // Disable Move button
+                        if (!this.fastForward) { this.renderUnits(); this.updateUI(); }
                         this.controls.disableMove();
                     } else {
                         this.log('そこへは移動できません');
@@ -13308,64 +13292,39 @@
                         this.gridRenderer.clearHighlights();
                     }
                 } else if (this.phase === 'bribe_target') {
-                    let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
-                    if (target) {
-                        // Bribe Logic
-                        if (target.busho.isDaimyo) {
-                            this.log('大名は引き抜けません！');
-                            return;
-                        }
-                        if (Math.abs(u.r - target.r) > 3 || Math.abs(u.c - target.c) > 3) {
-                            // Hex Distance check better
-                            // let dist = this.getHexDistance(u.r, u.c, target.r, target.c);
-                            // Using simple rect defaults for now if getHexDistance not easily accessible here?
-                            // We have `getHexDistance` helper.
-                            // Wait, is it accessible? Yes `this.getHexDistance`.
-                        }
-
-                        let dist = this.getHexDistance(u.r, u.c, target.r, target.c);
-                        if (dist > 3) {
-                            this.log('射程外です');
-                            return;
-                        }
-
-                        // Execute Bribe
-                        u.gold -= CONFIG.BATTLE.BRIBE_COST;
-                        this.updateUI();
-
-                        let successChance = (100 - new Officer(target.busho.uid).loyalty) + (u.busho.int - target.busho.int);
-                        // Clamp?
-                        // Random check
-                        if ((Math.random() * 100) < successChance) {
-                            // Success
-                            this.log(`${u.busho.name}: ${target.busho.name} の引き抜きに成功！`);
-
-                            // Flip Side
-                            officerService.changeFaction(target.busho, u.busho.factionId);
-                            target.factionId = target.busho.factionId;
-
-                            // Set Relation
-                            let newBoss = Clan.daimyoOf(target.busho.factionId);
-                            if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
-
-                            target.acted = true; // Cannot act immediately? Or can? Let's say acted.
-
-                            // Update Visuals
-                            this.renderUnits();
-                        } else {
-                            // Fail
-                            this.log(`${u.busho.name}: 引き抜き失敗...`);
-                        }
-
-                        u.acted = true;
-                        this.gridRenderer.clearHighlights();
-                        this.enableControls(false);
-                        this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY); // Check victory as side changed
-
-                    } else {
-                        this.log('対象がいません');
-                    }
+                    this._handleBribeTarget(u, r, c);
                 }
+            }
+
+            _handleBribeTarget(u, r, c) {
+                let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
+                if (!target) { this.log('対象がいません'); return; }
+
+                if (target.busho.isDaimyo) { this.log('大名は引き抜けません！'); return; }
+
+                let dist = this.getHexDistance(u.r, u.c, target.r, target.c);
+                if (dist > 3) { this.log('射程外です'); return; }
+
+                u.gold -= CONFIG.BATTLE.BRIBE_COST;
+                this.updateUI();
+
+                let successChance = (100 - new Officer(target.busho.uid).loyalty) + (u.busho.int - target.busho.int);
+                if ((Math.random() * 100) < successChance) {
+                    this.log(`${u.busho.name}: ${target.busho.name} の引き抜きに成功！`);
+                    officerService.changeFaction(target.busho, u.busho.factionId);
+                    target.factionId = target.busho.factionId;
+                    let newBoss = Clan.daimyoOf(target.busho.factionId);
+                    if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
+                    target.acted = true;
+                    this.renderUnits();
+                } else {
+                    this.log(`${u.busho.name}: 引き抜き失敗...`);
+                }
+
+                u.acted = true;
+                this.gridRenderer.clearHighlights();
+                this.enableControls(false);
+                this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
             }
 
             battleAction(action) {
@@ -13378,76 +13337,64 @@
                 } else if (action === 'move') {
                     this.phase = 'move_target';
                     this.log('移動先を選択してください');
-                    // Highlight Range
                     this.highlightRange(u.r, u.c, u.move, 'movable');
                 } else if (action === 'attack') {
                     this.phase = 'attack_target';
                     this.log('攻撃対象を選択してください');
-                    this.phase = 'attack_target';
-                    this.log('攻撃対象を選択してください');
-                    // Highlight Range
                     this.highlightRange(u.r, u.c, u.range, 'attackable');
                 } else if (action === 'bribe') {
                     this.phase = 'bribe_target';
-                    this.log('引抜対象を選択してください (金${CONFIG.BATTLE.BRIBE_COST}消費)');
-                    // Highlight Range 3
-                    this.highlightRange(u.r, u.c, 3, 'attackable'); // Reuse red highlight for target
+                    this.log(`引抜対象を選択してください (金${CONFIG.BATTLE.BRIBE_COST}消費)`);
+                    this.highlightRange(u.r, u.c, 3, 'attackable');
                 } else if (action === 'loot') {
-                    // Loot Logic
-                    let amount = Math.floor(Math.random() * 50) + 10;
-                    // Steal from Province
-                    // Simplified: Assuming Province has unlimited? No, we have props.
-                    // But `this.targetProvince` is just a ref.
-
-                    let stolen = 0;
-                    if (this.targetProvince.gold >= amount) {
-                        this.targetProvince.gold -= amount;
-                        u.gold += amount;
-                        stolen = amount;
-                        this.log(`${u.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を獲得`);
-                    } else if (this.targetProvince.gold > 0) {
-                        stolen = this.targetProvince.gold;
-                        this.targetProvince.gold = 0;
-                        u.gold += stolen;
-                        this.log(`${u.busho.name}: 略奪成功！ 残りの金 ${strKan(stolen)}貫 を全て奪いました`);
-                    } else {
-                        this.log(`${u.busho.name}: 略奪失敗...金がありません`);
-                    }
-
-                    u.acted = true;
-                    if (!this.fastForward) this.renderUnits();
-                    this.enableControls(false);
-                    this.delayCall(() => this.nextUnit(), CONFIG.BATTLE.DELAY_ATTACK);
+                    this._actionLoot(u);
                 } else if (action === 'retreat') {
-                    // Retreat Logic — use findRetreatDestination for the current unit
-                    let dest = this.findRetreatDestination(u);
+                    this._actionRetreat(u);
+                }
+            }
 
-                    if (u.factionId !== this.targetProvince.factionId) {
-                        // Attacker retreat — only THIS faction retreats, not all attackers
-                        let retreatingFactionId = u.factionId;
-                        let factionUnits = this.units.filter(unit => unit.factionId === retreatingFactionId && unit.hp > 0);
+            _actionLoot(u) {
+                let amount = Math.floor(Math.random() * 50) + 10;
+                if (this.targetProvince.gold >= amount) {
+                    this.targetProvince.gold -= amount;
+                    u.gold += amount;
+                    this.log(`${u.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を獲得`);
+                } else if (this.targetProvince.gold > 0) {
+                    let stolen = this.targetProvince.gold;
+                    this.targetProvince.gold = 0;
+                    u.gold += stolen;
+                    this.log(`${u.busho.name}: 略奪成功！ 残りの金 ${strKan(stolen)}貫 を全て奪いました`);
+                } else {
+                    this.log(`${u.busho.name}: 略奪失敗...金がありません`);
+                }
+                u.acted = true;
+                if (!this.fastForward) this.renderUnits();
+                this.enableControls(false);
+                this.delayCall(() => this.nextUnit(), CONFIG.BATTLE.DELAY_ATTACK);
+            }
 
-                        factionUnits.forEach(unit => {
-                            let unitDest = this.findRetreatDestination(unit);
-                            if (unitDest) {
-                                officerService.move(unit.busho, unitDest.id);
-                            }
-                            unit.hp = 0; // Remove from battle
-                        });
+            _actionRetreat(u) {
+                let dest = this.findRetreatDestination(u);
 
-                        this.log(`${new Clan(retreatingFactionId).name}: 全軍退却！${dest ? dest.name + ' 方面へ' : ''}`);
-
-                        // Check if any enemies remain — if not, battle ends
-                        this.reconcileUnits();
-                        this.checkVictory();
+                if (u.factionId !== this.targetProvince.factionId) {
+                    // Attacker retreat — only THIS faction retreats
+                    let retreatingFactionId = u.factionId;
+                    let factionUnits = this.units.filter(unit => unit.factionId === retreatingFactionId && unit.hp > 0);
+                    factionUnits.forEach(unit => {
+                        let unitDest = this.findRetreatDestination(unit);
+                        if (unitDest) officerService.move(unit.busho, unitDest.id);
+                        unit.hp = 0;
+                    });
+                    this.log(`${new Clan(retreatingFactionId).name}: 全軍退却！${dest ? dest.name + ' 方面へ' : ''}`);
+                    this.reconcileUnits();
+                    this.checkVictory();
+                } else {
+                    // Defender Retreat
+                    if (dest) {
+                        this.log(`${u.busho.name}: ${dest.name} へ撤退します！`);
+                        this.endBattle('retreat_def', dest);
                     } else {
-                        // Defender Retreat
-                        if (dest) {
-                            this.log(`${u.busho.name}: ${dest.name} へ撤退します！`);
-                            this.endBattle('retreat_def', dest);
-                        } else {
-                            this.log('撤退可能な隣国がありません！');
-                        }
+                        this.log('撤退可能な隣国がありません！');
                     }
                 }
             }
