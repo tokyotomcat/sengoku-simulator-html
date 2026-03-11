@@ -12314,6 +12314,94 @@
 
                 return bestAction;
             },
+
+            // --- Weather Determination (pure) ---
+            determineWeather(month, provinceId) {
+                const SNOW_PROVINCES = [22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42];
+                let isWinter = (month === 11 || month === 12 || month === 1 || month === 2);
+                let isSummerTsuyu = (month === 5 || month === 6 || month === 7);
+                let isSnowRegion = SNOW_PROVINCES.includes(provinceId);
+
+                const roll = Math.random();
+
+                if (isWinter) {
+                    if (isSnowRegion) {
+                        if (roll < 0.2) return '晴';
+                        if (roll < 0.4) return '霧';
+                        return '雪';
+                    } else {
+                        if (roll < 0.7) return '晴';
+                        if (roll < 0.8) return '雨';
+                        if (roll < 0.9) return '霧';
+                        return '雪';
+                    }
+                } else if (isSummerTsuyu) {
+                    if (roll < 0.4) return '晴';
+                    if (roll < 0.9) return '雨';
+                    return '霧';
+                } else {
+                    if (roll < 0.6) return '晴';
+                    if (roll < 0.9) return '雨';
+                    return '霧';
+                }
+            },
+
+            // --- Attack Vector Calculation (pure) ---
+            calcAttackEdge(sourceId, targetId) {
+                let sCoord = PROVINCES[sourceId] || { x: 0, y: 0 };
+                let tCoord = PROVINCES[targetId] || { x: 0, y: 0 };
+                let dx = tCoord.x - sCoord.x;
+                let dy = tCoord.y - sCoord.y;
+
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    return (dx > 0) ? 'West' : 'East';
+                } else {
+                    return (dy > 0) ? 'North' : 'South';
+                }
+            },
+
+            // --- Highlight Range BFS (pure — returns cells, no rendering) ---
+            // Returns array of { r, c } within range
+            calcHighlightCells(startR, startC, range, type, grid, weather) {
+                let cells = [];
+                let costs = new Map();
+                let queue = [{ r: startR, c: startC, cost: 0 }];
+                costs.set(`${startR},${startC}`, 0);
+
+                while (queue.length > 0) {
+                    queue.sort((a, b) => a.cost - b.cost);
+                    let current = queue.shift();
+                    if (current.cost > range) continue;
+
+                    let neighbors = BattleLogic.getNeighbors(current.r, current.c);
+                    neighbors.forEach(([nr, nc]) => {
+                        let cell = grid.getCell(nr, nc);
+                        if (!cell) return;
+
+                        let moveCost = 1;
+                        if (type === 'movable') {
+                            moveCost = BattleLogic.getTerrainCost(cell.terrain, weather);
+                            if (cell.unit) moveCost = 999;
+                        }
+
+                        let newCost = current.cost + moveCost;
+                        if (newCost <= range) {
+                            let key = `${nr},${nc}`;
+                            if (!costs.has(key) || costs.get(key) > newCost) {
+                                costs.set(key, newCost);
+                                queue.push({ r: nr, c: nc, cost: newCost });
+
+                                if (type === 'movable') {
+                                    if (!cell.unit) cells.push({ r: nr, c: nc });
+                                } else if (type === 'attackable') {
+                                    cells.push({ r: nr, c: nc });
+                                }
+                            }
+                        }
+                    });
+                }
+                return cells;
+            },
         };
 
         // --- Hex Battle System ---
@@ -12603,42 +12691,9 @@
                 this.units = [];
                 this.pendingCaptives = [];
 
-                // Determine Weather based on Season and Region
+                // Determine Weather — delegate to BattleLogic
                 let m = typeof world !== 'undefined' ? world.month : 1;
-                let isWinter = (m === 11 || m === 12 || m === 1 || m === 2);
-                let isSummerTsuyu = (m === 5 || m === 6 || m === 7);
-
-                // Identify Hokkaido/Tohoku/Hokuriku/Sanin/Highland provinces prone to heavy snow
-                const SNOW_PROVINCES = [22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42];
-                let isSnowRegion = SNOW_PROVINCES.includes(targetProvince.id);
-
-                const weatherRoll = Math.random();
-                this.weather = '晴'; // Default
-
-                if (isWinter) {
-                    if (isSnowRegion) {
-                        // Heavy snow region in winter: mostly snow and fog
-                        if (weatherRoll < 0.2) this.weather = '晴';
-                        else if (weatherRoll < 0.4) this.weather = '霧';
-                        else this.weather = '雪'; // 60% Snow
-                    } else {
-                        // Normal region in winter: mostly clear, some rain/snow
-                        if (weatherRoll < 0.7) this.weather = '晴';
-                        else if (weatherRoll < 0.8) this.weather = '雨';
-                        else if (weatherRoll < 0.9) this.weather = '霧';
-                        else this.weather = '雪'; // 10% Snow
-                    }
-                } else if (isSummerTsuyu) {
-                    // Rainy season / Summer
-                    if (weatherRoll < 0.4) this.weather = '晴';
-                    else if (weatherRoll < 0.9) this.weather = '雨'; // 50% Rain
-                    else this.weather = '霧';
-                } else {
-                    // Spring / Fall
-                    if (weatherRoll < 0.6) this.weather = '晴';
-                    else if (weatherRoll < 0.9) this.weather = '雨'; // 30% Rain
-                    else this.weather = '霧'; // 10% Fog
-                }
+                this.weather = BattleLogic.determineWeather(m, targetProvince.id);
 
                 // Determine Auto-Play
                 // If Player's faction has units in this battle, show battle
@@ -12683,18 +12738,8 @@
                 let defGoldPer = Math.floor(targetProvince.gold / Math.max(1, defCount));
                 let defRicePer = Math.floor(targetProvince.rice / Math.max(1, defCount));
 
-                // Calculate Attack Vector
-                let sCoord = PROVINCES[sourceProvince.id] || { x: 0, y: 0 };
-                let tCoord = PROVINCES[targetProvince.id] || { x: 0, y: 0 };
-                let dx = tCoord.x - sCoord.x;
-                let dy = tCoord.y - sCoord.y;
-
-                let atkEdge = 'West'; // Default
-                if (Math.abs(dx) > Math.abs(dy)) {
-                    atkEdge = (dx > 0) ? 'West' : 'East'; // Target is East -> Attack from West
-                } else {
-                    atkEdge = (dy > 0) ? 'North' : 'South';
-                }
+                // Calculate Attack Vector — delegate to BattleLogic
+                let atkEdge = BattleLogic.calcAttackEdge(sourceProvince.id, targetProvince.id);
 
                 // Deploy Attackers (skip 0-soldier busho — they become castle advisors instead)
                 if (this.isIkki) {
@@ -13462,60 +13507,16 @@
             highlightRange(startR, startC, range, type) {
                 // Nighttime Movement Penalty
                 if (type === 'movable' && this.timePhase === 'Night') {
-                    range = Math.max(1, range - 1); // Minimum 1 hex move
+                    range = Math.max(1, range - 1);
                 }
 
-                let costs = new Map(); // "r,c" -> minCost
-                let queue = [{ r: startR, c: startC, cost: 0 }];
-
-                costs.set(`${startR},${startC}`, 0);
                 this.gridRenderer.clearHighlights();
 
-                while (queue.length > 0) {
-                    // Sort by cost (Priority Queue simulation)
-                    queue.sort((a, b) => a.cost - b.cost);
-                    let current = queue.shift();
-
-                    if (current.cost > range) continue;
-
-                    // Expand
-                    let neighbors = this.getNeighbors(current.r, current.c, 0); // 3rd arg irrelevant
-                    neighbors.forEach(n => {
-                        let [nr, nc] = n;
-                        let cell = this.grid.getCell(nr, nc);
-                        if (!cell) return;
-
-                        let moveCost = 1;
-                        if (type === 'movable') {
-                            moveCost = this.getTerrainCost(cell.terrain);
-                            if (cell.unit) moveCost = 999; // Blocked by units
-                        } else {
-                            // Attack range checks ignore terrain costs (BFS distance)
-                            moveCost = 1;
-                        }
-
-                        let newCost = current.cost + moveCost;
-                        // For River: If we can move (range >= 1) and haven't exhausted, we can enter but stop?
-                        // Simplified: High cost means effectively blocked unless range is huge.
-                        // Todo: "End Turn" logic is hard with just cost. 
-                        // Let's stick to High Cost = Impassable for low move units.
-                        // If River Cost is 3, units with Move 3 can enter.
-
-                        if (newCost <= range) {
-                            let key = `${nr},${nc}`;
-                            if (!costs.has(key) || costs.get(key) > newCost) {
-                                costs.set(key, newCost);
-                                queue.push({ r: nr, c: nc, cost: newCost });
-
-                                if (type === 'movable') {
-                                    if (!cell.unit) this.gridRenderer.highlightCell(nr, nc, type);
-                                } else if (type === 'attackable') {
-                                    this.gridRenderer.highlightCell(nr, nc, type);
-                                }
-                            }
-                        }
-                    });
-                }
+                // Delegate BFS to BattleLogic
+                let cells = BattleLogic.calcHighlightCells(startR, startC, range, type, this.grid, this.weather);
+                cells.forEach(({ r, c }) => {
+                    this.gridRenderer.highlightCell(r, c, type);
+                });
             }
 
             getNeighbors(r, c, nextDist) {
