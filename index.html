@@ -6537,7 +6537,8 @@
             }
 
             get targetProvinceId() { return this._targetProvinceId; }
-            get factionId() { return this._data.factionId; }
+            /** Clan that dispatched this spy */
+            get clanId() { return this._data.factionId; }
             get cost() { return this._data.cost || 5; }
             get turnsActive() { return this._data.turnsActive || 0; }
             set turnsActive(v) { this._data.turnsActive = v; }
@@ -6550,8 +6551,8 @@
                 return p ? new Province(p.id) : null;
             }
 
-            /** Get the faction name that dispatched this spy */
-            get factionName() { return new Clan(this.factionId).name; }
+            /** Get the clan that dispatched this spy */
+            get clan() { return new Clan(this.clanId); }
 
             /** Increment turns active */
             tick() { this._data.turnsActive = (this._data.turnsActive || 0) + 1; }
@@ -6602,8 +6603,8 @@
         }
 
         /**
-         * Alliance entity - represents a single alliance between two factions.
-         * Identity: the (f1, f2) pair
+         * Alliance entity - represents a single alliance between two clans.
+         * Identity: the (lhs, rhs) clan pair
          */
         class Alliance {
             constructor(data) {
@@ -6611,20 +6612,26 @@
             }
 
             get data() { return this._data; }
-            get f1() { return this._data.f1; }
-            get f2() { return this._data.f2; }
+            /** Left-hand side clan ID */
+            get lhs() { return this._data.f1; }
+            /** Right-hand side clan ID */
+            get rhs() { return this._data.f2; }
             get duration() { return this._data.duration || 0; }
             get expires() { return this._data.expires || 0; }
 
-            /** Check if this alliance involves a specific faction */
-            involves(factionId) {
-                return this.f1 == factionId || this.f2 == factionId;
+            /** Get Clan entities */
+            get lhsClan() { return new Clan(this.lhs); }
+            get rhsClan() { return new Clan(this.rhs); }
+
+            /** Check if this alliance involves a specific clan */
+            involves(clanId) {
+                return this.lhs == clanId || this.rhs == clanId;
             }
 
-            /** Get the partner faction ID given one side */
-            getPartner(factionId) {
-                if (this.f1 == factionId) return this.f2;
-                if (this.f2 == factionId) return this.f1;
+            /** Get the partner clan ID given one side */
+            getPartner(clanId) {
+                if (this.lhs == clanId) return this.rhs;
+                if (this.rhs == clanId) return this.lhs;
                 return null;
             }
 
@@ -6634,15 +6641,15 @@
                 return currentTime >= this.expires;
             }
 
-            /** Check if this alliance is between two specific factions */
-            isBetween(fid1, fid2) {
-                return (this.f1 == fid1 && this.f2 == fid2) || (this.f1 == fid2 && this.f2 == fid1);
+            /** Check if this alliance is between two specific clans */
+            isBetween(clanId1, clanId2) {
+                return (this.lhs == clanId1 && this.rhs == clanId2) || (this.lhs == clanId2 && this.rhs == clanId1);
             }
         }
 
         /**
          * Mail entity - represents a single diplomatic message.
-         * Identity: index in faction inbox
+         * Can be addressed to a Clan or an Officer.
          */
         class Mail {
             constructor(data) {
@@ -6650,15 +6657,24 @@
             }
 
             get data() { return this._data; }
-            get from() { return this._data.from; }
+            /** Sender clan ID */
+            get fromClanId() { return this._data.from; }
             get type() { return this._data.type; }
-            get targetFactionId() { return this._data.targetFactionId; }
+            /** Recipient clan ID (if clan-addressed) */
+            get toClanId() { return this._data.toClanId || this._data.targetFactionId; }
+            /** Recipient officer UID (if officer-addressed) */
+            get toOfficerUid() { return this._data.toOfficerUid || null; }
             get text() { return this._data.text || ''; }
             get gold() { return this._data.gold || 0; }
             get provinceId() { return this._data.provinceId; }
 
+            /** Get the sender's Clan entity */
+            get senderClan() { return new Clan(this.fromClanId); }
             /** Get the sender's clan name */
-            get senderName() { return new Clan(this.from).name; }
+            get senderName() { return this.senderClan.name; }
+
+            /** Is this mail addressed to a specific officer? */
+            get isPersonal() { return !!this.toOfficerUid; }
 
             /** Check if this mail is a specific type */
             isType(type) { return this._data.type === type; }
