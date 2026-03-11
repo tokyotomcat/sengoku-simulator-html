@@ -8747,8 +8747,8 @@
                             p.rice -= stealRice;
                             p.gold -= stealGold;
                             log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
-                            if (!battleSystem.active) {
-                                battleSystem.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
+                            if (!battleController.model.active) {
+                                battleController.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
                             }
                         }
                     });
@@ -10772,254 +10772,6 @@
 
         const diplomacyController = new DiplomacyController();
 
-        class BattleController {
-            process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
-                // Apply hierarchy morale bonus before combat
-                if (!resumeData) {
-                    new Province(targetProvince.id).applyHierarchyBonuses();
-                    if (sourceProvince) new Province(sourceProvince.id).applyHierarchyBonuses();
-                }
-                return new Promise((resolve) => {
-                    if (resumeData) {
-                        // Resume an ongoing war from saved state
-                        battleSystem.resumeBattle(resumeData, targetProvince, sourceProvince, isCivilWar, () => {
-                            resolve();
-                        }, explicitDefenders);
-                    } else {
-                        // All battles are now visual (or Auto-Play visual)
-                        battleSystem.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
-                            resolve();
-                        }, false, explicitDefenders);
-                    }
-                });
-            }
-
-            // DEPRECATED
-
-            async resolvePending() {
-                // First, merge reinforcements: pendingBattles targeting same province as activeWar
-                if (world.activeWars && world.activeWars.length > 0 && world.pendingBattles && world.pendingBattles.length > 0) {
-                    let remainingPending = [];
-                    for (let pb of world.pendingBattles) {
-                        let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
-                        if (existingWar) {
-                            // Merge attackers as new units into the existing war (skip 0-soldier advisors)
-                            pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
-                                existingWar.units.push({
-                                    bushoUid: busho.uid,
-                                    factionId: busho.factionId,
-                                    r: 0, c: 0, // Will be placed by resumeBattle
-                                    hp: busho.soldiers,
-                                    maxHp: busho.soldiers,
-                                    rice: Math.floor(pb.carriedRice / Math.max(1, pb.attackers.length)),
-                                    gold: Math.floor(pb.carriedGold / Math.max(1, pb.attackers.length)),
-                                    type: 'inf', range: 1, move: 2,
-                                    isReinforcement: true // Flag for resumeBattle to place on edge
-                                });
-                            });
-                            log(`【援軍到着】${pb.targetProvince.name}の戦場に${pb.attackers.length}部隊の援軍が合流しました！`, 'success');
-                        } else {
-                            remainingPending.push(pb);
-                        }
-                    }
-                    world.pendingBattles = remainingPending;
-                }
-
-                // Process continuing wars (activeWars)
-                if (world.activeWars && world.activeWars.length > 0) {
-                    let wars = [...world.activeWars];
-                    world.activeWars = []; // Clear before processing (stalemate will re-add)
-
-                    for (let war of wars) {
-                        let targetProv = world.provinces.find(p => p.id === war.targetProvinceId);
-                        let sourceProv = world.provinces.find(p => p.id === war.sourceProvinceId);
-                        if (!targetProv || !sourceProv) continue;
-
-                        // Alliance check: if target province is now owned by an ally or self, cancel war
-                        let attackerFactions = [...new Set(war.units.filter(u => u.factionId !== war.targetFactionId).map(u => u.factionId))];
-                        let allAllied = attackerFactions.every(fid => {
-                            if (fid === targetProv.factionId) return true;
-                            let p = world.provinces.find(mp => mp.factionId === fid);
-                            return p && p.allies.includes(targetProv.factionId);
-                        });
-                        if (allAllied) {
-                            log(`【戦争終結】${targetProv.name}は同盟国の支配下に。戦争は終結しました。`, 'info');
-                            continue;
-                        }
-
-                        // Check if any attackers are still alive
-                        let hasLiveAttackers = war.units.some(u => u.factionId !== war.targetFactionId && u.hp > 0);
-                        if (!hasLiveAttackers) {
-                            log(`【戦争終結】${targetProv.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
-                            continue;
-                        }
-
-                        log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
-                        await this.process([], targetProv, 0, 0, sourceProv, false, null, war);
-                    }
-                }
-
-                if (!world.pendingBattles || world.pendingBattles.length === 0) return;
-
-                // Group by target province IDs to allow joint attacks
-                let battlesByTarget = {};
-                for (let b of world.pendingBattles) {
-                    let tid = b.targetProvince.id;
-                    if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
-                    battlesByTarget[tid].push(b);
-                }
-
-                // Resolve each target sequentially so the UI doesn't overlap
-                for (let tid in battlesByTarget) {
-                    let group = battlesByTarget[tid];
-                    let targetProv = group[0].targetProvince;
-
-                    // Combine attackers, gold, rice
-                    let jointAttackers = [];
-                    let jointGold = 0;
-                    let jointRice = 0;
-                    let primarySource = group[0].sourceProvince;
-
-                    for (let b of group) {
-                        jointAttackers.push(...b.attackers);
-                        jointGold += b.carriedGold;
-                        jointRice += b.carriedRice;
-                    }
-
-                    if (jointAttackers.length > 0) {
-                        log(`【合戦開始】${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
-                        await this.process(jointAttackers, targetProv, jointGold, jointRice, primarySource, false);
-                    }
-                }
-
-                world.pendingBattles = [];
-                mapView.render();
-            }
-
-            async triggerRebellion(p, governor) {
-                log(`【謀反】${p.name}で${governor.name} が独立を画策！`, 'danger');
-
-                // 1. Faction Split
-                let rebels = [governor]; // Leader
-                let loyalists = [];
-
-                // Stats
-                // Governor Score: Cha + Ambition (He is Charismatic and Ambitious)
-                let govScore = governor.cha + (governor.amb * 0.5);
-
-                // Old Lord Score
-                let oldDaimyo = Clan.daimyoOf(p.factionId);
-                let daimyoScore = oldDaimyo ? (oldDaimyo.cha * 1.5) : 50;
-
-                // Sort subordinates
-                new Province(p.id).clanCommanders(p.factionId).forEach(sub => {
-                    if (sub === governor) return;
-
-                    // Decision: Ambition vs Loyalty
-                    let rebelAppeal = govScore + (sub.amb * 0.8) + (Math.random() * 40);
-                    let loyalAppeal = daimyoScore + (new Officer(sub.uid).loyalty * 1.0) + (Math.random() * 40);
-
-                    if (rebelAppeal > loyalAppeal) {
-                        rebels.push(sub);
-                        log(` -> ${sub.name} は謀反に加担しました(野心${sub.amb})`, 'danger');
-                    } else {
-                        loyalists.push(sub);
-                        log(` -> ${sub.name} は忠義を尽くし、鎮圧に向かいます(忠誠${new Officer(sub.uid).loyalty})`, 'info');
-                    }
-                });
-
-                // 2. Resolve Instant Win (No Loyalists)
-                if (loyalists.length === 0) {
-                    // Instant Independence
-                    let newFactionId = world.addClan(new Officer(governor.uid), governor.name + "軍").id; // New Faction via registry
-                    p.factionId = newFactionId;
-                    governor.isDaimyo = true;
-
-                    // Relations set for rebels (High with new boss governor)
-                    // Also set factionId
-                    rebels.forEach(r => {
-                        officerService.changeFaction(r, newFactionId);
-                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, CONFIG.DIPLOMACY.REL_SURRENDER);
-                    });
-
-                    log(`${p.name} は完全に制圧され、${governor.name} が独立しました！(忠義の士なし)`, 'danger');
-                    return;
-                }
-
-                // 3. Battle Setup Logic
-                let oldFactionId = p.factionId;
-                // Does Daimyo exist in Loyalists?
-                let daimyoInCastle = loyalists.some(c => c.isDaimyo);
-
-                // Determine Roles
-                let newRebelFactionId = world.addClan(new Officer(governor.uid), governor.name + "軍").id;
-
-                // Fix loyalist masterUid: if their master joined the rebellion, reassign to daimyo
-                let rebelUids = new Set(rebels.map(r => r.uid));
-                let daimyo = Clan.daimyoOf(p.factionId);
-                loyalists.forEach(loy => {
-                    if (loy.masterUid && rebelUids.has(loy.masterUid)) {
-                        loy.masterUid = daimyo ? daimyo.uid : null;
-                    }
-                });
-
-                if (daimyoInCastle) {
-                    // A. Loyalists Defend (Daimyo holds Castle)
-                    // Rebels Attack from within the same province
-                    let attackerList = rebels;
-                    let defenderList = loyalists;
-
-                    // Set rebel faction (no location change - they stay at p.id)
-                    attackerList.forEach(a => {
-                        officerService.changeFaction(a, newRebelFactionId);
-                    });
-
-                    // Use actual province as rebel source (same province, different factionId)
-                    let rebelSource = { id: p.id, factionId: newRebelFactionId, name: p.name + '(反乱軍)' };
-
-                    // Resources Split (Rebels steal some)
-                    let rebelGold = Math.floor(p.gold * 0.3);
-                    let rebelRice = Math.floor(p.rice * 0.3);
-                    p.gold -= rebelGold; p.rice -= rebelRice;
-
-                    log(`【内乱勃発】鎮圧軍${defenderList.length} 名(城 / 大名) vs 反乱軍${attackerList.length} 名(野戦)`, 'battle');
-
-                    // Rebels Attack, pass explicit defenders to avoid getCommanders including rebels
-                    await this.process(attackerList, p, rebelGold, rebelRice, rebelSource, true, defenderList);
-
-                } else {
-                    // B. Rebels Defend (Governor seized Castle)
-                    // Loyalists Attack from within the same province
-                    let attackerList = loyalists;
-                    let defenderList = rebels;
-
-                    // Flip Faction membership IMMEDIATELY to Rebels (since they hold castle)
-                    p.factionId = newRebelFactionId;
-                    governor.isDaimyo = true;
-
-                    // Update rebel faction membership (no location change)
-                    defenderList.forEach(r => {
-                        officerService.changeFaction(r, newRebelFactionId);
-                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, CONFIG.DIPLOMACY.REL_SURRENDER);
-                    });
-
-                    // Loyalists keep oldFactionId and stay at p.id
-                    let loyalistSource = { id: p.id, factionId: oldFactionId, name: p.name + '(鎮圧軍)' };
-
-                    // Resources Split
-                    let loyalGold = Math.floor(p.gold * 0.3);
-                    let loyalRice = Math.floor(p.rice * 0.3);
-                    p.gold -= loyalGold; p.rice -= loyalRice;
-
-                    log(`【内乱勃発】反乱軍${defenderList.length} 名(城) vs 鎮圧軍${attackerList.length} 名(野戦)`, 'battle');
-
-                    // Loyalists Attack, pass explicit defenders to avoid getCommanders mixing factions
-                    await this.process(attackerList, p, loyalGold, loyalRice, loyalistSource, true, defenderList);
-                }
-            }
-        }
-
-        const battleController = new BattleController();
 
         class ActionController {
             assign(newMasterUid) {
@@ -11588,12 +11340,12 @@
 
             // Captive action buttons
             document.querySelectorAll('[data-captive-action]').forEach(btn => {
-                btn.addEventListener('click', () => battleSystem.handleCaptiveAction(btn.dataset.captiveAction));
+                btn.addEventListener('click', () => battleController.handleCaptiveAction(btn.dataset.captiveAction));
             });
 
             // Battle action buttons
             document.querySelectorAll('[data-battle-action]').forEach(btn => {
-                btn.addEventListener('click', () => battleSystem.battleAction(btn.dataset.battleAction));
+                btn.addEventListener('click', () => battleController.battleAction(btn.dataset.battleAction));
             });
         }
 
@@ -11667,7 +11419,7 @@
         // 移動実行
         // 戦闘処理 & レポート (Async)
 
-        // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleSystem.autoPlay
+        // DEPRECATED: autoResolveBattle is no longer used directly, replaced by battleController.model.autoPlay
 
         // Mailbox Overlay Functions
         let mailboxResolve = null;
@@ -11808,7 +11560,7 @@
                 list.innerHTML = html;
                 // Bind advisor scheme buttons
                 list.querySelectorAll('[data-advisor-uid]').forEach(btn => {
-                    btn.addEventListener('click', () => battleSystem.advisorScheme(btn.dataset.advisorUid));
+                    btn.addEventListener('click', () => battleController.advisorScheme(btn.dataset.advisorUid));
                 });
             }
 
@@ -12576,7 +12328,7 @@
                         hex.dataset.r = r;
                         hex.dataset.c = c;
                         hex.dataset.type = cell.terrain;
-                        hex.onclick = () => battleSystem.onHexClick(r, c);
+                        hex.onclick = () => battleController.onHexClick(r, c);
 
                         this._elements.set(`${r},${c}`, hex);
                         rowDiv.appendChild(hex);
@@ -12624,20 +12376,18 @@
             }
         }
 
-        class BattleSystem {
+        // ====================== BattleModel ======================
+        // State + game logic. No DOM references.
+        class BattleModel {
             constructor() {
                 this.gridModel = new HexGridModel();
-                this.gridRenderer = new DOMHexGridRenderer('hex-grid');
-                // Backward-compatible alias for grid data access
-                this.grid = this.gridModel;
+                this.grid = this.gridModel;   // backward-compatible alias
                 this.active = false;
                 this.units = [];
                 this.turn = 1;
                 this.dayCount = 1;
-                this.timePhase = 'Morning'; // Morning, Noon, Night
+                this.timePhase = 'Morning';
                 this.currentUnitIdx = 0;
-
-                // Temp storage for resolving battle
                 this.resolveCallback = null;
                 this.onComplete = null;
                 this.sourceProvince = null;
@@ -12645,110 +12395,22 @@
                 this.carriedGold = 0;
                 this.carriedRice = 0;
                 this.autoPlay = false;
-                this.castleAdvisors = []; // Non-combatant busho acting from castle
-                this.advisorLastSchemeDay = {}; // {bushoUid: lastDay} for 1-per-day limit
-                this._battleResult = null;
-                this._advisorPanel = null;
-                this._battleHeader = null;
-                this._unitInfo = null;
-                this._controls = null;
-                this._battleLog = null;
-            }
-            get battleResult() {
-                return this._battleResult || (this._battleResult = new BattleResultComponent(document.getElementById('battle-result-overlay')));
-            }
-            get advisorPanel() {
-                return this._advisorPanel || (this._advisorPanel = new AdvisorPanelComponent(document.getElementById('castle-advisors')));
-            }
-            get battleHeader() {
-                return this._battleHeader || (this._battleHeader = new BattleHeaderComponent(document.getElementById('b-turn')));
-            }
-            get unitInfo() {
-                return this._unitInfo || (this._unitInfo = new BattleUnitInfoComponent(null));
-            }
-            get controls() {
-                return this._controls || (this._controls = new BattleControlsComponent(null));
-            }
-            get battleLog() {
-                return this._battleLog || (this._battleLog = new BattleLogComponent(document.getElementById('b-msg-log')));
-            }
-            get overlayEl() {
-                return this._overlayEl || (this._overlayEl = document.getElementById('battle-overlay'));
-            }
-            get stageEl() {
-                return this._stageEl || (this._stageEl = document.getElementById('battle-stage'));
+                this.fastForward = false;
+                this.castleAdvisors = [];
+                this.advisorLastSchemeDay = {};
+                this.playerFactionId = null;
+                this.explicitDefenders = null;
+                this.pendingCaptives = [];
+                this.weather = '晴';
+                this.phase = 'select';
+                this.isCivilWar = false;
+                this.isIkki = false;
+                this.logStartIndex = 0;
             }
 
-            showOverlay() { this.overlayEl.style.display = 'flex'; }
-            hideOverlay() { this.overlayEl.style.display = 'none'; this.overlayEl.onclick = null; }
-            setNightFilter(isNight) {
-                this.stageEl.style.filter = isNight ? "brightness(0.6) sepia(0.3) hue-rotate(180deg)" : "none";
-            }
-            log(msg) {
-                this.battleLog.log(msg);
-                // Also push to global report log for result summary
-                if (typeof reportLog !== 'undefined') reportLog.push(msg);
-            }
 
-            setupTooltip() {
-                if (this.tooltipSetupDone) return;
-                this.tooltipSetupDone = true;
-                const stage = this.stageEl;
-                if (!this.tooltipEl) {
-                    this.tooltipEl = document.createElement('div');
-                    this.tooltipEl.id = 'hex-tooltip';
-                    document.body.appendChild(this.tooltipEl);
-                }
-
-                stage.addEventListener('mousemove', (e) => {
-                    const cellEl = e.target.closest('.hex-cell');
-                    if (cellEl && !cellEl.classList.contains('void')) {
-                        const r = parseInt(cellEl.dataset.r);
-                        const c = parseInt(cellEl.dataset.c);
-                        const cell = this.grid.getCell(r, c);
-
-                        if (cell) {
-                            const terrainData = TERRAIN_DATA[cell.terrain];
-                            if (terrainData) {
-                                const moveCostText = terrainData.moveCost === 999 ? "✕ 通行不可" : `コスト: ${terrainData.moveCost}`;
-                                const defBonusText = terrainData.defBonus > 0 ? `防御: +${terrainData.defBonus}%` : "防御: 0%";
-
-                                this.tooltipEl.innerHTML = `
-                                    <div class="tt-title">${terrainData.name}</div>
-                                    <div class="tt-stat">🚶 ${moveCostText}</div>
-                                    <div class="tt-stat">🛡️ ${defBonusText}</div>
-                                `;
-
-                                // Position slightly offset from cursor
-                                this.tooltipEl.style.left = (e.pageX + 15) + 'px';
-                                this.tooltipEl.style.top = (e.pageY + 15) + 'px';
-                                this.tooltipEl.style.display = 'block';
-                            } else {
-                                this.tooltipEl.style.display = 'none';
-                            }
-                        }
-                    } else {
-                        this.tooltipEl.style.display = 'none';
-                    }
-                });
-
-                stage.addEventListener('mouseleave', () => {
-                    this.tooltipEl.style.display = 'none';
-                });
-            }
-
-            delayCall(fn, ms) {
-                if (this.fastForward) {
-                    Promise.resolve().then(fn);
-                } else {
-                    setTimeout(fn, ms);
-                }
-            }
-
-            // --- Common battle initialization (shared by startBattle / resumeBattle) ---
-            _initBattleCommon({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn, weather, clearLog }) {
+            initState({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn, weather }) {
                 this.explicitDefenders = explicitDefenders || null;
-                this.setupTooltip();
                 this.active = true;
                 this.sourceProvince = sourceProvince;
                 this.targetProvince = targetProvince;
@@ -12761,7 +12423,6 @@
                 this.units = [];
                 this.pendingCaptives = [];
 
-                // Weather
                 if (weather) {
                     this.weather = weather;
                 } else {
@@ -12769,7 +12430,6 @@
                     this.weather = BattleLogic.determineWeather(m, targetProvince.id);
                 }
 
-                // Auto-Play detection
                 this.playerFactionId = null;
                 if (sourceProvince.factionId === PLAYER_ID || targetProvince.factionId === PLAYER_ID) {
                     this.playerFactionId = PLAYER_ID;
@@ -12777,50 +12437,14 @@
                 this.autoPlay = (this.playerFactionId === null);
                 this.fastForward = this.autoPlay && PLAYER_ID !== -1;
 
-                // Overlay & log
-                if (!this.fastForward) {
-                    this.showOverlay();
-                    this.battleLog.clear(clearLog || '');
-                }
                 this.logStartIndex = reportLog ? reportLog.length : 0;
-
-                // Grid init
                 this.gridModel.init(targetProvince.id);
-                this.gridRenderer.init(this.gridModel);
             }
 
-            startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, onComplete = null, isIkki = false, explicitDefenders = null) {
-                this._initBattleCommon({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn: 1 });
-                this.updateTimePhase();
+            // --- Unit management ---
+            createUnit(busho, factionId, r, c) { return BattleLogic.createUnit(busho, factionId, r, c); }
 
-                // Calculate Supply Per Unit
-                let atkCount = attackers.filter(b => b.soldiers > 0).length || 1;
-                let defCount = explicitDefenders ? explicitDefenders.length : new Province(targetProvince.id).clanCommanders(targetProvince.factionId).filter(c => !attackers.includes(c)).length;
-                let atkSupply = { gold: Math.floor(carriedGold / Math.max(1, atkCount)), rice: Math.floor(carriedRice / Math.max(1, atkCount)) };
-                let defSupply = { gold: Math.floor(targetProvince.gold / Math.max(1, defCount)), rice: Math.floor(targetProvince.rice / Math.max(1, defCount)) };
-
-                let occupied = new Set();
-                let castle = BattleLogic.findCastle(this.grid);
-                let atkEdge = BattleLogic.calcAttackEdge(sourceProvince.id, targetProvince.id);
-
-                this._deployAttackers(attackers, atkEdge, castle, occupied, atkSupply);
-
-                let defCommanders = this.explicitDefenders || new Province(targetProvince.id).clanCommanders(targetProvince.factionId).filter(c => !attackers.includes(c));
-                this._deployDefenders(defCommanders, castle, occupied, defSupply);
-
-                // Castle advisors (non-combatants with soldiers=0)
-                let defAdvisors = new Province(targetProvince.id).clanCommanders(targetProvince.factionId)
-                    .filter(b => b.soldiers <= 0 && !defCommanders.includes(b) && !attackers.includes(b));
-                let atkAdvisors = attackers.filter(b => b.soldiers <= 0);
-                this.castleAdvisors = [...defAdvisors, ...atkAdvisors];
-                this.advisorLastSchemeDay = {};
-
-                if (!this.fastForward) this.renderUnits();
-                if (!this.fastForward) this.renderAdvisors();
-                this.startTurn();
-            }
-
-            _deployAttackers(attackers, atkEdge, castle, occupied, supply) {
+            deployAttackers(attackers, atkEdge, castle, occupied, supply) {
                 attackers.filter(b => b.soldiers > 0).forEach((busho, i) => {
                     let pos;
                     if (this.isIkki) {
@@ -12838,7 +12462,7 @@
                 });
             }
 
-            _deployDefenders(defenders, castle, occupied, supply) {
+            deployDefenders(defenders, castle, occupied, supply) {
                 defenders.forEach((busho, i) => {
                     let pos = BattleLogic.findSpawnAroundCenter(i, castle.r, castle.c, this.grid, occupied);
                     if (!pos) return;
@@ -12851,41 +12475,7 @@
                 });
             }
 
-            // Resume a battle from saved state (activeWars)
-            resumeBattle(warData, targetProvince, sourceProvince, isCivilWar, onComplete, explicitDefenders = null) {
-                this._initBattleCommon({
-                    targetProvince, sourceProvince,
-                    carriedGold: warData.carriedGold, carriedRice: warData.carriedRice,
-                    isCivilWar: warData.isCivilWar, isIkki: warData.isIkki,
-                    onComplete, explicitDefenders,
-                    turn: warData.turn, weather: warData.weather,
-                    clearLog: '戦闘再開...'
-                });
-                this.timePhase = warData.timePhase || 'Morning';
-
-                // Resumed battles may have player units not visible from province ownership
-                let participatingFactions = [...new Set(warData.units.map(u => u.factionId))];
-                if (participatingFactions.includes(PLAYER_ID)) {
-                    this.playerFactionId = PLAYER_ID;
-                    this.autoPlay = false;
-                    this.fastForward = false;
-                }
-
-                this._restoreUnits(warData);
-
-                this.log(`--- 戦闘再開: ${this.turn}ターン目 / ${this.weather} ---`);
-                let atkCount = this.units.filter(u => u.factionId !== this.targetProvince.factionId && u.hp > 0).length;
-                let defCount = this.units.filter(u => u.factionId === this.targetProvince.factionId && u.hp > 0).length;
-                this.log(`攻撃軍: ${atkCount}部隊 / 防衛軍: ${defCount}部隊`);
-
-                if (!this.fastForward) this.renderUnits();
-                this.castleAdvisors = (warData.castleAdvisorUids || []).map(uid => world.officers.find(b => b.uid === uid)).filter(b => b && b.status === 'alive');
-                this.advisorLastSchemeDay = warData.advisorLastSchemeDay || {};
-                if (!this.fastForward) this.renderAdvisors();
-                this.startTurn();
-            }
-
-            _restoreUnits(warData) {
+            restoreUnits(warData) {
                 let reinforcementCount = 0;
                 warData.units.forEach(savedUnit => {
                     let busho = world.officers.find(b => b.uid === savedUnit.bushoUid);
@@ -12898,7 +12488,6 @@
                         u.rice = savedUnit.rice;
                         u.sourceProvinceId = savedUnit.sourceProvinceId || this.sourceProvince.id;
 
-                        // Find spawn at edge
                         let spawnR = 0, spawnC = reinforcementCount % this.grid.cols;
                         for (let depth = 0; depth < this.grid.rows; depth++) {
                             spawnR = depth;
@@ -12920,16 +12509,15 @@
                         };
                     }
 
-                    // Validate position — fallback to nearest valid cell
-                    let validPos = this._findValidCell(u.r, u.c);
+                    let validPos = this.findValidCell(u.r, u.c);
                     if (validPos) { u.r = validPos.r; u.c = validPos.c; }
                     this.units.push(u);
                 });
             }
 
-            _findValidCell(r, c) {
+            findValidCell(r, c) {
                 let cell = this.grid.getCell(r, c);
-                if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea') return null; // already valid
+                if (cell && cell.terrain !== 'void' && cell.terrain !== 'sea') return null;
                 for (let radius = 1; radius < 10; radius++) {
                     for (let dr = -radius; dr <= radius; dr++) {
                         for (let dc = -radius; dc <= radius; dc++) {
@@ -12942,41 +12530,46 @@
                 }
                 return null;
             }
-            createUnit(busho, factionId, r, c) {
-                return BattleLogic.createUnit(busho, factionId, r, c);
-            }
 
-            // Alliance helpers — delegate to BattleLogic
+            // --- Logic helpers (delegate to BattleLogic) ---
             isEnemy(fid1, fid2) { return BattleLogic.isEnemy(fid1, fid2); }
             isEnemyUnit(u, target) { return BattleLogic.isEnemyUnit(u, target); }
             isPlayerFaction(fid) { return BattleLogic.isPlayerFaction(fid); }
+            findRetreatDestination(unit) { return BattleLogic.findRetreatDestination(unit, this.targetProvince.id); }
+            getTerrainCost(terrain) { return BattleLogic.getTerrainCost(terrain, this.weather); }
+            getNeighbors(r, c, nextDist) { return BattleLogic.getNeighbors(r, c).map(([nr, nc]) => [nr, nc, nextDist]); }
+            getHexDistance(r1, c1, r2, c2) { return BattleLogic.getHexDistance(r1, c1, r2, c2); }
+            getValidMoves(unit) { return BattleLogic.getValidMoves(unit, this.grid, this.weather, this.timePhase); }
 
-            // Find best retreat destination — delegate to BattleLogic
-            findRetreatDestination(unit) {
-                return BattleLogic.findRetreatDestination(unit, this.targetProvince.id);
+
+            // --- Time ---
+            updateTimePhase() {
+                let oldPhase = this.timePhase;
+                const { dayCount, timePhase } = BattleLogic.calcTimePhase(this.turn);
+                this.dayCount = dayCount;
+                this.timePhase = timePhase;
+                return { oldPhase, newPhase: this.timePhase };
             }
 
-            renderUnits() {
-                if (this.fastForward) return;
+            calculateCombat(atk, def) {
+                return BattleLogic.calculateCombat(atk, def, this.weather, this.timePhase, this.grid);
+            }
 
-                let visionRadius = (this.timePhase === 'Night') ? CONFIG.BATTLE.VISION_NIGHT : CONFIG.BATTLE.VISION_DAY;
-                if (this.weather === '霧') visionRadius = Math.max(1, visionRadius - CONFIG.BATTLE.FOG_PENALTY);
+            checkVictory() {
+                return BattleLogic.checkVictoryCondition(this.units, BattleLogic.isEnemy);
+            }
 
-                this.gridRenderer.clearAllUnits();
-                this.gridModel.clearUnits();
-
+            reconcileUnits() {
                 this.units.forEach(u => {
-                    if (u.hp <= 0) return;
-                    let cell = this.grid.getCell(u.r, u.c);
-                    if (!cell) return;
-                    cell.unit = u;
-                    if (this._isUnitVisible(u, visionRadius)) {
-                        this.gridRenderer.renderUnit(u.r, u.c, u);
+                    let loss = u.maxHp - u.hp;
+                    if (loss > 0) {
+                        actionController.reduceTroops(u.busho, loss);
                     }
                 });
             }
 
-            _isUnitVisible(unit, visionRadius) {
+            // --- Fog of War ---
+            isUnitVisible(unit, visionRadius) {
                 if (this.autoPlay || this.isPlayerFaction(unit.factionId)) return true;
                 let nearestDist = 999;
                 this.units.forEach(friend => {
@@ -12988,59 +12581,365 @@
                 return nearestDist <= visionRadius;
             }
 
-            updateTimePhase() {
-                let oldPhase = this.timePhase;
-                const { dayCount, timePhase } = BattleLogic.calcTimePhase(this.turn);
-                this.dayCount = dayCount;
-                this.timePhase = timePhase;
+            getVisionRadius() {
+                let visionRadius = (this.timePhase === 'Night') ? CONFIG.BATTLE.VISION_NIGHT : CONFIG.BATTLE.VISION_DAY;
+                if (this.weather === '霧') visionRadius = Math.max(1, visionRadius - CONFIG.BATTLE.FOG_PENALTY);
+                return visionRadius;
+            }
 
-                // Log time changes
-                if (oldPhase !== this.timePhase && this.turn > 1) {
-                    if (this.timePhase === 'Night') this.log("【夜間】日が暮れ、視界が悪くなりました。");
-                    if (this.timePhase === 'Morning') this.log(`【朝】夜が明け、${this.dayCount}日目の朝を迎えました。`);
+            currentUnit() {
+                return (this.currentUnitIdx >= 0 && this.currentUnitIdx < this.units.length) ? this.units[this.currentUnitIdx] : null;
+            }
+
+        }
+
+        // ====================== BattleView ======================
+        // UI rendering and DOM interaction. Reads from BattleModel.
+        class BattleView {
+            constructor(model) {
+                this.model = model;
+                this.gridRenderer = new DOMHexGridRenderer('hex-grid');
+                this._battleResult = null;
+                this._advisorPanel = null;
+                this._battleHeader = null;
+                this._unitInfo = null;
+                this._controls = null;
+                this._battleLog = null;
+            }
+
+            // Lazy UI component getters
+            get battleResult() { return this._battleResult || (this._battleResult = new BattleResultComponent(document.getElementById('battle-result-overlay'))); }
+            get advisorPanel() { return this._advisorPanel || (this._advisorPanel = new AdvisorPanelComponent(document.getElementById('castle-advisors'))); }
+            get battleHeader() { return this._battleHeader || (this._battleHeader = new BattleHeaderComponent(document.getElementById('b-turn'))); }
+            get unitInfo() { return this._unitInfo || (this._unitInfo = new BattleUnitInfoComponent(null)); }
+            get controls() { return this._controls || (this._controls = new BattleControlsComponent(null)); }
+            get battleLog() { return this._battleLog || (this._battleLog = new BattleLogComponent(document.getElementById('b-msg-log'))); }
+            get overlayEl() { return this._overlayEl || (this._overlayEl = document.getElementById('battle-overlay')); }
+            get stageEl() { return this._stageEl || (this._stageEl = document.getElementById('battle-stage')); }
+
+            // Overlay
+            showOverlay() { this.overlayEl.style.display = 'flex'; }
+            hideOverlay() { this.overlayEl.style.display = 'none'; this.overlayEl.onclick = null; }
+            setNightFilter(isNight) { this.stageEl.style.filter = isNight ? "brightness(0.6) sepia(0.3) hue-rotate(180deg)" : "none"; }
+
+            // Log
+            log(msg) {
+                this.battleLog.log(msg);
+                if (typeof reportLog !== 'undefined') reportLog.push(msg);
+            }
+
+            // Init view for battle
+            initView(clearLog) {
+                if (!this.model.fastForward) {
+                    this.showOverlay();
+                    this.battleLog.clear(clearLog || '');
+                }
+                this.gridRenderer.init(this.model.gridModel);
+                this.setupTooltip();
+            }
+
+            // Tooltip
+            setupTooltip() {
+                if (this.tooltipSetupDone) return;
+                this.tooltipSetupDone = true;
+                const stage = this.stageEl;
+                if (!this.tooltipEl) {
+                    this.tooltipEl = document.createElement('div');
+                    this.tooltipEl.id = 'hex-tooltip';
+                    document.body.appendChild(this.tooltipEl);
                 }
 
-                // Update UI Display
-                if (this.fastForward) return;
+                stage.addEventListener('mousemove', (e) => {
+                    const cellEl = e.target.closest('.hex-cell');
+                    if (cellEl && !cellEl.classList.contains('void')) {
+                        const r = parseInt(cellEl.dataset.r);
+                        const c = parseInt(cellEl.dataset.c);
+                        const cell = this.model.grid.getCell(r, c);
 
-                this.battleHeader.setState({ turn: this.turn, dayCount: this.dayCount, timePhase: this.timePhase, weather: this.weather });
+                        if (cell) {
+                            const terrainData = TERRAIN_DATA[cell.terrain];
+                            if (terrainData) {
+                                const moveCostText = terrainData.moveCost === 999 ? "✕ 通行不可" : `コスト: ${terrainData.moveCost}`;
+                                const defBonusText = terrainData.defBonus > 0 ? `防御: +${terrainData.defBonus}%` : "防御: 0%";
 
-                // Visual Theme: Darker at Night
-                this.setNightFilter(this.timePhase === 'Night');
+                                this.tooltipEl.innerHTML = `
+                                    <div class="tt-title">${terrainData.name}</div>
+                                    <div class="tt-stat">🚶 ${moveCostText}</div>
+                                    <div class="tt-stat">🛡️ ${defBonusText}</div>
+                                `;
 
-                // Update advisor panel (cooldown refreshes each day)
+                                this.tooltipEl.style.left = (e.pageX + 15) + 'px';
+                                this.tooltipEl.style.top = (e.pageY + 15) + 'px';
+                                this.tooltipEl.style.display = 'block';
+                            } else {
+                                this.tooltipEl.style.display = 'none';
+                            }
+                        }
+                    } else {
+                        this.tooltipEl.style.display = 'none';
+                    }
+                });
+
+                stage.addEventListener('mouseleave', () => {
+                    this.tooltipEl.style.display = 'none';
+                });
+            }
+
+            // Render units with fog-of-war
+            renderUnits() {
+                if (this.model.fastForward) return;
+                let visionRadius = this.model.getVisionRadius();
+                this.gridRenderer.clearAllUnits();
+                this.model.gridModel.clearUnits();
+
+                this.model.units.forEach(u => {
+                    if (u.hp <= 0) return;
+                    let cell = this.model.grid.getCell(u.r, u.c);
+                    if (!cell) return;
+                    cell.unit = u;
+                    if (this.model.isUnitVisible(u, visionRadius)) {
+                        this.gridRenderer.renderUnit(u.r, u.c, u);
+                    }
+                });
+            }
+
+            // Render advisor panel
+            renderAdvisors() {
+                this.advisorPanel.setState({
+                    advisors: this.model.castleAdvisors,
+                    advisorLastSchemeDay: this.model.advisorLastSchemeDay,
+                    dayCount: this.model.dayCount,
+                    autoPlay: this.model.autoPlay,
+                    isPlayerFaction: (fid) => this.model.isPlayerFaction(fid)
+                });
+            }
+
+            // Update time display
+            updateTimeDisplay() {
+                if (this.model.fastForward) return;
+                this.battleHeader.setState({
+                    turn: this.model.turn, dayCount: this.model.dayCount,
+                    timePhase: this.model.timePhase, weather: this.model.weather
+                });
+                this.setNightFilter(this.model.timePhase === 'Night');
                 this.renderAdvisors();
             }
 
+            // Focus camera on unit
+            focusOnUnit(u) {
+                const hexRect = this.gridRenderer.getCellRect(u.r, u.c);
+                if (hexRect) {
+                    const stage = this.stageEl;
+                    const stageRect = stage.getBoundingClientRect();
+                    const targetScrollTop = stage.scrollTop + (hexRect.top - stageRect.top) - (stageRect.height / 2) + (hexRect.height / 2);
+                    const targetScrollLeft = stage.scrollLeft + (hexRect.left - stageRect.left) - (stageRect.width / 2) + (hexRect.width / 2);
+                    stage.scrollTo({ top: targetScrollTop, left: targetScrollLeft, behavior: 'smooth' });
+                }
+            }
+
+            // Update unit info and highlights
+            updateUI() {
+                let u = this.model.currentUnit();
+                this.unitInfo.setState({ unit: u });
+                this.gridRenderer.clearHighlights();
+                if (u && !u.acted && this.model.playerFactionId && !this.model.isEnemy(u.factionId, this.model.playerFactionId) && this.model.phase === 'select') {
+                    this.highlightRange(u.r, u.c, u.move, 'movable');
+                }
+            }
+
+            // Enable/disable controls
+            enableControls(enabled) {
+                let u = this.model.currentUnit();
+                let canRetreat = false;
+                if (enabled && u) {
+                    if (u.factionId !== this.model.targetProvince.factionId) {
+                        canRetreat = true;
+                    } else {
+                        let neighbors = PROVINCES[this.model.targetProvince.id].adj || [];
+                        canRetreat = neighbors.some(nid => {
+                            let p = world.provinces.find(m => m.id === nid);
+                            return p && !this.model.isEnemy(u.factionId, p.factionId);
+                        });
+                    }
+                }
+                let canBribe = enabled && u && u.gold >= 20;
+                let canLoot = false;
+                if (enabled && u) {
+                    let cell = this.model.grid.getCell(u.r, u.c);
+                    if (cell && (cell.terrain === 'village' || cell.terrain === 'castle')) canLoot = true;
+                }
+                this.controls.setState({ enabled, canRetreat, canBribe, canLoot });
+            }
+
+            // Highlight range
+            highlightRange(startR, startC, range, type) {
+                if (type === 'movable' && this.model.timePhase === 'Night') {
+                    range = Math.max(1, range - 1);
+                }
+                this.gridRenderer.clearHighlights();
+                let cells = BattleLogic.calcHighlightCells(startR, startC, range, type, this.model.grid, this.model.weather);
+                cells.forEach(({ r, c }) => {
+                    this.gridRenderer.highlightCell(r, c, type);
+                });
+            }
+
+            // Battle result overlay
+            showBattleResult(winner, detailLogs, onClose) {
+                if (this.model.fastForward) {
+                    onClose();
+                    return;
+                }
+                this.battleResult.setState({ winner, detailLogs, onClose });
+            }
+
+            // Captive UI
+            showNextCaptive(onNoCaptives) {
+                if (!this.model.pendingCaptives || this.model.pendingCaptives.length === 0) {
+                    onNoCaptives();
+                    return;
+                }
+                let captive = this.model.pendingCaptives[0];
+                document.getElementById('captive-name').innerText = captive.name;
+                document.getElementById('captive-stats').innerText = `統率: ${captive.war} / 知略: ${captive.int} / 政治: ${captive.cha}`;
+                document.getElementById('captive-overlay').style.display = 'flex';
+            }
+
+            // Close battle screen (View-only: hide UI elements)
+            closeBattle() {
+                this.hideOverlay();
+                this.advisorPanel.hide();
+                mapView.render();
+            }
+        }
+
+
+
+        class BattleController {
+            constructor() {
+                this.model = new BattleModel();
+                this.view = new BattleView(this.model);
+            }
+
+
+            delayCall(fn, ms) {
+                if (this.model.fastForward) {
+                    Promise.resolve().then(fn);
+                } else {
+                    setTimeout(fn, ms);
+                }
+            }
+
+            _initBattleCommon(opts) {
+                this.model.initState(opts);
+                this.view.initView(opts.clearLog);
+            }
+
+            startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, onComplete = null, isIkki = false, explicitDefenders = null) {
+                this._initBattleCommon({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn: 1 });
+                this.model.updateTimePhase();
+
+                let atkCount = attackers.filter(b => b.soldiers > 0).length || 1;
+                let defCount = explicitDefenders ? explicitDefenders.length : new Province(targetProvince.id).clanCommanders(targetProvince.factionId).filter(c => !attackers.includes(c)).length;
+                let atkSupply = { gold: Math.floor(carriedGold / Math.max(1, atkCount)), rice: Math.floor(carriedRice / Math.max(1, atkCount)) };
+                let defSupply = { gold: Math.floor(targetProvince.gold / Math.max(1, defCount)), rice: Math.floor(targetProvince.rice / Math.max(1, defCount)) };
+
+                let occupied = new Set();
+                let castle = BattleLogic.findCastle(this.model.grid);
+                let atkEdge = BattleLogic.calcAttackEdge(sourceProvince.id, targetProvince.id);
+                this.model.deployAttackers(attackers, atkEdge, castle, occupied, atkSupply);
+
+                let defCommanders = this.model.explicitDefenders || new Province(targetProvince.id).clanCommanders(targetProvince.factionId).filter(c => !attackers.includes(c));
+                this.model.deployDefenders(defCommanders, castle, occupied, defSupply);
+
+                let defAdvisors = new Province(targetProvince.id).clanCommanders(targetProvince.factionId)
+                    .filter(b => b.soldiers <= 0 && !defCommanders.includes(b) && !attackers.includes(b));
+                let atkAdvisors = attackers.filter(b => b.soldiers <= 0);
+                this.model.castleAdvisors = [...defAdvisors, ...atkAdvisors];
+                this.model.advisorLastSchemeDay = {};
+
+                if (!this.model.fastForward) this.view.renderUnits();
+                if (!this.model.fastForward) this.view.renderAdvisors();
+                this.startTurn();
+            }
+
+            resumeBattle(warData, targetProvince, sourceProvince, isCivilWar, onComplete, explicitDefenders = null) {
+                this._initBattleCommon({
+                    targetProvince, sourceProvince,
+                    carriedGold: warData.carriedGold, carriedRice: warData.carriedRice,
+                    isCivilWar: warData.isCivilWar, isIkki: warData.isIkki,
+                    onComplete, explicitDefenders,
+                    turn: warData.turn, weather: warData.weather,
+                    clearLog: '戦闘再開...'
+                });
+                this.model.timePhase = warData.timePhase || 'Morning';
+
+                let participatingFactions = [...new Set(warData.units.map(u => u.factionId))];
+                if (participatingFactions.includes(PLAYER_ID)) {
+                    this.model.playerFactionId = PLAYER_ID;
+                    this.model.autoPlay = false;
+                    this.model.fastForward = false;
+                }
+
+                this.model.restoreUnits(warData);
+
+                this.view.log(`--- 戦闘再開: ${this.model.turn}ターン目 / ${this.model.weather} ---`);
+                let atkCount = this.model.units.filter(u => u.factionId !== this.model.targetProvince.factionId && u.hp > 0).length;
+                let defCount = this.model.units.filter(u => u.factionId === this.model.targetProvince.factionId && u.hp > 0).length;
+                this.view.log(`攻撃軍: ${atkCount}部隊 / 防衛軍: ${defCount}部隊`);
+
+                if (!this.model.fastForward) this.view.renderUnits();
+                this.model.castleAdvisors = (warData.castleAdvisorUids || []).map(uid => world.officers.find(b => b.uid === uid)).filter(b => b && b.status === 'alive');
+                this.model.advisorLastSchemeDay = warData.advisorLastSchemeDay || {};
+                if (!this.model.fastForward) this.view.renderAdvisors();
+                this.startTurn();
+            }
+            checkVictory(autoAdvance = true) {
+                const result = this.model.checkVictory();
+                if (result.decided) {
+                    this.endBattle(result.winner);
+                } else {
+                    if (autoAdvance) this.nextUnit();
+                }
+            }
+
+            updateTimePhase() {
+                const result = this.model.updateTimePhase();
+                if (result.oldPhase !== result.newPhase && this.model.turn > 1) {
+                    if (result.newPhase === 'Night') this.view.log("【夜間】日が暮れ、視界が悪くなりました。");
+                    if (result.newPhase === 'Morning') this.view.log(`【朝】夜が明け、${this.model.dayCount}日目の朝を迎えました。`);
+                }
+                this.view.updateTimeDisplay();
+            }
+
             startTurn() {
-                this.updateTimePhase();
+                this.model.updateTimePhase();
 
                 // Turn Limit Check (Stalemate — carry over to next month)
-                if (this.turn > 180) {
-                    this.log("⚠️ 戦闘が長期化。両軍は休戦し、次月に持ち越しとなります。");
+                if (this.model.turn > 180) {
+                    this.view.log("⚠️ 戦闘が長期化。両軍は休戦し、次月に持ち越しとなります。");
                     this.endBattle('stalemate');
                     return;
                 }
 
                 // Daily supply consumption
-                if (this.turn > 1 && (this.turn - 1) % 6 === 0) {
+                if (this.model.turn > 1 && (this.model.turn - 1) % 6 === 0) {
                     this._processSupplyConsumption();
-                    if (!this.active) return;
+                    if (!this.model.active) return;
                 }
 
-                this.units.sort((a, b) => (b.busho.war + b.busho.int) - (a.busho.war + a.busho.int));
-                this.units.forEach(u => u.acted = false);
+                this.model.units.sort((a, b) => (b.busho.war + b.busho.int) - (a.busho.war + a.busho.int));
+                this.model.units.forEach(u => u.acted = false);
 
                 // AI advisor auto-schemes
                 this._processAdvisorSchemes();
 
-                this.currentUnitIdx = -1;
+                this.model.currentUnitIdx = -1;
                 this.nextUnit();
             }
 
             _processSupplyConsumption() {
-                this.log(`--- ${this.dayCount}日目: 兵糧消費 ---`);
-                this.units.forEach(u => {
+                this.view.log(`--- ${this.model.dayCount}日目: 兵糧消費 ---`);
+                this.model.units.forEach(u => {
                     if (u.hp <= 0) return;
 
                     let consumption = Math.max(0, u.hp * 0.005);
@@ -13056,205 +12955,131 @@
 
                         if (u.gold >= goldNeeded) {
                             u.gold -= goldNeeded;
-                            this.log(`【陣中商人】${u.busho.name}は不足分の兵糧（${Math.ceil(shortage)}石）を相場の3倍の金で調達しました。`);
+                            this.view.log(`【陣中商人】${u.busho.name}は不足分の兵糧（${Math.ceil(shortage)}石）を相場の3倍の金で調達しました。`);
                         } else {
                             let affordableKoku = u.gold / emergencyRate;
                             u.gold = 0;
                             if (affordableKoku > 0) {
-                                this.log(`【陣中商人】${u.busho.name}は所持金全てを使い兵糧を調達しましたが、足りません！`);
+                                this.view.log(`【陣中商人】${u.busho.name}は所持金全てを使い兵糧を調達しましたが、足りません！`);
                             }
-                            if (u.factionId !== this.targetProvince.factionId) {
-                                this.log(`${u.busho.name}: 兵糧が尽き撤退します！`);
+                            if (u.factionId !== this.model.targetProvince.factionId) {
+                                this.view.log(`${u.busho.name}: 兵糧が尽き撤退します！`);
                                 u.hp = 0;
                             } else {
-                                this.log(`${u.busho.name}: 物資枯湇により兵忠低下・脱走！`);
+                                this.view.log(`${u.busho.name}: 物資枯湇により兵忠低下・脱走！`);
                                 u.hp = Math.floor(u.hp * 0.7);
                                 if (u.hp < CONFIG.BATTLE.COLLAPSE_HP) u.hp = 0;
                             }
                         }
                     }
                 });
-                this.renderUnits();
+                this.view.renderUnits();
                 this.checkVictory(false);
             }
 
             _processAdvisorSchemes() {
-                if (!this.castleAdvisors || this.castleAdvisors.length === 0) return;
+                if (this.model.castleAdvisors && this.model.castleAdvisors.length > 0) {
+                    this.model.castleAdvisors.forEach(adv => {
+                        if (this.model.isPlayerFaction(adv.factionId) && !this.model.autoPlay) return;
+                        let lastDay = this.model.advisorLastSchemeDay[adv.uid] || 0;
+                        if ((this.model.dayCount - lastDay) < 1) return;
+                        if (Math.random() > CONFIG.EVENTS.REINFORCEMENT_CHANCE) return;
 
-                this.castleAdvisors.forEach(adv => {
-                    if (this.isPlayerFaction(adv.factionId) && !this.autoPlay) return;
-                    let lastDay = this.advisorLastSchemeDay[adv.uid] || 0;
-                    if ((this.dayCount - lastDay) < 1) return;
-                    if (Math.random() > CONFIG.EVENTS.REINFORCEMENT_CHANCE) return;
+                        let cost = 20;
+                        let goldSource = this._findSchemeGoldSource(adv, cost);
+                        if (!goldSource) return;
 
-                    let cost = 20;
-                    let goldSource = this._findSchemeGoldSource(adv, cost);
-                    if (!goldSource) return;
+                        let enemyUnits = this.model.units.filter(u => u.hp > 0 && this.model.isEnemy(adv.factionId, u.factionId));
+                        if (enemyUnits.length === 0) return;
 
-                    let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(adv.factionId, u.factionId));
-                    if (enemyUnits.length === 0) return;
-
-                    let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
-                    goldSource.gold -= cost;
-                    this.advisorLastSchemeDay[adv.uid] = this.dayCount;
-                    this._executeAdvisorScheme(adv, target);
-                });
-                if (!this.fastForward) this.renderAdvisors();
+                        let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
+                        goldSource.gold -= cost;
+                        this.model.advisorLastSchemeDay[adv.uid] = this.model.dayCount;
+                        this._executeAdvisorScheme(adv, target);
+                    });
+                }
+                if (!this.model.fastForward) this.view.renderAdvisors();
             }
 
             nextUnit() {
-                this.currentUnitIdx++;
-                if (this.currentUnitIdx >= this.units.length) {
-                    this.turn++;
+                this.model.currentUnitIdx++;
+                if (this.model.currentUnitIdx >= this.model.units.length) {
+                    this.model.turn++;
                     this.startTurn();
                     return;
                 }
 
-                let u = this.units[this.currentUnitIdx];
-                if (u.hp <= 0) {
-                    this.nextUnit();
-                    return;
-                }
+                let u = this.model.units[this.model.currentUnitIdx];
+                if (u.hp <= 0) { this.nextUnit(); return; }
 
-                // Record starting position for Teppo movement penalty checks
                 u.startR = u.r;
                 u.startC = u.c;
-
-                this.log(`${this.turn} ターン目: ${u.busho.name} の行動`);
-                // Highlight Unit?
-                if (!this.fastForward) {
-                    this.updateUI();
-                    this.focusOnUnit(u);
+                this.view.log(`${this.model.turn} ターン目: ${u.busho.name} の行動`);
+                if (!this.model.fastForward) {
+                    this.view.updateUI();
+                    this.view.focusOnUnit(u);
                 }
 
-                // Logic for AI vs Player
-                let isPlayerUnit = (this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId));
-
-                // If AutoPlay, EVERYONE is AI
-                // If Not AutoPlay, only Enemy is AI
-                if (this.autoPlay || !isPlayerUnit) {
-                    let delay = this.autoPlay ? 200 : 800; // Faster for AI vs AI
+                let isPlayerUnit = (this.model.playerFactionId && !this.model.isEnemy(u.factionId, this.model.playerFactionId));
+                if (this.model.autoPlay || !isPlayerUnit) {
+                    let delay = this.model.autoPlay ? 200 : 800;
                     this.delayCall(() => this.aiAction(u), delay);
                 } else {
-                    // Player turn
-                    this.enableControls(true);
+                    this.view.enableControls(true);
+                    this.model.phase = 'select';
                 }
             }
 
-            focusOnUnit(u) {
-                const hexRect = this.gridRenderer.getCellRect(u.r, u.c);
-                if (hexRect) {
-                    const stage = this.stageEl;
-                    const stageRect = stage.getBoundingClientRect();
-
-                    // Simple relative scroll (cell center to stage center)
-                    const targetScrollTop = stage.scrollTop + (hexRect.top - stageRect.top) - (stageRect.height / 2) + (hexRect.height / 2);
-                    const targetScrollLeft = stage.scrollLeft + (hexRect.left - stageRect.left) - (stageRect.width / 2) + (hexRect.width / 2);
-
-                    stage.scrollTo({
-                        top: targetScrollTop,
-                        left: targetScrollLeft,
-                        behavior: 'smooth'
-                    });
-                }
-            }
-
-            updateUI() {
-                let u = this.units[this.currentUnitIdx];
-                this.unitInfo.setState({ unit: u });
-
-                // Clear highlights
-                this.gridRenderer.clearHighlights();
-
-                // Show Move Range if active and player
-                if (!u.acted && this.playerFactionId && !this.isEnemy(u.factionId, this.playerFactionId) && this.phase === 'select') {
-                    this.highlightRange(u.r, u.c, u.move, 'movable');
-                }
-            }
-
-            enableControls(enabled) {
-                let u = (this.currentUnitIdx >= 0 && this.currentUnitIdx < this.units.length) ? this.units[this.currentUnitIdx] : null;
-
-                // Compute retreat availability
-                let canRetreat = false;
-                if (enabled && u) {
-                    if (u.factionId !== this.targetProvince.factionId) {
-                        canRetreat = true; // Attacker always retreatable
-                    } else {
-                        let neighbors = PROVINCES[this.targetProvince.id].adj || [];
-                        canRetreat = neighbors.some(nid => {
-                            let p = world.provinces.find(m => m.id === nid);
-                            return p && !this.isEnemy(u.factionId, p.factionId);
-                        });
-                    }
-                }
-
-                // Compute bribe availability
-                let canBribe = enabled && u && u.gold >= 20;
-
-                // Compute loot availability
-                let canLoot = false;
-                if (enabled && u) {
-                    let cell = this.grid.getCell(u.r, u.c);
-                    if (cell && (cell.terrain === 'village' || cell.terrain === 'castle')) {
-                        canLoot = true;
-                    }
-                }
-
-                this.controls.setState({ enabled, canRetreat, canBribe, canLoot });
-
-                if (enabled) this.phase = 'select'; // Default state
-            }
 
             onHexClick(r, c) {
-                if (!this.active) return;
-                if (this.currentUnitIdx < 0) return;
-                let u = this.units[this.currentUnitIdx];
+                if (!this.model.active) return;
+                if (this.model.currentUnitIdx < 0) return;
+                let u = this.model.units[this.model.currentUnitIdx];
                 if (u.acted) return;
 
-                if (this.phase === 'move_target') {
-                    let cell = this.grid.getCell(r, c);
-                    if (cell && this.gridRenderer.isHighlighted(r, c, 'movable')) {
+                if (this.model.phase === 'move_target') {
+                    let cell = this.model.grid.getCell(r, c);
+                    if (cell && this.view.gridRenderer.isHighlighted(r, c, 'movable')) {
                         u.r = r; u.c = c;
-                        this.phase = 'select';
-                        this.log(`${u.busho.name}: 移動しました`);
-                        if (!this.fastForward) { this.renderUnits(); this.updateUI(); }
-                        this.controls.disableMove();
+                        this.model.phase = 'select';
+                        this.view.log(`${u.busho.name}: 移動しました`);
+                        if (!this.model.fastForward) { this.view.renderUnits(); this.view.updateUI(); }
+                        this.view.controls.disableMove();
                     } else {
-                        this.log('そこへは移動できません');
-                        this.phase = 'select';
-                        this.gridRenderer.clearHighlights();
+                        this.view.log('そこへは移動できません');
+                        this.model.phase = 'select';
+                        this.view.gridRenderer.clearHighlights();
                     }
-                } else if (this.phase === 'attack_target') {
-                    let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
+                } else if (this.model.phase === 'attack_target') {
+                    let target = this.model.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.model.isEnemyUnit(u, unit));
                     if (target) {
                         this.executeAttack(u, target);
                     } else {
-                        this.log('攻撃対象がいません');
-                        this.phase = 'select';
-                        this.gridRenderer.clearHighlights();
+                        this.view.log('攻撃対象がいません');
+                        this.model.phase = 'select';
+                        this.view.gridRenderer.clearHighlights();
                     }
-                } else if (this.phase === 'bribe_target') {
+                } else if (this.model.phase === 'bribe_target') {
                     this._handleBribeTarget(u, r, c);
                 }
             }
 
             _handleBribeTarget(u, r, c) {
-                let target = this.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.isEnemyUnit(u, unit));
-                if (!target) { this.log('対象がいません'); return; }
+                let target = this.model.units.find(unit => unit.r === r && unit.c === c && unit.hp > 0 && this.model.isEnemyUnit(u, unit));
+                if (!target) { this.view.log('対象がいません'); return; }
 
-                if (target.busho.isDaimyo) { this.log('大名は引き抜けません！'); return; }
+                if (target.busho.isDaimyo) { this.view.log('大名は引き抜けません！'); return; }
 
-                let dist = this.getHexDistance(u.r, u.c, target.r, target.c);
-                if (dist > 3) { this.log('射程外です'); return; }
+                let dist = this.model.getHexDistance(u.r, u.c, target.r, target.c);
+                if (dist > 3) { this.view.log('射程外です'); return; }
 
                 u.gold -= CONFIG.BATTLE.BRIBE_COST;
-                this.updateUI();
+                this.view.updateUI();
 
                 this._executeBribe(u.busho, target, '');
                 u.acted = true;
-                this.gridRenderer.clearHighlights();
-                this.enableControls(false);
+                this.view.gridRenderer.clearHighlights();
+                this.view.enableControls(false);
                 this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
             }
 
@@ -13262,16 +13087,16 @@
             _executeBribe(actor, target, logPrefix = '') {
                 let successChance = (100 - new Officer(target.busho.uid).loyalty) + (actor.int - target.busho.int);
                 if ((Math.random() * 100) < successChance) {
-                    this.log(`${logPrefix}${actor.name}: ${target.busho.name} の引き抜きに成功！`);
+                    this.view.log(`${logPrefix}${actor.name}: ${target.busho.name} の引き抜きに成功！`);
                     officerService.changeFaction(target.busho, actor.factionId);
                     target.factionId = target.busho.factionId;
                     let newBoss = Clan.daimyoOf(target.busho.factionId);
                     if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
                     target.acted = true;
-                    if (!this.fastForward) this.renderUnits();
+                    if (!this.model.fastForward) this.view.renderUnits();
                     return true;
                 } else {
-                    this.log(`${logPrefix}${actor.name}: 引き抜き失敗...`);
+                    this.view.log(`${logPrefix}${actor.name}: 引き抜き失敗...`);
                     return false;
                 }
             }
@@ -13279,39 +13104,39 @@
             // --- Canonical loot execution (shared by player and AI) ---
             _executeLoot(unit, logPrefix = '') {
                 let amount = Math.floor(Math.random() * 50) + 10;
-                if (this.targetProvince.gold >= amount) {
-                    this.targetProvince.gold -= amount;
+                if (this.model.targetProvince.gold >= amount) {
+                    this.model.targetProvince.gold -= amount;
                     unit.gold += amount;
-                    this.log(`${logPrefix}${unit.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を獲得`);
-                } else if (this.targetProvince.gold > 0) {
-                    let stolen = this.targetProvince.gold;
-                    this.targetProvince.gold = 0;
+                    this.view.log(`${logPrefix}${unit.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を獲得`);
+                } else if (this.model.targetProvince.gold > 0) {
+                    let stolen = this.model.targetProvince.gold;
+                    this.model.targetProvince.gold = 0;
                     unit.gold += stolen;
-                    this.log(`${logPrefix}${unit.busho.name}: 略奪成功！ 残りの金 ${strKan(stolen)}貫 を全て奪いました`);
+                    this.view.log(`${logPrefix}${unit.busho.name}: 略奪成功！ 残りの金 ${strKan(stolen)}貫 を全て奪いました`);
                 } else {
-                    this.log(`${logPrefix}${unit.busho.name}: 略奪失敗...金がありません`);
+                    this.view.log(`${logPrefix}${unit.busho.name}: 略奪失敗...金がありません`);
                 }
             }
 
             battleAction(action) {
-                let u = this.units[this.currentUnitIdx];
+                let u = this.model.units[this.model.currentUnitIdx];
                 if (action === 'wait') {
                     u.acted = true;
-                    if (!this.fastForward) this.renderUnits();
-                    this.enableControls(false);
+                    if (!this.model.fastForward) this.view.renderUnits();
+                    this.view.enableControls(false);
                     this.delayCall(() => this.nextUnit(), CONFIG.BATTLE.DELAY_NEXT_UNIT);
                 } else if (action === 'move') {
-                    this.phase = 'move_target';
-                    this.log('移動先を選択してください');
-                    this.highlightRange(u.r, u.c, u.move, 'movable');
+                    this.model.phase = 'move_target';
+                    this.view.log('移動先を選択してください');
+                    this.view.highlightRange(u.r, u.c, u.move, 'movable');
                 } else if (action === 'attack') {
-                    this.phase = 'attack_target';
-                    this.log('攻撃対象を選択してください');
-                    this.highlightRange(u.r, u.c, u.range, 'attackable');
+                    this.model.phase = 'attack_target';
+                    this.view.log('攻撃対象を選択してください');
+                    this.view.highlightRange(u.r, u.c, u.range, 'attackable');
                 } else if (action === 'bribe') {
-                    this.phase = 'bribe_target';
-                    this.log(`引抜対象を選択してください (金${CONFIG.BATTLE.BRIBE_COST}消費)`);
-                    this.highlightRange(u.r, u.c, 3, 'attackable');
+                    this.model.phase = 'bribe_target';
+                    this.view.log(`引抜対象を選択してください (金${CONFIG.BATTLE.BRIBE_COST}消費)`);
+                    this.view.highlightRange(u.r, u.c, 3, 'attackable');
                 } else if (action === 'loot') {
                     this._actionLoot(u);
                 } else if (action === 'retreat') {
@@ -13322,65 +13147,42 @@
             _actionLoot(u) {
                 this._executeLoot(u);
                 u.acted = true;
-                if (!this.fastForward) this.renderUnits();
-                this.enableControls(false);
+                if (!this.model.fastForward) this.view.renderUnits();
+                this.view.enableControls(false);
                 this.delayCall(() => this.nextUnit(), CONFIG.BATTLE.DELAY_ATTACK);
             }
 
             _actionRetreat(u) {
-                let dest = this.findRetreatDestination(u);
+                let dest = this.model.findRetreatDestination(u);
 
-                if (u.factionId !== this.targetProvince.factionId) {
+                if (u.factionId !== this.model.targetProvince.factionId) {
                     // Attacker retreat — only THIS faction retreats
                     let retreatingFactionId = u.factionId;
-                    let factionUnits = this.units.filter(unit => unit.factionId === retreatingFactionId && unit.hp > 0);
+                    let factionUnits = this.model.units.filter(unit => unit.factionId === retreatingFactionId && unit.hp > 0);
                     factionUnits.forEach(unit => {
-                        let unitDest = this.findRetreatDestination(unit);
+                        let unitDest = this.model.findRetreatDestination(unit);
                         if (unitDest) officerService.move(unit.busho, unitDest.id);
                         unit.hp = 0;
                     });
-                    this.log(`${new Clan(retreatingFactionId).name}: 全軍退却！${dest ? dest.name + ' 方面へ' : ''}`);
-                    this.reconcileUnits();
+                    this.view.log(`${new Clan(retreatingFactionId).name}: 全軍退却！${dest ? dest.name + ' 方面へ' : ''}`);
+                    this.model.reconcileUnits();
                     this.checkVictory();
                 } else {
                     // Defender Retreat
                     if (dest) {
-                        this.log(`${u.busho.name}: ${dest.name} へ撤退します！`);
+                        this.view.log(`${u.busho.name}: ${dest.name} へ撤退します！`);
                         this.endBattle('retreat_def', dest);
                     } else {
-                        this.log('撤退可能な隣国がありません！');
+                        this.view.log('撤退可能な隣国がありません！');
                     }
                 }
             }
 
-            // BFS for Range — delegate to BattleLogic
-            getTerrainCost(terrain) {
-                return BattleLogic.getTerrainCost(terrain, this.weather);
-            }
 
-            // Dijkstra for Variable Range Costs
-            highlightRange(startR, startC, range, type) {
-                // Nighttime Movement Penalty
-                if (type === 'movable' && this.timePhase === 'Night') {
-                    range = Math.max(1, range - 1);
-                }
-
-                this.gridRenderer.clearHighlights();
-
-                // Delegate BFS to BattleLogic
-                let cells = BattleLogic.calcHighlightCells(startR, startC, range, type, this.grid, this.weather);
-                cells.forEach(({ r, c }) => {
-                    this.gridRenderer.highlightCell(r, c, type);
-                });
-            }
-
-            getNeighbors(r, c, nextDist) {
-                return BattleLogic.getNeighbors(r, c).map(([nr, nc]) => [nr, nc, nextDist]);
-            }
 
             executeAttack(atk, def) {
                 // Pure combat calculation
-                const result = BattleLogic.calculateCombat(atk, def, this.weather, this.timePhase, this.grid);
+                const result = BattleLogic.calculateCombat(atk, def, this.model.weather, this.model.timePhase, this.model.grid);
                 const { atkPulse, defPulse, canCounter, teppoMoved, atkRainDebuff, defRainDebuff } = result;
 
                 // Apply Damages
@@ -13392,67 +13194,49 @@
                 if (atk.hp <= 0) atk.capturedByFactionId = def.factionId;
 
                 // Log Combat Results
-                if (teppoMoved) this.log(`⚠️ 移動後のため鉄砲の威力が半減！`);
-                if (atkRainDebuff || defRainDebuff) this.log(`☔ 雨天のため火縄銃の威力が大幅に低下！`);
-                this.log(`⚔️ ${atk.busho.name} の部隊と ${def.busho.name} の部隊が激突！`);
-                this.log(` 💥 ${def.busho.name} は ${atkPulse} の損害を受けた！`);
+                if (teppoMoved) this.view.log(`⚠️ 移動後のため鉄砲の威力が半減！`);
+                if (atkRainDebuff || defRainDebuff) this.view.log(`☔ 雨天のため火縄銃の威力が大幅に低下！`);
+                this.view.log(`⚔️ ${atk.busho.name} の部隊と ${def.busho.name} の部隊が激突！`);
+                this.view.log(` 💥 ${def.busho.name} は ${atkPulse} の損害を受けた！`);
 
                 if (canCounter) {
-                    this.log(` 💥 ${atk.busho.name} は ${defPulse} の反撃を受けた！`);
-                    if (atk.hp <= 0) this.log(`💀 ${atk.busho.name} は甚大な被害を受け敗走しました！`);
+                    this.view.log(` 💥 ${atk.busho.name} は ${defPulse} の反撃を受けた！`);
+                    if (atk.hp <= 0) this.view.log(`💀 ${atk.busho.name} は甚大な被害を受け敗走しました！`);
                 } else {
-                    this.log(` 🛡️ ${def.busho.name} は射程外のため反撃できない！`);
+                    this.view.log(` 🛡️ ${def.busho.name} は射程外のため反撃できない！`);
                 }
 
-                if (def.hp <= 0) this.log(`💀 ${def.busho.name} は壊滅し敗走しました！`);
+                if (def.hp <= 0) this.view.log(`💀 ${def.busho.name} は壊滅し敗走しました！`);
 
                 atk.acted = true;
-                if (!this.fastForward) this.renderUnits();
-                this.enableControls(false);
+                if (!this.model.fastForward) this.view.renderUnits();
+                this.view.enableControls(false);
                 this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
             }
 
-            checkVictory(autoAdvance = true) {
-                const result = BattleLogic.checkVictoryCondition(this.units, BattleLogic.isEnemy);
-                if (result.decided) {
-                    this.endBattle(result.winner);
-                } else {
-                    if (autoAdvance) this.nextUnit();
-                }
-            }
-
-            // Sync HP back to Busho troops
-            reconcileUnits() {
-                this.units.forEach(u => {
-                    let loss = u.maxHp - u.hp;
-                    if (loss > 0) {
-                        actionController.reduceTroops(u.busho, loss);
-                    }
-                });
-            }
 
             endBattle(winner, retreatDest = null) {
-                this.active = false;
+                this.model.active = false;
 
                 if (winner === 'retreat_atk') {
-                    this.log('攻撃軍は撤退しました。戦闘終了。');
+                    this.view.log('攻撃軍は撤退しました。戦闘終了。');
                 } else if (winner === 'retreat_def') {
-                    this.log(`防衛軍は${retreatDest.name} へ撤退しました。戦闘終了。`);
+                    this.view.log(`防衛軍は${retreatDest.name} へ撤退しました。戦闘終了。`);
                 } else if (winner === 'stalemate') {
-                    this.log('休戦。次月に持ち越し。');
+                    this.view.log('休戦。次月に持ち越し。');
                 } else if (winner === null) {
-                    this.log('両軍全滅...戦闘終了。');
+                    this.view.log('両軍全滅...戦闘終了。');
                 } else {
-                    this.log(`戦闘終了！ ${new Clan(winner).name} の勝利！`);
+                    this.view.log(`戦闘終了！ ${new Clan(winner).name} の勝利！`);
                 }
 
-                this.reconcileUnits(); // Apply damage to actual data
+                this.model.reconcileUnits(); // Apply damage to actual data
                 this.resolveBattle(winner, retreatDest); // Resolve consequences (Death, Capture) immediately
 
                 // Old "Return" button created in resolveBattle's call to showBattleResult
 
                 // Remove background click listener if any
-                this.overlayEl.onclick = null;
+                this.view.overlayEl.onclick = null;
             }
 
 
@@ -13467,18 +13251,18 @@
                 // THIS IS NOW HANDLED BY `moveBusho` and `location` property.
                 // We just need to update locations based on outcome.
 
-                let allParticipants = this.units.map(u => u.busho);
+                let allParticipants = this.model.units.map(u => u.busho);
                 // Reset wartimeActed for all participants (including castle advisors)
                 allParticipants.forEach(b => { b.wartimeActed = false; });
-                if (this.castleAdvisors) {
-                    this.castleAdvisors.forEach(b => { b.wartimeActed = false; });
+                if (this.model.castleAdvisors) {
+                    this.model.castleAdvisors.forEach(b => { b.wartimeActed = false; });
                 }
-                let attackers = this.units.filter(u => u.factionId !== this.targetProvince.factionId).map(u => u.busho);
-                let battleDefenders = this.units.filter(u => u.factionId === this.targetProvince.factionId).map(u => u.busho);
+                let attackers = this.model.units.filter(u => u.factionId !== this.model.targetProvince.factionId).map(u => u.busho);
+                let battleDefenders = this.model.units.filter(u => u.factionId === this.model.targetProvince.factionId).map(u => u.busho);
 
                 // Non-combatants are those in targetProvince who didn't fight (exclude attackers)
                 // In civil wars, use explicitDefenders to avoid mixing factions
-                let allDefendersInProv = this.explicitDefenders || new Province(this.targetProvince.id).clanCommanders(this.targetProvince.factionId).filter(c => !attackers.includes(c));
+                let allDefendersInProv = this.model.explicitDefenders || new Province(this.model.targetProvince.id).clanCommanders(this.model.targetProvince.factionId).filter(c => !attackers.includes(c));
                 // Note: battleDefenders are already in `allDefendersInProv` usually, unless they came from elsewhere?
                 // Defenders always come from targetProvince.
                 let nonCombatants = allDefendersInProv.filter(c => !battleDefenders.includes(c));
@@ -13486,9 +13270,9 @@
 
                 // Determine if attacker or defender won
                 // winner is a factionId (number), 'retreat_atk'/'retreat_def' (string), 'stalemate', or null
-                let isAttackerVictory = (typeof winner === 'number' && winner !== this.targetProvince.factionId) || winner === 'retreat_def';
-                let isDefenderVictory = (typeof winner === 'number' && winner === this.targetProvince.factionId) || winner === 'retreat_atk' || winner === null;
-                let winnerFactionId = (typeof winner === 'number') ? winner : (winner === 'retreat_atk' ? this.targetProvince.factionId : this.sourceProvince.factionId);
+                let isAttackerVictory = (typeof winner === 'number' && winner !== this.model.targetProvince.factionId) || winner === 'retreat_def';
+                let isDefenderVictory = (typeof winner === 'number' && winner === this.model.targetProvince.factionId) || winner === 'retreat_atk' || winner === null;
+                let winnerFactionId = (typeof winner === 'number') ? winner : (winner === 'retreat_atk' ? this.model.targetProvince.factionId : this.model.sourceProvince.factionId);
 
                 // Troop Loyalty: Victory +5 / Defeat -5 (with desertion risk)
                 allParticipants.forEach(b => {
@@ -13504,7 +13288,7 @@
                             let deserted = Math.floor(b.soldiers * desertRate);
                             if (deserted > 0) {
                                 actionController.reduceTroops(b, deserted);
-                                this.log(`${b.name}: 兵忠低下により${deserted}名が離散`);
+                                this.view.log(`${b.name}: 兵忠低下により${deserted}名が離散`);
                             }
                         }
                     }
@@ -13518,9 +13302,9 @@
 
                 // Display Battle Reports (Deaths, Captures, Retreats)
                 let detailLogs = [];
-                if (reportLog && reportLog.length > this.logStartIndex) {
-                    detailLogs = reportLog.slice(this.logStartIndex);
-                    detailLogs.forEach(msg => this.log(msg));
+                if (reportLog && reportLog.length > this.model.logStartIndex) {
+                    detailLogs = reportLog.slice(this.model.logStartIndex);
+                    detailLogs.forEach(msg => this.view.log(msg));
                 }
 
                 // Show Result Dialog
@@ -13529,7 +13313,7 @@
 
             // --- Stalemate: serialize battle state to world.activeWars ---
             _resolveStalemate() {
-                let serializedUnits = this.units
+                let serializedUnits = this.model.units
                     .filter(u => u.hp > 0)
                     .map(u => ({
                         bushoUid: u.busho.uid, factionId: u.factionId,
@@ -13539,47 +13323,47 @@
                         sourceProvinceId: u.sourceProvinceId
                     }));
 
-                if (serializedUnits.some(u => u.factionId !== this.targetProvince.factionId)) {
+                if (serializedUnits.some(u => u.factionId !== this.model.targetProvince.factionId)) {
                     if (!world.activeWars) world.activeWars = [];
                     world.activeWars.push({
-                        targetProvinceId: this.targetProvince.id,
-                        sourceProvinceId: this.sourceProvince.id,
+                        targetProvinceId: this.model.targetProvince.id,
+                        sourceProvinceId: this.model.sourceProvince.id,
                         units: serializedUnits,
-                        targetFactionId: this.targetProvince.factionId,
-                        turn: 1, timePhase: this.timePhase, weather: this.weather,
-                        carriedGold: this.carriedGold, carriedRice: this.carriedRice,
-                        isCivilWar: this.isCivilWar || false, isIkki: this.isIkki || false,
-                        castleAdvisorUids: (this.castleAdvisors || []).map(a => a.uid),
-                        advisorLastSchemeDay: this.advisorLastSchemeDay || {}
+                        targetFactionId: this.model.targetProvince.factionId,
+                        turn: 1, timePhase: this.model.timePhase, weather: this.model.weather,
+                        carriedGold: this.model.carriedGold, carriedRice: this.model.carriedRice,
+                        isCivilWar: this.model.isCivilWar || false, isIkki: this.model.isIkki || false,
+                        castleAdvisorUids: (this.model.castleAdvisors || []).map(a => a.uid),
+                        advisorLastSchemeDay: this.model.advisorLastSchemeDay || {}
                     });
-                    let atkRemain = serializedUnits.filter(u => u.factionId !== this.targetProvince.factionId).length;
-                    let defRemain = serializedUnits.filter(u => u.factionId === this.targetProvince.factionId).length;
-                    log(`【休戦】${this.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${atkRemain}部隊、防衛軍${defRemain}部隊残存)`, 'warning');
+                    let atkRemain = serializedUnits.filter(u => u.factionId !== this.model.targetProvince.factionId).length;
+                    let defRemain = serializedUnits.filter(u => u.factionId === this.model.targetProvince.factionId).length;
+                    log(`【休戦】${this.model.targetProvince.name}の戦いは次月に持ち越しとなりました。(攻撃軍${atkRemain}部隊、防衛軍${defRemain}部隊残存)`, 'warning');
                 } else {
-                    log(`【休戦】${this.targetProvince.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
+                    log(`【休戦】${this.model.targetProvince.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
                 }
-                this.units.forEach(u => {
+                this.model.units.forEach(u => {
                     if (u.busho.soldiers <= 0 && u.busho.status === 'alive') {
                         officerService.changeStatus(u.busho, 'dead');
                     }
                 });
-                if (this.onComplete) this.onComplete();
+                if (this.model.onComplete) this.onComplete();
             }
 
             // --- Attacker Victory (Ikki looting or standard conquest) ---
             _resolveAttackerWin({ attackers, defenders, battleDefenders, nonCombatants, winnerFactionId, retreatDest }) {
-                let defeatedFactionId = this.targetProvince.factionId;
+                let defeatedFactionId = this.model.targetProvince.factionId;
 
-                if (this.isIkki) {
-                    log(`一揆勢が勝利！ ${this.targetProvince.name}は略奪され荒廃しました...`, 'danger');
-                    this.targetProvince.power = Math.floor(this.targetProvince.power * 0.7);
-                    this.targetProvince.commerce = Math.floor(this.targetProvince.commerce * 0.7);
-                    this.targetProvince.gold = 0;
-                    this.targetProvince.rice = 0;
-                    this.targetProvince.civil_loyalty = 50;
+                if (this.model.isIkki) {
+                    log(`一揆勢が勝利！ ${this.model.targetProvince.name}は略奪され荒廃しました...`, 'danger');
+                    this.model.targetProvince.power = Math.floor(this.model.targetProvince.power * 0.7);
+                    this.model.targetProvince.commerce = Math.floor(this.model.targetProvince.commerce * 0.7);
+                    this.model.targetProvince.gold = 0;
+                    this.model.targetProvince.rice = 0;
+                    this.model.targetProvince.civil_loyalty = 50;
 
                     attackers.forEach(a => {
-                        if (a.soldiers > 0 && this.sourceProvince) officerService.move(a, this.sourceProvince.id);
+                        if (a.soldiers > 0 && this.model.sourceProvince) officerService.move(a, this.model.sourceProvince.id);
                         else officerService.changeStatus(a, 'dead');
                     });
                     battleDefenders.forEach(c => {
@@ -13591,7 +13375,7 @@
                 } else {
                     // --- Standard Conquest Victory ---
                     let daimyoFell = false;
-                    this.targetProvince.factionId = winnerFactionId;
+                    this.model.targetProvince.factionId = winnerFactionId;
 
                     let survivors = [];
                     let captured = [];
@@ -13610,8 +13394,8 @@
                         log(`守備軍は${retreatDest.name} へ無事撤退しました`, 'info');
                     } else {
                         defenders.forEach(c => {
-                            let pseudoUnit = { factionId: defeatedFactionId, sourceProvinceId: this.targetProvince.id };
-                            let retreatTarget = this.findRetreatDestination(pseudoUnit);
+                            let pseudoUnit = { factionId: defeatedFactionId, sourceProvinceId: this.model.targetProvince.id };
+                            let retreatTarget = this.model.findRetreatDestination(pseudoUnit);
 
                             if (c.soldiers > 0 && retreatTarget) {
                                 survivors.push(c);
@@ -13626,14 +13410,14 @@
                                 } else {
                                     let wasDaimyo = c.isDaimyo;
                                     if (winnerFactionId === PLAYER_ID) {
-                                        this.pendingCaptives.push(c);
+                                        this.model.pendingCaptives.push(c);
                                         captured.push(c);
                                         officerService.changeStatus(c, 'alive');
                                     } else {
                                         let oldBoss = Clan.daimyoOf(c.factionId);
                                         if (oldBoss) new Officer(c.uid).modRelation(oldBoss.uid, -50);
                                         officerService.changeFaction(c, winnerFactionId);
-                                        officerService.move(c, this.targetProvince.id);
+                                        officerService.move(c, this.model.targetProvince.id);
                                         captured.push(c);
                                         officerService.changeStatus(c, 'alive');
                                     }
@@ -13645,7 +13429,7 @@
 
                     nonCombatants.forEach(nc => {
                         if (winnerFactionId === PLAYER_ID) {
-                            this.pendingCaptives.push(nc);
+                            this.model.pendingCaptives.push(nc);
                             captured.push(nc);
                             officerService.changeStatus(nc, 'alive');
                         } else {
@@ -13653,7 +13437,7 @@
                             if (oldBoss) new Officer(nc.uid).modRelation(oldBoss.uid, -30);
                             let wasDaimyo = nc.isDaimyo;
                             officerService.changeFaction(nc, winnerFactionId);
-                            officerService.move(nc, this.targetProvince.id);
+                            officerService.move(nc, this.model.targetProvince.id);
                             captured.push(nc);
                             officerService.changeStatus(nc, 'alive');
                             if (wasDaimyo) daimyoFell = true;
@@ -13668,45 +13452,45 @@
                     }
 
                     attackers.filter(a => a.soldiers > 0).forEach(a => {
-                        reportLog.push(`${a.name} は${this.targetProvince.name} へ入城しました`);
+                        reportLog.push(`${a.name} は${this.model.targetProvince.name} へ入城しました`);
                     });
-                    this.units.filter(u => u.factionId !== this.targetProvince.factionId).forEach(u => {
+                    this.model.units.filter(u => u.factionId !== this.model.targetProvince.factionId).forEach(u => {
                         if (u.busho.soldiers <= 0) officerService.changeStatus(u.busho, 'dead');
                     });
 
-                    this.targetProvince.gold += this.carriedGold;
-                    this.targetProvince.rice += this.carriedRice;
-                    this.targetProvince.defense = Math.floor(this.targetProvince.defense * 0.8);
-                    log(`勝利！ ${this.targetProvince.name} を制圧！`, 'success');
+                    this.model.targetProvince.gold += this.model.carriedGold;
+                    this.model.targetProvince.rice += this.model.carriedRice;
+                    this.model.targetProvince.defense = Math.floor(this.model.targetProvince.defense * 0.8);
+                    log(`勝利！ ${this.model.targetProvince.name} を制圧！`, 'success');
                 }
             }
 
             // --- Defender Victory (Ikki suppression or standard defeat) ---
             _resolveDefenderWin({ attackers, defenders, battleDefenders, nonCombatants, retreatDest }) {
-                if (this.isIkki) {
+                if (this.model.isIkki) {
                     log(`一揆を鎮圧しました！`, 'success');
-                    this.targetProvince.gold += Math.floor(this.carriedGold * 0.5);
-                    this.targetProvince.rice += Math.floor(this.carriedRice * 0.5);
-                    this.targetProvince.civil_loyalty = Math.min(100, this.targetProvince.civil_loyalty + 20);
-                    let casualties = Math.floor(this.units.filter(u => u.factionId !== this.targetProvince.factionId).reduce((s, u) => s + (u.maxHp - u.hp), 0));
-                    this.targetProvince.population = Math.max(0, this.targetProvince.population - casualties);
+                    this.model.targetProvince.gold += Math.floor(this.model.carriedGold * 0.5);
+                    this.model.targetProvince.rice += Math.floor(this.model.carriedRice * 0.5);
+                    this.model.targetProvince.civil_loyalty = Math.min(100, this.model.targetProvince.civil_loyalty + 20);
+                    let casualties = Math.floor(this.model.units.filter(u => u.factionId !== this.model.targetProvince.factionId).reduce((s, u) => s + (u.maxHp - u.hp), 0));
+                    this.model.targetProvince.population = Math.max(0, this.model.targetProvince.population - casualties);
 
                     attackers.forEach(a => { if (a.soldiers <= 0) officerService.changeStatus(a, 'dead'); });
                     battleDefenders.forEach(d => { if (d.soldiers <= 0) officerService.changeStatus(d, 'dead'); });
                 } else {
                     log(`攻撃軍 敗北...`, 'danger');
                     let siegeDmg = Math.floor(attackers.length * 5);
-                    this.targetProvince.defense = Math.max(0, this.targetProvince.defense - siegeDmg);
+                    this.model.targetProvince.defense = Math.max(0, this.model.targetProvince.defense - siegeDmg);
 
                     let returners = [];
                     let attackerUnitMap = {};
-                    this.units.filter(u => u.factionId !== this.targetProvince.factionId).forEach(u => {
+                    this.model.units.filter(u => u.factionId !== this.model.targetProvince.factionId).forEach(u => {
                         attackerUnitMap[u.busho.uid] = u;
                     });
 
                     attackers.forEach(c => {
                         let unitData = attackerUnitMap[c.uid];
-                        let returnDest = unitData ? this.findRetreatDestination(unitData) : null;
+                        let returnDest = unitData ? this.model.findRetreatDestination(unitData) : null;
 
                         if (c.soldiers > 0 && returnDest) {
                             returners.push(c);
@@ -13714,7 +13498,7 @@
                             reportLog.push(`${c.name} は${returnDest.name} へ敗走しました`);
                         } else if (c.soldiers > 0) {
                             returners.push(c);
-                            officerService.move(c, this.targetProvince.id);
+                            officerService.move(c, this.model.targetProvince.id);
                         } else {
                             if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE && returnDest) {
                                 let daimyo = Clan.daimyoOf(c.factionId);
@@ -13725,18 +13509,18 @@
                             } else {
                                 if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE) {
                                     let wasDaimyo = c.isDaimyo;
-                                    if (this.targetProvince.factionId === PLAYER_ID) {
-                                        this.pendingCaptives.push(c);
+                                    if (this.model.targetProvince.factionId === PLAYER_ID) {
+                                        this.model.pendingCaptives.push(c);
                                         officerService.changeStatus(c, 'alive');
                                     } else {
                                         let oldDaimyo = Clan.daimyoOf(c.factionId);
                                         if (oldDaimyo) new Officer(c.uid).modRelation(oldDaimyo.uid, -40);
-                                        officerService.changeFaction(c, this.targetProvince.factionId);
-                                        officerService.move(c, this.targetProvince.id);
+                                        officerService.changeFaction(c, this.model.targetProvince.factionId);
+                                        officerService.move(c, this.model.targetProvince.id);
                                         officerService.changeStatus(c, 'alive');
                                     }
                                     reportLog.push(`${c.name}は捕らえられました...`);
-                                    if (wasDaimyo) new Clan(c.factionId).handleConquest(new Clan(this.targetProvince.factionId));
+                                    if (wasDaimyo) new Clan(c.factionId).handleConquest(new Clan(this.model.targetProvince.factionId));
                                 } else {
                                     reportLog.push(`${c.name}は討ち死にしました...`);
                                     officerService.changeStatus(c, 'dead');
@@ -13752,7 +13536,7 @@
                         }
                     });
 
-                    if (this.isCivilWar && (this.sourceProvince.id === this.targetProvince.id || this.sourceProvince.id === -1)) {
+                    if (this.model.isCivilWar && (this.model.sourceProvince.id === this.model.targetProvince.id || this.model.sourceProvince.id === -1)) {
                         if (returners.length > 0) {
                             log(`鎮圧軍(反乱)は壊滅しました...`, 'danger');
                             returners.forEach(c => {
@@ -13761,137 +13545,109 @@
                             });
                         }
                     } else {
-                        returners.forEach(r => reportLog.push(`${r.name} は${this.sourceProvince.name} へ敗走しました`));
-                        if (returners.length > 0) log(`敗走兵は${this.sourceProvince.name} へ帰還しました`, 'info');
+                        returners.forEach(r => reportLog.push(`${r.name} は${this.model.sourceProvince.name} へ敗走しました`));
+                        if (returners.length > 0) log(`敗走兵は${this.model.sourceProvince.name} へ帰還しました`, 'info');
                     }
                 }
             }
 
             showBattleResult(winner, detailLogs) {
-                if (this.fastForward) {
-                    this.closeBattle();
-                    return;
-                }
-                this.battleResult.setState({
-                    winner,
-                    detailLogs,
-                    onClose: () => {
-                        this.battleResult.hide();
-                        if (this.pendingCaptives && this.pendingCaptives.length > 0) {
-                            this.showNextCaptive();
-                        } else {
-                            this.closeBattle();
-                        }
+                this.view.showBattleResult(winner, detailLogs, () => {
+                    this.view.battleResult.hide();
+                    if (this.model.pendingCaptives && this.model.pendingCaptives.length > 0) {
+                        this.showNextCaptive();
+                    } else {
+                        this.closeBattle();
                     }
                 });
             }
 
             showNextCaptive() {
-                if (!this.pendingCaptives || this.pendingCaptives.length === 0) {
-                    this.closeBattle();
-                    return;
-                }
-                let captive = this.pendingCaptives[0];
-                document.getElementById('captive-name').innerText = captive.name;
-                document.getElementById('captive-stats').innerText = `統率: ${captive.war} / 知略: ${captive.int} / 政治: ${captive.cha}`;
-                document.getElementById('captive-overlay').style.display = 'flex';
+                this.view.showNextCaptive(() => this.closeBattle());
             }
 
             handleCaptiveAction(action) {
-                let captive = this.pendingCaptives.shift();
+                let captive = this.model.pendingCaptives.shift();
                 document.getElementById('captive-overlay').style.display = 'none';
 
                 if (action === 'hire') {
                     officerService.changeFaction(captive, PLAYER_ID);
                     let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                     if (playerDaimyo) new Officer(captive.uid).modRelation(playerDaimyo.uid, -20); // Starts with low relation
-                    officerService.move(captive, this.targetProvince.id);
-                    this.log(`【録用】${captive.name} を配下に加えました。`);
+                    officerService.move(captive, this.model.targetProvince.id);
+                    this.view.log(`【録用】${captive.name} を配下に加えました。`);
                 } else if (action === 'release') {
                     officerService.changeFaction(captive, null); // Ronin
-                    officerService.move(captive, this.targetProvince.id);
-                    this.log(`【解放】${captive.name} を野に放ちました。`);
+                    officerService.move(captive, this.model.targetProvince.id);
+                    this.view.log(`【解放】${captive.name} を野に放ちました。`);
                 } else if (action === 'execute') {
                     officerService.changeStatus(captive, 'dead');
-                    this.log(`【処断】${captive.name} を斬首しました。`);
+                    this.view.log(`【処断】${captive.name} を斬首しました。`);
                 }
 
                 this.showNextCaptive();
             }
 
             closeBattle() {
-                this.hideOverlay();
-                this.advisorPanel.hide();
-                // Castle advisors: no inBattle flag to reset (dynamically derived)
-                if (this.castleAdvisors) {
-                    this.castleAdvisors.forEach(b => { b.wartimeActed = false; });
-                    this.castleAdvisors = [];
+                if (this.model.castleAdvisors) {
+                    this.model.castleAdvisors.forEach(b => { b.wartimeActed = false; });
+                    this.model.castleAdvisors = [];
                 }
-                mapView.render();
-                if (this.onComplete) this.onComplete();
+                this.view.closeBattle();
+                if (this.model.onComplete) this.model.onComplete();
             }
 
-            // Render castle advisor panel (non-combatant busho)
-            renderAdvisors() {
-                this.advisorPanel.setState({
-                    advisors: this.castleAdvisors,
-                    advisorLastSchemeDay: this.advisorLastSchemeDay,
-                    dayCount: this.dayCount,
-                    autoPlay: this.autoPlay,
-                    isPlayerFaction: (fid) => this.isPlayerFaction(fid)
-                });
-            }
 
             // Castle advisor performs scheme (bribery)
             advisorScheme(advisorUid) {
-                let advisor = this.castleAdvisors.find(a => a.uid === advisorUid);
+                let advisor = this.model.castleAdvisors.find(a => a.uid === advisorUid);
                 if (!advisor) return;
 
-                let lastDay = this.advisorLastSchemeDay[advisor.uid] || 0;
-                if ((this.dayCount - lastDay) < 1) {
-                    this.log(`${advisor.name}: 本日は既に計略を実行済みです`);
+                let lastDay = this.model.advisorLastSchemeDay[advisor.uid] || 0;
+                if ((this.model.dayCount - lastDay) < 1) {
+                    this.view.log(`${advisor.name}: 本日は既に計略を実行済みです`);
                     return;
                 }
 
                 let cost = 20;
                 let goldSource = this._findSchemeGoldSource(advisor, cost);
                 if (!goldSource) {
-                    this.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
+                    this.view.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
                     return;
                 }
 
-                let enemyUnits = this.units.filter(u => u.hp > 0 && this.isEnemy(advisor.factionId, u.factionId));
+                let enemyUnits = this.model.units.filter(u => u.hp > 0 && this.model.isEnemy(advisor.factionId, u.factionId));
                 if (enemyUnits.length === 0) {
-                    this.log(`${advisor.name}: 敵兵がいません`);
+                    this.view.log(`${advisor.name}: 敵兵がいません`);
                     return;
                 }
 
                 let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
                 goldSource.gold -= cost;
-                this.advisorLastSchemeDay[advisor.uid] = this.dayCount;
+                this.model.advisorLastSchemeDay[advisor.uid] = this.model.dayCount;
                 this._executeAdvisorScheme(advisor, target);
-                this.renderAdvisors();
+                this.view.renderAdvisors();
             }
 
             _findSchemeGoldSource(advisor, cost) {
-                let isDefSide = advisor.factionId === this.targetProvince.factionId;
+                let isDefSide = advisor.factionId === this.model.targetProvince.factionId;
                 if (isDefSide) {
-                    return this.targetProvince.gold >= cost ? this.targetProvince : null;
+                    return this.model.targetProvince.gold >= cost ? this.model.targetProvince : null;
                 }
-                return this.units.find(u => u.factionId === advisor.factionId && u.gold >= cost) || null;
+                return this.model.units.find(u => u.factionId === advisor.factionId && u.gold >= cost) || null;
             }
 
             _executeAdvisorScheme(advisor, target) {
                 let chance = (advisor.int * 0.5) / (target.busho.cha + 50) * 100;
                 chance = Math.min(50, Math.max(2, chance));
                 if (Math.random() * 100 < chance) {
-                    this.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
+                    this.view.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
                     officerService.changeFaction(target.busho, advisor.factionId);
                     target.factionId = target.busho.factionId;
-                    if (!this.fastForward) this.renderUnits();
+                    if (!this.model.fastForward) this.view.renderUnits();
                     return true;
                 } else {
-                    this.log(`❌ ${advisor.name}の調略失敗...`);
+                    this.view.log(`❌ ${advisor.name}の調略失敗...`);
                     return false;
                 }
             }
@@ -13900,24 +13656,24 @@
 
             aiAction(unit) {
                 const action = BattleLogic.decideAction(unit, {
-                    units: this.units,
-                    grid: this.grid,
-                    weather: this.weather,
-                    timePhase: this.timePhase,
-                    targetProvince: this.targetProvince
+                    units: this.model.units,
+                    grid: this.model.grid,
+                    weather: this.model.weather,
+                    timePhase: this.model.timePhase,
+                    targetProvince: this.model.targetProvince
                 });
 
                 // Apply movement
                 if (action.r !== unit.r || action.c !== unit.c) {
                     unit.r = action.r;
                     unit.c = action.c;
-                    if (action.logMessage) this.log(action.logMessage);
+                    if (action.logMessage) this.view.log(action.logMessage);
                 }
 
                 // Execute action
                 switch (action.type) {
                     case 'attack':
-                        if (!this.fastForward) this.renderUnits();
+                        if (!this.model.fastForward) this.view.renderUnits();
                         this.delayCall(() => this.executeAttack(unit, action.target), 300);
                         return;
 
@@ -13936,27 +13692,262 @@
 
                     default: // wait, siege-hold, siege-move, search-*
                         if (action.logMessage && !action.logMessage.includes('移動')) {
-                            this.log(action.logMessage);
+                            this.view.log(action.logMessage);
                         }
                         unit.acted = true;
-                        if (!this.fastForward) this.renderUnits();
+                        if (!this.model.fastForward) this.view.renderUnits();
                         this.checkVictory();
                         return;
                 }
             }
 
-            getValidMoves(unit) {
-                return BattleLogic.getValidMoves(unit, this.grid, this.weather, this.timePhase);
+            process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
+                // Apply hierarchy morale bonus before combat
+                if (!resumeData) {
+                    new Province(targetProvince.id).applyHierarchyBonuses();
+                    if (sourceProvince) new Province(sourceProvince.id).applyHierarchyBonuses();
+                }
+                return new Promise((resolve) => {
+                    if (resumeData) {
+                        // Resume an ongoing war from saved state
+                        this.model.resumeBattle(resumeData, targetProvince, sourceProvince, isCivilWar, () => {
+                            resolve();
+                        }, explicitDefenders);
+                    } else {
+                        // All battles are now visual (or Auto-Play visual)
+                        this.model.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
+                            resolve();
+                        }, false, explicitDefenders);
+                    }
+                });
             }
 
-            // Helper: Hex distance — delegate to BattleLogic
-            getHexDistance(r1, c1, r2, c2) {
-                return BattleLogic.getHexDistance(r1, c1, r2, c2);
+            // DEPRECATED
+
+            async resolvePending() {
+                // First, merge reinforcements: pendingBattles targeting same province as activeWar
+                if (world.activeWars && world.activeWars.length > 0 && world.pendingBattles && world.pendingBattles.length > 0) {
+                    let remainingPending = [];
+                    for (let pb of world.pendingBattles) {
+                        let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
+                        if (existingWar) {
+                            // Merge attackers as new units into the existing war (skip 0-soldier advisors)
+                            pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
+                                existingWar.units.push({
+                                    bushoUid: busho.uid,
+                                    factionId: busho.factionId,
+                                    r: 0, c: 0, // Will be placed by resumeBattle
+                                    hp: busho.soldiers,
+                                    maxHp: busho.soldiers,
+                                    rice: Math.floor(pb.carriedRice / Math.max(1, pb.attackers.length)),
+                                    gold: Math.floor(pb.carriedGold / Math.max(1, pb.attackers.length)),
+                                    type: 'inf', range: 1, move: 2,
+                                    isReinforcement: true // Flag for resumeBattle to place on edge
+                                });
+                            });
+                            log(`【援軍到着】${pb.targetProvince.name}の戦場に${pb.attackers.length}部隊の援軍が合流しました！`, 'success');
+                        } else {
+                            remainingPending.push(pb);
+                        }
+                    }
+                    world.pendingBattles = remainingPending;
+                }
+
+                // Process continuing wars (activeWars)
+                if (world.activeWars && world.activeWars.length > 0) {
+                    let wars = [...world.activeWars];
+                    world.activeWars = []; // Clear before processing (stalemate will re-add)
+
+                    for (let war of wars) {
+                        let targetProv = world.provinces.find(p => p.id === war.targetProvinceId);
+                        let sourceProv = world.provinces.find(p => p.id === war.sourceProvinceId);
+                        if (!targetProv || !sourceProv) continue;
+
+                        // Alliance check: if target province is now owned by an ally or self, cancel war
+                        let attackerFactions = [...new Set(war.units.filter(u => u.factionId !== war.targetFactionId).map(u => u.factionId))];
+                        let allAllied = attackerFactions.every(fid => {
+                            if (fid === targetProv.factionId) return true;
+                            let p = world.provinces.find(mp => mp.factionId === fid);
+                            return p && p.allies.includes(targetProv.factionId);
+                        });
+                        if (allAllied) {
+                            log(`【戦争終結】${targetProv.name}は同盟国の支配下に。戦争は終結しました。`, 'info');
+                            continue;
+                        }
+
+                        // Check if any attackers are still alive
+                        let hasLiveAttackers = war.units.some(u => u.factionId !== war.targetFactionId && u.hp > 0);
+                        if (!hasLiveAttackers) {
+                            log(`【戦争終結】${targetProv.name}の攻撃軍は全滅。戦争は終結しました。`, 'info');
+                            continue;
+                        }
+
+                        log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
+                        await this.process([], targetProv, 0, 0, sourceProv, false, null, war);
+                    }
+                }
+
+                if (!world.pendingBattles || world.pendingBattles.length === 0) return;
+
+                // Group by target province IDs to allow joint attacks
+                let battlesByTarget = {};
+                for (let b of world.pendingBattles) {
+                    let tid = b.targetProvince.id;
+                    if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
+                    battlesByTarget[tid].push(b);
+                }
+
+                // Resolve each target sequentially so the UI doesn't overlap
+                for (let tid in battlesByTarget) {
+                    let group = battlesByTarget[tid];
+                    let targetProv = group[0].targetProvince;
+
+                    // Combine attackers, gold, rice
+                    let jointAttackers = [];
+                    let jointGold = 0;
+                    let jointRice = 0;
+                    let primarySource = group[0].sourceProvince;
+
+                    for (let b of group) {
+                        jointAttackers.push(...b.attackers);
+                        jointGold += b.carriedGold;
+                        jointRice += b.carriedRice;
+                    }
+
+                    if (jointAttackers.length > 0) {
+                        log(`【合戦開始】${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
+                        await this.process(jointAttackers, targetProv, jointGold, jointRice, primarySource, false);
+                    }
+                }
+
+                world.pendingBattles = [];
+                mapView.render();
+            }
+
+            async triggerRebellion(p, governor) {
+                log(`【謀反】${p.name}で${governor.name} が独立を画策！`, 'danger');
+
+                // 1. Faction Split
+                let rebels = [governor]; // Leader
+                let loyalists = [];
+
+                // Stats
+                // Governor Score: Cha + Ambition (He is Charismatic and Ambitious)
+                let govScore = governor.cha + (governor.amb * 0.5);
+
+                // Old Lord Score
+                let oldDaimyo = Clan.daimyoOf(p.factionId);
+                let daimyoScore = oldDaimyo ? (oldDaimyo.cha * 1.5) : 50;
+
+                // Sort subordinates
+                new Province(p.id).clanCommanders(p.factionId).forEach(sub => {
+                    if (sub === governor) return;
+
+                    // Decision: Ambition vs Loyalty
+                    let rebelAppeal = govScore + (sub.amb * 0.8) + (Math.random() * 40);
+                    let loyalAppeal = daimyoScore + (new Officer(sub.uid).loyalty * 1.0) + (Math.random() * 40);
+
+                    if (rebelAppeal > loyalAppeal) {
+                        rebels.push(sub);
+                        log(` -> ${sub.name} は謀反に加担しました(野心${sub.amb})`, 'danger');
+                    } else {
+                        loyalists.push(sub);
+                        log(` -> ${sub.name} は忠義を尽くし、鎮圧に向かいます(忠誠${new Officer(sub.uid).loyalty})`, 'info');
+                    }
+                });
+
+                // 2. Resolve Instant Win (No Loyalists)
+                if (loyalists.length === 0) {
+                    // Instant Independence
+                    let newFactionId = world.addClan(new Officer(governor.uid), governor.name + "軍").id; // New Faction via registry
+                    p.factionId = newFactionId;
+                    governor.isDaimyo = true;
+
+                    // Relations set for rebels (High with new boss governor)
+                    // Also set factionId
+                    rebels.forEach(r => {
+                        officerService.changeFaction(r, newFactionId);
+                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, CONFIG.DIPLOMACY.REL_SURRENDER);
+                    });
+
+                    log(`${p.name} は完全に制圧され、${governor.name} が独立しました！(忠義の士なし)`, 'danger');
+                    return;
+                }
+
+                // 3. Battle Setup Logic
+                let oldFactionId = p.factionId;
+                // Does Daimyo exist in Loyalists?
+                let daimyoInCastle = loyalists.some(c => c.isDaimyo);
+
+                // Determine Roles
+                let newRebelFactionId = world.addClan(new Officer(governor.uid), governor.name + "軍").id;
+
+                // Fix loyalist masterUid: if their master joined the rebellion, reassign to daimyo
+                let rebelUids = new Set(rebels.map(r => r.uid));
+                let daimyo = Clan.daimyoOf(p.factionId);
+                loyalists.forEach(loy => {
+                    if (loy.masterUid && rebelUids.has(loy.masterUid)) {
+                        loy.masterUid = daimyo ? daimyo.uid : null;
+                    }
+                });
+
+                if (daimyoInCastle) {
+                    // A. Loyalists Defend (Daimyo holds Castle)
+                    // Rebels Attack from within the same province
+                    let attackerList = rebels;
+                    let defenderList = loyalists;
+
+                    // Set rebel faction (no location change - they stay at p.id)
+                    attackerList.forEach(a => {
+                        officerService.changeFaction(a, newRebelFactionId);
+                    });
+
+                    // Use actual province as rebel source (same province, different factionId)
+                    let rebelSource = { id: p.id, factionId: newRebelFactionId, name: p.name + '(反乱軍)' };
+
+                    // Resources Split (Rebels steal some)
+                    let rebelGold = Math.floor(p.gold * 0.3);
+                    let rebelRice = Math.floor(p.rice * 0.3);
+                    p.gold -= rebelGold; p.rice -= rebelRice;
+
+                    log(`【内乱勃発】鎮圧軍${defenderList.length} 名(城 / 大名) vs 反乱軍${attackerList.length} 名(野戦)`, 'battle');
+
+                    // Rebels Attack, pass explicit defenders to avoid getCommanders including rebels
+                    await this.process(attackerList, p, rebelGold, rebelRice, rebelSource, true, defenderList);
+
+                } else {
+                    // B. Rebels Defend (Governor seized Castle)
+                    // Loyalists Attack from within the same province
+                    let attackerList = loyalists;
+                    let defenderList = rebels;
+
+                    // Flip Faction membership IMMEDIATELY to Rebels (since they hold castle)
+                    p.factionId = newRebelFactionId;
+                    governor.isDaimyo = true;
+
+                    // Update rebel faction membership (no location change)
+                    defenderList.forEach(r => {
+                        officerService.changeFaction(r, newRebelFactionId);
+                        if (r !== governor) new Officer(r.uid).modRelation(governor.uid, CONFIG.DIPLOMACY.REL_SURRENDER);
+                    });
+
+                    // Loyalists keep oldFactionId and stay at p.id
+                    let loyalistSource = { id: p.id, factionId: oldFactionId, name: p.name + '(鎮圧軍)' };
+
+                    // Resources Split
+                    let loyalGold = Math.floor(p.gold * 0.3);
+                    let loyalRice = Math.floor(p.rice * 0.3);
+                    p.gold -= loyalGold; p.rice -= loyalRice;
+
+                    log(`【内乱勃発】反乱軍${defenderList.length} 名(城) vs 鎮圧軍${attackerList.length} 名(野戦)`, 'battle');
+
+                    // Loyalists Attack, pass explicit defenders to avoid getCommanders mixing factions
+                    await this.process(attackerList, p, loyalGold, loyalRice, loyalistSource, true, defenderList);
+                }
             }
         }
 
-
-        const battleSystem = new BattleSystem();
+        const battleController = new BattleController();
 
         // world.initGame() is called via body onload — do not call directly here
         // mapView.render(); // Called in startGame
