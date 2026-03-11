@@ -12050,6 +12050,270 @@
 
                 return null;
             },
+
+            // --- Pathfinding (BFS with terrain costs) ---
+            getValidMoves(unit, grid, weather, timePhase) {
+                let moves = [];
+                let costs = new Map();
+                let queue = [{ r: unit.r, c: unit.c, cost: 0 }];
+                costs.set(`${unit.r},${unit.c}`, 0);
+
+                let maxMove = unit.move;
+                if (timePhase === 'Night') maxMove = Math.max(1, maxMove - 1);
+
+                while (queue.length > 0) {
+                    queue.sort((a, b) => a.cost - b.cost);
+                    let current = queue.shift();
+                    if (current.cost > 0) moves.push({ r: current.r, c: current.c });
+
+                    let neighbors = BattleLogic.getNeighbors(current.r, current.c);
+                    for (let [nr, nc] of neighbors) {
+                        let cell = grid.getCell(nr, nc);
+                        if (!cell) continue;
+                        if (cell.unit && cell.unit !== unit) continue;
+
+                        let moveCost = BattleLogic.getTerrainCost(cell.terrain, weather);
+                        let nextCost = current.cost + moveCost;
+
+                        if (nextCost <= maxMove) {
+                            let key = `${nr},${nc}`;
+                            if (!costs.has(key) || nextCost < costs.get(key)) {
+                                costs.set(key, nextCost);
+                                queue.push({ r: nr, c: nc, cost: nextCost });
+                            }
+                        }
+                    }
+                }
+                return moves;
+            },
+
+            // --- AI Decision Engine (pure — returns action, no side effects) ---
+            // ctx: { units, grid, weather, timePhase, targetProvince }
+            decideAction(unit, ctx) {
+                const { units, grid, weather, timePhase, targetProvince } = ctx;
+                let myFactionId = unit.factionId;
+
+                let myUnits = units.filter(u => !BattleLogic.isEnemy(u.factionId, myFactionId) && u.hp > 0);
+                let enemyUnits = units.filter(u => BattleLogic.isEnemy(u.factionId, myFactionId) && u.hp > 0);
+
+                let mySoldiers = myUnits.reduce((s, u) => s + u.hp, 0);
+                let enemySoldiers = enemyUnits.reduce((s, u) => s + u.hp, 0);
+                let mySupplies = myUnits.reduce((s, u) => s + u.gold + u.rice, 0);
+                let enemySupplies = enemyUnits.reduce((s, u) => s + u.gold + u.rice, 0);
+
+                let isSiegeMode = (mySoldiers < enemySoldiers * 0.8) && (mySupplies > enemySupplies * 1.2);
+
+                // --- Siege Mode ---
+                if (isSiegeMode) {
+                    let currentCell = grid.getCell(unit.r, unit.c);
+                    if (currentCell.terrain === 'castle' || currentCell.terrain === '要害') {
+                        return { type: 'siege-hold', r: unit.r, c: unit.c, target: null, logMessage: `${unit.busho.name}: 籠城中... (防御態勢)` };
+                    }
+
+                    let bestTile = null;
+                    let minD = 999;
+                    grid.cells.forEach(cell => {
+                        if (!cell.unit && (cell.terrain === 'castle' || cell.terrain === '要害')) {
+                            let d = BattleLogic.getHexDistance(unit.r, unit.c, cell.r, cell.c);
+                            if (d < minD) { minD = d; bestTile = cell; }
+                        }
+                    });
+
+                    if (bestTile) {
+                        if (minD <= unit.move) {
+                            return { type: 'siege-move', r: bestTile.r, c: bestTile.c, target: null, logMessage: `${unit.busho.name}: 防衛拠点へ移動` };
+                        } else {
+                            let neighbors = BattleLogic.getNeighbors(unit.r, unit.c);
+                            let validMoves = neighbors.filter(([nr, nc]) => {
+                                let c = grid.getCell(nr, nc);
+                                return c && !c.unit;
+                            });
+                            if (validMoves.length > 0) {
+                                validMoves.sort((a, b) => {
+                                    let da = BattleLogic.getHexDistance(a[0], a[1], bestTile.r, bestTile.c);
+                                    let db = BattleLogic.getHexDistance(b[0], b[1], bestTile.r, bestTile.c);
+                                    return da - db;
+                                });
+                                return { type: 'siege-move', r: validMoves[0][0], c: validMoves[0][1], target: null, logMessage: `${unit.busho.name}: 防衛拠点へ後退` };
+                            }
+                        }
+                    }
+                }
+
+                // --- Fog of War visibility ---
+                let visionRadius = (timePhase === 'Night') ? 2 : 5;
+                let allFriends = units.filter(f => !BattleLogic.isEnemy(f.factionId, unit.factionId) && f.hp > 0);
+                let enemies = units.filter(u => {
+                    if (!BattleLogic.isEnemy(u.factionId, unit.factionId) || u.hp <= 0) return false;
+                    return allFriends.some(f => BattleLogic.getHexDistance(u.r, u.c, f.r, f.c) <= visionRadius);
+                });
+
+                // --- 3-Phase Search AI: Rally → Confirm → Scatter ---
+                if (enemies.length === 0) {
+                    let castleR = Math.floor(grid.rows / 2);
+                    let castleC = Math.floor(grid.cols / 2);
+                    for (let cell of grid.cells.values()) {
+                        if (cell.terrain === 'castle') { castleR = cell.r; castleC = cell.c; break; }
+                    }
+
+                    let distToCastle = BattleLogic.getHexDistance(unit.r, unit.c, castleR, castleC);
+                    let nearCastleThreshold = 3;
+                    let allNearCastle = allFriends.every(f => BattleLogic.getHexDistance(f.r, f.c, castleR, castleC) <= nearCastleThreshold);
+
+                    const IMPASSABLE = ['void', 'sea', 'lake', 'deep-river', 'high-mountain'];
+
+                    if (distToCastle > nearCastleThreshold) {
+                        // Phase 1: Rally
+                        let neighbors = BattleLogic.getNeighbors(unit.r, unit.c);
+                        let validSteps = neighbors.filter(([nr, nc]) => {
+                            let c = grid.getCell(nr, nc);
+                            return c && !c.unit && !IMPASSABLE.includes(c.terrain);
+                        });
+                        if (validSteps.length > 0) {
+                            validSteps.sort((a, b) => BattleLogic.getHexDistance(a[0], a[1], castleR, castleC) - BattleLogic.getHexDistance(b[0], b[1], castleR, castleC));
+                            return { type: 'search-rally', r: validSteps[0][0], c: validSteps[0][1], target: null, logMessage: `${unit.busho.name}: 城へ進軍中...` };
+                        }
+                        return { type: 'wait', r: unit.r, c: unit.c, target: null, logMessage: `${unit.busho.name}: 進路なし。待機。` };
+                    } else if (!allNearCastle) {
+                        // Phase 2: Confirm
+                        return { type: 'search-wait', r: unit.r, c: unit.c, target: null, logMessage: `${unit.busho.name}: 城付近で味方の集結を待機中...` };
+                    } else {
+                        // Phase 3: Scatter
+                        let myIdx = allFriends.indexOf(unit);
+                        let totalFriends = allFriends.length;
+                        let searchAngle = (myIdx / Math.max(1, totalFriends)) * Math.PI * 2;
+                        let searchTargetR = castleR + Math.round(Math.sin(searchAngle) * 8);
+                        let searchTargetC = castleC + Math.round(Math.cos(searchAngle) * 8);
+
+                        let neighbors = BattleLogic.getNeighbors(unit.r, unit.c);
+                        let validSteps = neighbors.filter(([nr, nc]) => {
+                            let c = grid.getCell(nr, nc);
+                            return c && !c.unit && !IMPASSABLE.includes(c.terrain);
+                        });
+                        if (validSteps.length > 0) {
+                            validSteps.sort((a, b) => BattleLogic.getHexDistance(a[0], a[1], searchTargetR, searchTargetC) - BattleLogic.getHexDistance(b[0], b[1], searchTargetR, searchTargetC));
+                            return { type: 'search-scatter', r: validSteps[0][0], c: validSteps[0][1], target: null, logMessage: `${unit.busho.name}: 索敵散開中...` };
+                        }
+                        return { type: 'wait', r: unit.r, c: unit.c, target: null, logMessage: `${unit.busho.name}: 索敵中...待機。` };
+                    }
+                }
+
+                // --- Score-Based Combat Decision ---
+                let validMoves = BattleLogic.getValidMoves(unit, grid, weather, timePhase);
+                validMoves.push({ r: unit.r, c: unit.c }); // Include current position
+
+                let friends = units.filter(u => !BattleLogic.isEnemy(u.factionId, unit.factionId) && u.hp > 0 && u !== unit);
+                let bestAction = { type: 'wait', r: unit.r, c: unit.c, target: null, score: -9999 };
+
+                validMoves.forEach(move => {
+                    let baseScore = 0;
+
+                    // A. Safety / Terrain Score
+                    let cell = grid.getCell(move.r, move.c);
+                    if (cell.terrain === 'castle' || cell.terrain === '要害') baseScore += 20;
+                    if (cell.terrain === 'forest') baseScore += 5;
+                    if (cell.terrain === 'river') baseScore -= 10;
+
+                    // B. Formation Score
+                    if (unit.busho.troops.inf > 0) {
+                        let adjFriends = friends.filter(f => BattleLogic.getHexDistance(move.r, move.c, f.r, f.c) === 1);
+                        if (adjFriends.length > 0) baseScore += 10;
+                    }
+
+                    // C. Distance from Enemy Center
+                    let distSum = enemies.reduce((sum, e) => sum + BattleLogic.getHexDistance(move.r, move.c, e.r, e.c), 0);
+                    let avgDist = distSum / enemies.length;
+                    if (unit.range > 1 && avgDist < 2) baseScore -= 50;
+
+                    // D. Attack Evaluation
+                    let canAttack = false;
+                    enemies.forEach(target => {
+                        let d = BattleLogic.getHexDistance(move.r, move.c, target.r, target.c);
+                        if (d <= unit.range) {
+                            canAttack = true;
+                            let atkScore = baseScore;
+
+                            let targetCell = grid.getCell(target.r, target.c);
+                            let defMod = 1.0;
+                            if (targetCell.terrain === 'castle') defMod = 0.5;
+                            else if (targetCell.terrain === 'mountain') defMod = 0.7;
+
+                            let rawDmg = Math.floor(unit.busho.war * (unit.hp / unit.maxHp) * 0.5 * defMod);
+
+                            if (rawDmg >= target.hp) atkScore += 1500;
+                            else {
+                                atkScore += rawDmg;
+                                if (target.hp < target.maxHp * 0.3) atkScore += 50;
+                            }
+
+                            if (target.busho.isDaimyo) atkScore += 100;
+                            if (unit.range > 1 && d === unit.range) atkScore += 30;
+
+                            if (atkScore > bestAction.score) {
+                                bestAction = { type: 'attack', r: move.r, c: move.c, target: target, score: atkScore };
+                            }
+                        }
+                    });
+
+                    // E. Move-only evaluation
+                    if (!canAttack) {
+                        let minDist = 999;
+                        enemies.forEach(e => {
+                            let d = BattleLogic.getHexDistance(move.r, move.c, e.r, e.c);
+                            if (d < minDist) minDist = d;
+                        });
+
+                        let approachScore = (30 - minDist * 4);
+                        let moveScore = baseScore + approachScore;
+
+                        let currentMinDist = 999;
+                        enemies.forEach(e => {
+                            let d = BattleLogic.getHexDistance(unit.r, unit.c, e.r, e.c);
+                            if (d < currentMinDist) currentMinDist = d;
+                        });
+                        if (minDist < currentMinDist) moveScore += 50;
+
+                        if (moveScore > bestAction.score) {
+                            bestAction = { type: 'move', r: move.r, c: move.c, target: null, score: moveScore };
+                        }
+                    }
+
+                    // F. Stratagems (Bribe/Loot) — evaluated at current position only
+                    if (move.r === unit.r && move.c === unit.c) {
+                        if (unit.gold >= 20) {
+                            enemies.forEach(target => {
+                                let d = BattleLogic.getHexDistance(unit.r, unit.c, target.r, target.c);
+                                if (d <= 3 && !target.busho.isDaimyo) {
+                                    let chance = (100 - new Officer(target.busho.uid).loyalty) + (unit.busho.int - target.busho.int);
+                                    if (chance > 40) {
+                                        let bribeScore = 40 + (chance * 2) + (target.hp / 10);
+                                        if (bribeScore > bestAction.score) {
+                                            bestAction = { type: 'bribe', r: unit.r, c: unit.c, target: target, score: bribeScore };
+                                        }
+                                    }
+                                }
+                            });
+                        }
+
+                        if (unit.factionId !== targetProvince.factionId && targetProvince.gold > 50) {
+                            let lootScore = 20;
+                            if (unit.busho.amb > 60) lootScore += 30;
+                            if (unit.hp < 30) lootScore -= 50;
+                            if (enemies.length === 0) lootScore += 100;
+                            if (lootScore > bestAction.score) {
+                                bestAction = { type: 'loot', r: unit.r, c: unit.c, target: null, score: lootScore };
+                            }
+                        }
+                    }
+                });
+
+                // Add log messages to action
+                if (bestAction.r !== unit.r || bestAction.c !== unit.c) {
+                    bestAction.logMessage = `${unit.busho.name}: 移動`;
+                }
+
+                return bestAction;
+            },
         };
 
         // --- Hex Battle System ---
@@ -13832,417 +14096,80 @@
 
 
             aiAction(unit) {
-                // Improved AI Logic
-                // Siege Mode Check
-                let myFactionId = unit.factionId;
+                const action = BattleLogic.decideAction(unit, {
+                    units: this.units,
+                    grid: this.grid,
+                    weather: this.weather,
+                    timePhase: this.timePhase,
+                    targetProvince: this.targetProvince
+                });
 
-                let myUnits = this.units.filter(u => !this.isEnemy(u.factionId, myFactionId) && u.hp > 0);
-                let enemyUnits = this.units.filter(u => this.isEnemy(u.factionId, myFactionId) && u.hp > 0);
+                // Apply movement
+                if (action.r !== unit.r || action.c !== unit.c) {
+                    unit.r = action.r;
+                    unit.c = action.c;
+                    if (action.logMessage) this.log(action.logMessage);
+                }
 
-                let mySoldiers = myUnits.reduce((s, u) => s + u.hp, 0);
-                let enemySoldiers = enemyUnits.reduce((s, u) => s + u.hp, 0);
+                // Execute action
+                switch (action.type) {
+                    case 'attack':
+                        if (!this.fastForward) this.renderUnits();
+                        this.delayCall(() => this.executeAttack(unit, action.target), 300);
+                        return;
 
-                let mySupplies = myUnits.reduce((s, u) => s + u.gold + u.rice, 0); // Simplified aggregate
-                let enemySupplies = enemyUnits.reduce((s, u) => s + u.gold + u.rice, 0);
-
-                let isSiegeMode = (mySoldiers < enemySoldiers * 0.8) && (mySupplies > enemySupplies * 1.2);
-
-                // If Siege Mode, prioritize defensive positions
-                if (isSiegeMode) {
-                    // Find best defensive tile (Castle > Fortress > Mountain/Forest)
-                    // that is closest? Or just any safe spot?
-                    // Prioritize Castle/Fortress.
-
-                    let currentCell = this.grid.getCell(unit.r, unit.c);
-                    // If already on good terrain, stay
-                    if (currentCell.terrain === 'castle' || currentCell.terrain === '要害') {
-                        this.log(`${unit.busho.name}: 籠城中... (防御態勢)`);
+                    case 'bribe': {
+                        let target = action.target;
+                        unit.gold -= 20;
+                        let chance = (100 - new Officer(target.busho.uid).loyalty) + (unit.busho.int - target.busho.int);
+                        if ((Math.random() * 100) < chance) {
+                            this.log(`[AI] ${unit.busho.name}: ${target.busho.name} の引き抜きに成功！`, 'danger');
+                            officerService.changeFaction(target.busho, unit.busho.factionId);
+                            target.factionId = target.busho.factionId;
+                            let newBoss = Clan.daimyoOf(target.busho.factionId);
+                            if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
+                            target.acted = true;
+                            if (!this.fastForward) this.renderUnits();
+                        } else {
+                            this.log(`[AI] ${unit.busho.name}: 引き抜き失敗...`, 'info');
+                        }
                         unit.acted = true;
                         this.checkVictory();
                         return;
                     }
 
-                    // Find target tile
-                    let bestTile = null;
-                    let minD = 999;
-
-                    this.grid.cells.forEach(cell => {
-                        if (!cell.unit && (cell.terrain === 'castle' || cell.terrain === '要害')) {
-                            let d = this.getHexDistance(unit.r, unit.c, cell.r, cell.c);
-                            if (d < minD) { minD = d; bestTile = cell; }
-                        }
-                    });
-
-                    if (bestTile) {
-                        // Move towards bestTile
-                        // Using simple move logic towards target
-                        let targetR = bestTile.r;
-                        let targetC = bestTile.c;
-
-                        // Re-using move logic below, but targeting the tile, not an enemy.
-                        // But for simplicity, let's override target here.
-                        // A bit complex to mix with below attack logic.
-                        // Let's implement a "MoveToTile" block.
-
-                        if (minD <= unit.move) {
-                            // Can reach
-                            unit.r = targetR; unit.c = targetC;
-                            this.log(`${unit.busho.name}: 防衛拠点へ移動`);
-                            unit.acted = true;
-                            this.renderUnits();
-                            this.checkVictory();
-                            return;
+                    case 'loot': {
+                        let amount = Math.floor(Math.random() * 50) + 10;
+                        if (this.targetProvince.gold >= amount) {
+                            this.targetProvince.gold -= amount;
+                            unit.gold += amount;
+                            this.log(`[AI] ${unit.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を奪取`, 'danger');
+                        } else if (this.targetProvince.gold > 0) {
+                            let stolen = this.targetProvince.gold;
+                            this.targetProvince.gold = 0;
+                            unit.gold += stolen;
+                            this.log(`[AI] ${unit.busho.name}: 略奪成功！ 残金 ${strKan(stolen)}貫 を全て奪取`, 'danger');
                         } else {
-                            // Move partial? (Greedy towards)
-                            let neighbors = this.getNeighbors(unit.r, unit.c, 1);
-                            let validMoves = neighbors.filter(n => {
-                                let c = this.grid.getCell(n[0], n[1]);
-                                return c && !c.unit;
-                            });
-
-                            if (validMoves.length > 0) {
-                                // Pick closest
-                                validMoves.sort((a, b) => {
-                                    let da = this.getHexDistance(a[0], a[1], targetR, targetC);
-                                    let db = this.getHexDistance(b[0], b[1], targetR, targetC);
-                                    return da - db;
-                                });
-                                unit.r = validMoves[0][0]; unit.c = validMoves[0][1];
-                                this.log(`${unit.busho.name}: 防衛拠点へ後退`);
-                                unit.acted = true;
-                                this.renderUnits();
-                                this.checkVictory();
-                                return;
-                            }
+                            this.log(`[AI] ${unit.busho.name}: 略奪失敗...金がありません`, 'info');
                         }
-                    }
-                }
-
-                // --- Super AI Battle Logic (Score-Based) ---
-
-                // 1. Get All Valid Moves (Logical BFS)
-                let validMoves = this.getValidMoves(unit);
-                // Include current position (Wait)
-                // BFS usually includes start, but let's ensure unique.
-
-                let bestAction = { type: 'wait', r: unit.r, c: unit.c, target: null, score: -9999 };
-                let friends = this.units.filter(u => !this.isEnemy(u.factionId, unit.factionId) && u.hp > 0 && u !== unit);
-
-                // Fog of War evaluation for AI
-                let visionRadius = (this.timePhase === 'Night') ? 2 : 5;
-                let enemies = this.units.filter(u => {
-                    if (!this.isEnemy(u.factionId, unit.factionId) || u.hp <= 0) return false;
-                    // AI can only see enemies if they exist within `visionRadius` of ANY friendly unit
-                    let canBeSeen = false;
-                    let allFriends = this.units.filter(f => !this.isEnemy(f.factionId, unit.factionId) && f.hp > 0);
-                    for (let f of allFriends) {
-                        if (this.getHexDistance(u.r, u.c, f.r, f.c) <= visionRadius) {
-                            canBeSeen = true;
-                            break;
-                        }
-                    }
-                    return canBeSeen;
-                });
-
-                if (enemies.length === 0) {
-                    // 3-Phase Search AI: Rally → Confirm → Scatter
-                    // Find castle position
-                    let castleR = Math.floor(this.grid.rows / 2);
-                    let castleC = Math.floor(this.grid.cols / 2);
-                    for (let cell of this.grid.cells.values()) {
-                        if (cell.terrain === 'castle') {
-                            castleR = cell.r; castleC = cell.c; break;
-                        }
+                        unit.acted = true;
+                        this.checkVictory();
+                        return;
                     }
 
-                    let distToCastle = this.getHexDistance(unit.r, unit.c, castleR, castleC);
-                    let nearCastleThreshold = 3; // Within 3 hexes = "at castle"
-
-                    // Check if ALL friendly units are near the castle
-                    let allFriends = this.units.filter(f => !this.isEnemy(f.factionId, unit.factionId) && f.hp > 0);
-                    let allNearCastle = allFriends.every(f => this.getHexDistance(f.r, f.c, castleR, castleC) <= nearCastleThreshold);
-
-                    if (distToCastle > nearCastleThreshold) {
-                        // Phase 1: Rally — Move toward castle
-                        let neighbors = this.getNeighbors(unit.r, unit.c, unit.move || 1);
-                        let validSteps = neighbors.filter(n => {
-                            let c = this.grid.getCell(n[0], n[1]);
-                            return c && !c.unit && c.terrain !== 'void' && c.terrain !== 'sea' && c.terrain !== 'lake' && c.terrain !== 'deep-river' && c.terrain !== 'high-mountain';
-                        });
-
-                        if (validSteps.length > 0) {
-                            validSteps.sort((a, b) => {
-                                let da = this.getHexDistance(a[0], a[1], castleR, castleC);
-                                let db = this.getHexDistance(b[0], b[1], castleR, castleC);
-                                return da - db;
-                            });
-                            unit.r = validSteps[0][0]; unit.c = validSteps[0][1];
-                            this.log(`${unit.busho.name}: 城へ進軍中...`);
-                        } else {
-                            this.log(`${unit.busho.name}: 進路なし。待機。`);
+                    default: // wait, siege-hold, siege-move, search-*
+                        if (action.logMessage && !action.logMessage.includes('移動')) {
+                            this.log(action.logMessage);
                         }
-                        unit.acted = true; this.renderUnits(); this.checkVictory(); return;
-
-                    } else if (!allNearCastle) {
-                        // Phase 2: Wait at castle — allies still en route
-                        this.log(`${unit.busho.name}: 城付近で味方の集結を待機中...`);
-                        unit.acted = true; this.checkVictory(); return;
-
-                    } else {
-                        // Phase 3: All at castle, no enemies seen → scatter to search
-                        // Each unit picks a different direction to fan out
-                        let myIdx = allFriends.indexOf(unit);
-                        let totalFriends = allFriends.length;
-                        let searchAngle = (myIdx / Math.max(1, totalFriends)) * Math.PI * 2;
-                        let searchTargetR = castleR + Math.round(Math.sin(searchAngle) * 8);
-                        let searchTargetC = castleC + Math.round(Math.cos(searchAngle) * 8);
-
-                        let neighbors = this.getNeighbors(unit.r, unit.c, unit.move || 1);
-                        let validSteps = neighbors.filter(n => {
-                            let c = this.grid.getCell(n[0], n[1]);
-                            return c && !c.unit && c.terrain !== 'void' && c.terrain !== 'sea' && c.terrain !== 'lake' && c.terrain !== 'deep-river' && c.terrain !== 'high-mountain';
-                        });
-
-                        if (validSteps.length > 0) {
-                            validSteps.sort((a, b) => {
-                                let da = this.getHexDistance(a[0], a[1], searchTargetR, searchTargetC);
-                                let db = this.getHexDistance(b[0], b[1], searchTargetR, searchTargetC);
-                                return da - db;
-                            });
-                            unit.r = validSteps[0][0]; unit.c = validSteps[0][1];
-                            this.log(`${unit.busho.name}: 索敵散開中...`);
-                        } else {
-                            this.log(`${unit.busho.name}: 索敵中...待機。`);
-                        }
-                        unit.acted = true; this.renderUnits(); this.checkVictory(); return;
-                    }
-                }
-
-                validMoves.forEach(move => {
-                    let baseScore = 0;
-
-                    // A. Safety / Terrain Score
-                    let cell = this.grid.getCell(move.r, move.c);
-                    if (cell.terrain === 'castle' || cell.terrain === '要害') baseScore += 20;
-                    if (cell.terrain === 'forest') baseScore += 5;
-                    if (cell.terrain === 'river') baseScore -= 10; // Avoid ending on river
-
-                    // B. Formation Score (Infantry bonus near allies)
-                    if (unit.busho.troops.inf > 0) {
-                        let adjFriends = friends.filter(f => this.getHexDistance(move.r, move.c, f.r, f.c) === 1);
-                        if (adjFriends.length > 0) baseScore += 10;
-                    }
-
-                    // C. Distance from Enemy Center (Don't get surrounded)
-                    // Simplified: Average distance to enemies.
-                    // If unit is ranged, farther is better (Kiting). If melee, closer is better.
-                    let distSum = enemies.reduce((sum, e) => sum + this.getHexDistance(move.r, move.c, e.r, e.c), 0);
-                    let avgDist = distSum / enemies.length;
-
-                    if (unit.range > 1) {
-                        // Kiting preference: Keep distance ~ range
-                        // Penalty if avgDist is very small (surrounded)
-                        if (avgDist < 2) baseScore -= 50;
-                    } else {
-                        // Melee: Closer is generally good, but not suicidally.
-                    }
-
-                    // D. Attack Evaluation
-                    let canAttack = false;
-                    enemies.forEach(target => {
-                        let d = this.getHexDistance(move.r, move.c, target.r, target.c);
-                        if (d <= unit.range) {
-                            canAttack = true;
-                            let atkScore = baseScore;
-
-                            // Damage Estimate (Simplified)
-                            // let dmg = Math.floor(unit.busho.war * (unit.hp / unit.maxHp) * 0.5);
-                            // Terrain defense of target
-                            let targetCell = this.grid.getCell(target.r, target.c);
-                            let defMod = 1.0;
-                            if (targetCell.terrain === 'castle') defMod = 0.5;
-                            else if (targetCell.terrain === 'mountain') defMod = 0.7;
-
-                            let rawDmg = Math.floor(unit.busho.war * (unit.hp / unit.maxHp) * 0.5 * defMod);
-
-                            // 1. Fatality Bonus (Focus Fire)
-                            if (rawDmg >= target.hp) atkScore += 1500; // HUGE priority to kill
-                            else {
-                                atkScore += rawDmg; // Damage value
-                                // Bonus for hitting Low HP target (Focus Fire)
-                                if (target.hp < target.maxHp * 0.3) atkScore += 50;
-                            }
-
-                            // 2. High Value Target
-                            if (target.busho.isDaimyo) atkScore += 100;
-
-                            // 3. Kiting Bonus (Max Range Attack)
-                            if (unit.range > 1 && d === unit.range) atkScore += 30;
-
-                            if (atkScore > bestAction.score) {
-                                bestAction = { type: 'attack', r: move.r, c: move.c, target: target, score: atkScore };
-                            }
-                        }
-                    });
-
-                    // If cannot attack, consider Move Only score
-                    if (!canAttack) {
-                        // Move Score: Closer to nearest enemy
-                        let minDist = 999;
-                        enemies.forEach(e => {
-                            let d = this.getHexDistance(move.r, move.c, e.r, e.c);
-                            if (d < minDist) minDist = d;
-                        });
-
-                        // AGGRESSION UPDATE: Higher weight for closing distance
-                        // Old: moveScore = baseScore - (minDist * 5);
-                        // New: moveScore = baseScore + (20 - minDist * 2); 
-                        // Note: We want to encourage moving closer. 
-                        // If minDist decreases, score should increase.
-
-                        let approachScore = (30 - minDist * 4); // Max ~30 if adjacent, negative if far
-                        let moveScore = baseScore + approachScore;
-
-                        // Tie-breaker: If closer than current position, huge bonus
-                        let currentMinDist = 999;
-                        enemies.forEach(e => {
-                            let d = this.getHexDistance(unit.r, unit.c, e.r, e.c);
-                            if (d < currentMinDist) currentMinDist = d;
-                        });
-
-                        if (minDist < currentMinDist) {
-                            moveScore += 50; // Active Advance Bonus
-                        }
-
-                        if (moveScore > bestAction.score) {
-                            bestAction = { type: 'move', r: move.r, c: move.c, target: null, score: moveScore };
-                        }
-                    }
-                    // E. Stratagems Evaluation (Stationary Options)
-                    // 1. Bribe (If range <= 3 to enemy)
-                    if (unit.gold >= 20) {
-                        enemies.forEach(target => {
-                            let d = this.getHexDistance(unit.r, unit.c, target.r, target.c);
-                            if (d <= 3 && !target.busho.isDaimyo) {
-                                let chance = (100 - new Officer(target.busho.uid).loyalty) + (unit.busho.int - target.busho.int);
-                                if (chance > 40) { // Only try if reasonable chance
-                                    let bribeScore = 40 + (chance * 2);
-                                    // Bonus if target is strong
-                                    bribeScore += (target.hp / 10);
-
-                                    if (bribeScore > bestAction.score) {
-                                        bestAction = { type: 'bribe', r: unit.r, c: unit.c, target: target, score: bribeScore };
-                                    }
-                                }
-                            }
-                        });
-                    }
-
-                    // 2. Loot (If Attacker & Good Target)
-                    if (unit.factionId !== this.targetProvince.factionId && this.targetProvince.gold > 50) {
-                        // Loot score is generally low unless greedy
-                        let lootScore = 20;
-                        if (unit.busho.amb > 60) lootScore += 30; // Greedy
-                        if (unit.hp < 30) lootScore -= 50; // Don't loot if dying
-                        if (enemies.length === 0) lootScore += 100; // Loot if won? (Usually victory is auto, but if lingering)
-
-                        if (lootScore > bestAction.score) {
-                            bestAction = { type: 'loot', r: unit.r, c: unit.c, target: null, score: lootScore };
-                        }
-                    }
-
-                });
-
-                // Execute Best Action
-                // If best is wait same pos?
-                if (bestAction.r !== unit.r || bestAction.c !== unit.c) {
-                    unit.r = bestAction.r; unit.c = bestAction.c;
-                    this.log(`${unit.busho.name}: 移動`);
-                    // Delay for visual?
-                }
-
-                if (bestAction.type === 'attack') {
-                    if (!this.fastForward) this.renderUnits();
-                    this.delayCall(() => this.executeAttack(unit, bestAction.target), 300);
-                } else if (bestAction.type === 'bribe') {
-                    let target = bestAction.target;
-                    unit.gold -= 20;
-                    let chance = (100 - new Officer(target.busho.uid).loyalty) + (unit.busho.int - target.busho.int);
-
-                    if ((Math.random() * 100) < chance) {
-                        this.log(`[AI] ${unit.busho.name}: ${target.busho.name} の引き抜きに成功！`, 'danger');
-                        officerService.changeFaction(target.busho, unit.busho.factionId);
-                        target.factionId = target.busho.factionId;
-                        let newBoss = Clan.daimyoOf(target.busho.factionId);
-                        if (newBoss) new Officer(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
-                        target.acted = true;
+                        unit.acted = true;
                         if (!this.fastForward) this.renderUnits();
-                    } else {
-                        this.log(`[AI] ${unit.busho.name}: 引き抜き失敗...`, 'info');
-                    }
-                    unit.acted = true;
-                    this.checkVictory();
-                } else if (bestAction.type === 'loot') {
-                    let amount = Math.floor(Math.random() * 50) + 10;
-                    if (this.targetProvince.gold >= amount) {
-                        this.targetProvince.gold -= amount;
-                        unit.gold += amount;
-                        this.log(`[AI] ${unit.busho.name}: 略奪成功！ 金 ${strKan(amount)}貫 を奪取`, 'danger');
-                    } else if (this.targetProvince.gold > 0) {
-                        let stolen = this.targetProvince.gold;
-                        this.targetProvince.gold = 0;
-                        unit.gold += stolen;
-                        this.log(`[AI] ${unit.busho.name}: 略奪成功！ 残金 ${strKan(stolen)}貫 を全て奪取`, 'danger');
-                    } else {
-                        this.log(`[AI] ${unit.busho.name}: 略奪失敗...金がありません`, 'info');
-                    }
-                    unit.acted = true;
-                    this.checkVictory();
-                } else {
-                    unit.acted = true;
-                    if (!this.fastForward) this.renderUnits();
-                    this.checkVictory();
+                        this.checkVictory();
+                        return;
                 }
             }
 
             getValidMoves(unit) {
-                let moves = [];
-                let costs = new Map();
-                let queue = [{ r: unit.r, c: unit.c, cost: 0 }];
-                costs.set(`${unit.r},${unit.c}`, 0);
-
-                let maxMove = unit.move;
-                if (this.timePhase === 'Night') maxMove = Math.max(1, maxMove - 1);
-
-                // BFS
-                while (queue.length > 0) {
-                    queue.sort((a, b) => a.cost - b.cost);
-                    let current = queue.shift();
-
-                    if (current.cost > 0) moves.push({ r: current.r, c: current.c });
-
-                    let neighbors = this.getNeighbors(current.r, current.c, 1);
-                    for (let n of neighbors) {
-                        let nr = n[0], nc = n[1];
-                        let cell = this.grid.getCell(nr, nc);
-                        if (!cell) continue;
-
-                        // ZOC: Cannot move thru enemy (handled by unit check)
-                        // Unit check
-                        if (cell.unit && cell.unit !== unit) continue; // Blocked by any unit
-
-                        let moveCost = this.getTerrainCost(cell.terrain);
-                        let nextCost = current.cost + moveCost;
-
-                        if (nextCost <= maxMove) {
-                            if (!costs.has(`${nr},${nc}`) || nextCost < costs.get(`${nr},${nc}`)) {
-                                costs.set(`${nr},${nc}`, nextCost);
-                                queue.push({ r: nr, c: nc, cost: nextCost });
-                            }
-                        }
-                    }
-                }
-                return moves;
+                return BattleLogic.getValidMoves(unit, this.grid, this.weather, this.timePhase);
             }
 
             // Helper: Hex distance — delegate to BattleLogic
@@ -14250,6 +14177,7 @@
                 return BattleLogic.getHexDistance(r1, c1, r2, c2);
             }
         }
+
 
         const battleSystem = new BattleSystem();
 
