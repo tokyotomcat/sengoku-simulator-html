@@ -5162,6 +5162,189 @@
 
         const officerService = new OfficerService();
 
+        // --- Phase 3: MilitaryService ---
+        class MilitaryService {
+            /** Process monthly troop morale variation + peasant departure (seasonal) */
+            processTroopMorale(month) {
+                provinceRepository.allRaw.forEach(p => {
+                    const pCmdrs = new Province(p.id).clanCommanders(p.factionId);
+                    let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
+                    let turnsToHarvest = (month <= 9) ? (9 - month) : (12 - month + 9);
+                    if (turnsToHarvest === 0) turnsToHarvest = 12;
+                    let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
+                    pCmdrs.forEach(c => {
+                        if (c.soldiers <= 0) return;
+                        if ((c.morale || 50) < 80) { c.morale = Math.min(80, (c.morale || 50) + 1); }
+                        if (p.rice < safeRice) { c.morale = Math.max(0, (c.morale || 50) - 3); }
+                        if ((month === 9 || month === 10) && (c.troops.peasant || 0) > 0) {
+                            let loyalty = c.morale || 50;
+                            let retentionRate = Math.min(0.5, loyalty / 200);
+                            let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
+                            if (departing > 0) {
+                                c.troops.peasant -= departing;
+                                c.soldiers -= departing;
+                                p.population += departing * 100;
+                                if (p.factionId === PLAYER_ID) {
+                                    log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+
+            /** Process monthly supply consumption (military upkeep only) */
+            processSupplyConsumption() {
+                provinceRepository.allRaw.forEach(p => {
+                    let pCommanders = new Province(p.id).clanCommanders(p.factionId);
+                    let reqRice = 0, reqGold = 0;
+                    pCommanders.forEach(c => {
+                        if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
+                        reqRice += (c.troops.inf * 3) / 12;
+                        reqGold += (c.troops.inf * 0.25) / 12;
+                        reqRice += (c.troops.gun * 4) / 12;
+                        reqGold += (c.troops.gun * 1.5) / 12;
+                        reqRice += (c.troops.cav * 9) / 12;
+                        reqGold += (c.troops.cav * 0.5) / 12;
+                        reqRice += ((c.troops.bow || 0) * 4) / 12;
+                        reqGold += ((c.troops.bow || 0) * 1.0) / 12;
+                    });
+                    let consumedRice = Math.ceil(reqRice);
+                    p.rice -= consumedRice;
+                    p.gold -= reqGold;
+                    if (p.gold < 0) p.gold = 0;
+                    if (p.rice < 0) {
+                        pCommanders.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * 0.8)));
+                        p.rice = 0;
+                    }
+                });
+            }
+        }
+
+        // --- Phase 4: EconomyService ---
+        class EconomyService {
+            /** Process seasonal tax collection and harvest */
+            processSeasonalTax(month) {
+                provinceRepository.allRaw.forEach(p => {
+                    if (month === 9) {
+                        let baseHarvest = p.power;
+                        let rate = (p.taxRateRice || 40) / 100;
+                        let revenue = Math.floor(baseHarvest * rate);
+                        p.rice += revenue;
+                        let taxRate = p.taxRateRice || 40;
+                        let loyChange = Math.floor((40 - taxRate) / 2);
+                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
+                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
+                        if (p.factionId === PLAYER_ID) log(`【秋収穫(9月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                    }
+                    if (month === 3) {
+                        let baseTax = Math.floor(p.commerce * 10 + (p.power * 0.005));
+                        let rate = (p.taxRateGold || 40) / 100;
+                        let revenue = Math.floor(baseTax * rate);
+                        p.gold += revenue;
+                        let taxRate = p.taxRateGold || 40;
+                        let loyChange = Math.floor((40 - taxRate) / 2);
+                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
+                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
+                        if (p.rice === 0) {
+                            let loss = Math.floor(p.population * 0.05);
+                            p.population = Math.max(1000, p.population - loss);
+                            if (p.factionId === PLAYER_ID) log(`【飢饉】${p.name}で飢えが発生...人口 - ${loss} `, 'danger');
+                        }
+                        if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                    }
+                    new Province(p.id).calculatePopulationGrowth();
+                });
+            }
+
+            /** Execute a market trade (sell or buy rice) */
+            trade(province, mode, amount, rate) {
+                let p = province;
+                if (mode === 'sell') {
+                    if (p.rice < amount) return { error: '米不足' };
+                    p.rice -= amount;
+                    let gain = Math.floor(amount * rate);
+                    p.gold += gain;
+                    return { gain, rate };
+                } else {
+                    let cost = Math.ceil(amount * rate);
+                    if (p.gold < cost) return { error: `金不足(必要${cost})` };
+                    p.gold -= cost;
+                    p.rice += amount;
+                    return { cost, rate };
+                }
+            }
+
+            /** Process vassal tribute payments */
+            processVassalTributes() {
+                clanRepository.all.forEach(clan => {
+                    let fid = clan.id;
+                    let faction = clan.data;
+                    if (!faction.parentFactionId) return;
+                    let overlordId = faction.parentFactionId;
+                    let vassalProvs = provinceRepository.byFaction(fid);
+                    let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
+                    let tribute = Math.floor(totalGold * 0.1);
+                    if (tribute < 1) return;
+                    let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
+                    if (!richest || richest.gold < tribute) return;
+                    let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
+                    let overlordProv = null;
+                    if (overlordDaimyo) {
+                        overlordProv = provinceRepository.byId(new Officer(overlordDaimyo.uid).locationId);
+                    }
+                    if (!overlordProv) overlordProv = provinceRepository.byFaction(overlordId)[0];
+                    if (!overlordProv) return;
+                    richest.gold -= tribute;
+                    overlordProv.gold += tribute;
+                    if (parseInt(overlordId) === PLAYER_ID) {
+                        log(`💰 ${faction.name}より貢物: 金${strKan(tribute)}貫 (${overlordProv.name}に納付)`, 'success');
+                    } else if (parseInt(fid) === PLAYER_ID) {
+                        log(`💰 ${new Clan(parseInt(overlordId)).name}へ貢物: 金${strKan(tribute)}貫`, 'warning');
+                    }
+                });
+            }
+
+            /** Process vassal independence checks */
+            processVassalIndependence(allianceService) {
+                clanRepository.all.forEach(clan => {
+                    let fid = clan.id;
+                    let faction = clan.data;
+                    if (!faction.parentFactionId) return;
+                    let overlordId = faction.parentFactionId;
+                    let vassalDaimyo = Clan.daimyoOf(parseInt(fid));
+                    let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
+                    if (!vassalDaimyo || !overlordDaimyo) return;
+                    let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
+                    let vassalPower = 0, overlordPower = 0;
+                    provinceRepository.allRaw.forEach(p => {
+                        if (p.factionId == fid) vassalPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
+                        if (p.factionId == overlordId) overlordPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
+                    });
+                    let independenceChance = 0;
+                    if (relation < 30) {
+                        independenceChance = (30 - relation) * 0.1;
+                        if (vassalPower > overlordPower) independenceChance += 5;
+                        if (vassalPower > overlordPower * 2) independenceChance += 10;
+                    }
+                    if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
+                        faction.parentFactionId = null;
+                        allianceService.dissolve(parseInt(fid), parseInt(overlordId));
+                        new Officer(vassalDaimyo.uid).modRelation(overlordDaimyo.uid, CONFIG.DIPLOMACY.REL_VASSAL_REVOLT);
+                        if (parseInt(overlordId) === PLAYER_ID) {
+                            log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
+                        } else if (parseInt(fid) === PLAYER_ID) {
+                            log(`🎉【独立】当家は${new Clan(parseInt(overlordId)).name}からの臣従を破棄し、独立しました！`, 'success');
+                        } else {
+                            log(`【独立】${faction.name}が${new Clan(parseInt(overlordId)).name}からの臣従を破棄しました。`, 'info');
+                        }
+                    }
+                });
+            }
+        }
+
+        const militaryService = new MilitaryService();
+        const economyService = new EconomyService();
 
 
         // === Game State (serializable data layer) ===
@@ -5867,6 +6050,125 @@
                     }
                 });
             }
+
+            // --- Economic Methods (Phase 2) ---
+
+            /** Develop farming (kaikon) — increase stone yield */
+            developFarm(busho, investment) {
+                let d = this.data;
+                if (d.gold < investment) return { error: '金不足' };
+                let base = (busho.int / 10) * this.terrainEconomicMod('farm');
+                let popBonus = 1 + (d.population / 50000);
+                let hidenBonus = 1 + ((d.hiden || 0) / 200);
+                let gain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
+                d.gold -= investment;
+                d.power += gain;
+                return { gain, hidenBonus };
+            }
+
+            /** Develop commerce — increase commerce value */
+            developCommerce(busho, investment) {
+                let d = this.data;
+                if (d.gold < investment) return { error: '金不足' };
+                let base = (busho.int / 10) * this.terrainEconomicMod('commerce');
+                let popBonus = 1 + (d.population / 50000);
+                let hidenBonus = 1 + ((d.hiden || 0) / 200);
+                let gain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
+                d.gold -= investment;
+                d.commerce += gain;
+                return { gain, hidenBonus };
+            }
+
+            /** Fortify castle defense */
+            fortify(busho) {
+                let d = this.data;
+                if (d.gold < CONFIG.ACTION_COST.FORTIFY) return { error: '金不足' };
+                let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
+                d.gold -= CONFIG.ACTION_COST.FORTIFY;
+                d.defense = Math.min(999, d.defense + gain);
+                return { gain };
+            }
+
+            /** Give charity (rice) to raise civil loyalty */
+            charity(busho, riceAmount) {
+                let d = this.data;
+                if (d.rice < riceAmount) return { error: '米不足' };
+                d.rice -= riceAmount;
+                let gain = Math.floor(riceAmount / 5);
+                if (gain < 1 && riceAmount > 0) gain = 1;
+                gain += Math.floor(busho.cha / 20);
+                d.civil_loyalty = Math.min(100, d.civil_loyalty + gain);
+                return { gain };
+            }
+
+            /** Give reward (gold) to boost loyalty */
+            giveReward(busho, goldAmount) {
+                let d = this.data;
+                if (d.gold < goldAmount) return { error: '金不足' };
+                d.gold -= goldAmount;
+                let gain = Math.floor(goldAmount / 5);
+                if (gain < 1 && goldAmount > 0) gain = 1;
+                let daimyo = Clan.daimyoOf(d.factionId);
+                if (daimyo) {
+                    new Officer(busho.uid).modRelation(daimyo.uid, gain);
+                }
+                busho.morale = Math.min(100, (busho.morale || 50) + 3);
+                return { gain };
+            }
+
+            /** Research kufu (tech/hiden) */
+            researchKufu(busho) {
+                let d = this.data;
+                const cost = 30;
+                if (d.gold < cost) return { error: `金不足(必要${cost})` };
+                d.gold -= cost;
+                let gain = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
+                d.hiden = (d.hiden || 0) + gain;
+                return { gain, cost };
+            }
+
+            /** Build suiri (flood control / kawayoke) */
+            buildSuiri(busho) {
+                let d = this.data;
+                const cost = 40;
+                if (d.gold < cost) return { error: `金不足(必要${cost})` };
+                d.gold -= cost;
+                let hidenBonus = 1 + ((d.hiden || 0) / 200);
+                let gain = Math.floor((Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
+                d.kawayoke = (d.kawayoke || 0) + gain;
+                return { gain, cost, hidenBonus };
+            }
+
+            /** Buy equipment (gun/bow/horse) */
+            buyEquipment(type, count) {
+                let d = this.data;
+                let unitPrice = (type === 'gun') ? 8 : (type === 'bow') ? 3 : 5;
+                let cost = count * unitPrice;
+                if (d.gold < cost) return { error: `資金不足(必要${cost})` };
+                d.gold -= cost;
+                if (type === 'gun') d.guns = (d.guns || 0) + count;
+                else if (type === 'bow') d.bows = (d.bows || 0) + count;
+                else if (type === 'horse') d.horses = (d.horses || 0) + count;
+                let stock = (type === 'gun') ? d.guns : (type === 'bow') ? d.bows : d.horses;
+                let label = (type === 'gun') ? '鉄砲' : (type === 'bow') ? '弓矢' : '騎馬';
+                let unit = (type === 'gun') ? '丁' : (type === 'bow') ? '張' : '頭';
+                return { cost, stock, label, unit };
+            }
+
+            /** Search for hidden officers */
+            search(busho) {
+                let d = this.data;
+                if (d.gold < CONFIG.ACTION_COST.SEARCH) return { error: '資金が足りません。' };
+                d.gold -= CONFIG.ACTION_COST.SEARCH;
+                const hiddenBushos = officerRepository.byProvince(d.id).filter(c => c.age >= 15 && !c.isDiscovered);
+                const successRate = CONFIG.EVENTS.SEARCH_BASE_RATE + (busho.int / 100) * CONFIG.EVENTS.SEARCH_INT_BONUS;
+                if (hiddenBushos.length > 0 && Math.random() < successRate) {
+                    const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
+                    found.isDiscovered = true;
+                    return { found };
+                }
+                return { found: null };
+            }
         }
 
         class Clan {
@@ -6456,6 +6758,181 @@
                 }
                 this.master = newMaster;
                 return true;
+            }
+
+            // --- Military Methods ---
+
+            /**
+             * Reduce troops proportionally across all types.
+             * @param {number} loss - Number of soldiers to lose
+             */
+            reduceTroops(loss) {
+                if (loss <= 0) return;
+                let d = this.data;
+                if (loss >= d.soldiers) {
+                    d.soldiers = 0;
+                    d.troops.peasant = 0; d.troops.inf = 0; d.troops.cav = 0; d.troops.gun = 0; d.troops.bow = 0;
+                    return;
+                }
+                let total = d.soldiers;
+                let lPeas = Math.floor(loss * ((d.troops.peasant || 0) / total));
+                let lInf = Math.floor(loss * (d.troops.inf / total));
+                let lCav = Math.floor(loss * (d.troops.cav / total));
+                let lGun = Math.floor(loss * (d.troops.gun / total));
+                let lBow = Math.floor(loss * ((d.troops.bow || 0) / total));
+                let sum = lPeas + lInf + lCav + lGun + lBow;
+                let diff = loss - sum;
+                d.troops.peasant = Math.max(0, (d.troops.peasant || 0) - lPeas);
+                d.troops.inf = Math.max(0, d.troops.inf - lInf);
+                d.troops.cav = Math.max(0, d.troops.cav - lCav);
+                d.troops.gun = Math.max(0, d.troops.gun - lGun);
+                d.troops.bow = Math.max(0, (d.troops.bow || 0) - lBow);
+                if (diff > 0) {
+                    let groups = [
+                        { key: 'peasant', val: d.troops.peasant },
+                        { key: 'inf', val: d.troops.inf },
+                        { key: 'cav', val: d.troops.cav },
+                        { key: 'gun', val: d.troops.gun },
+                        { key: 'bow', val: d.troops.bow || 0 }
+                    ].sort((a, b) => b.val - a.val);
+                    d.troops[groups[0].key] = Math.max(0, d.troops[groups[0].key] - diff);
+                }
+                d.soldiers = (d.troops.peasant || 0) + d.troops.inf + d.troops.cav + d.troops.gun + (d.troops.bow || 0);
+            }
+
+            /**
+             * Recruit soldiers for this officer.
+             * @param {number} count - Number to recruit
+             * @param {boolean} isPeasant - Peasant or Ashigaru
+             * @param {object} province - Province raw data
+             * @param {boolean} isWartime - Is officer in battle
+             * @returns {{ error?: string, cost: number, popCost: number, loyaltyDrop: number }}
+             */
+            recruit(count, isPeasant, province, isWartime) {
+                let baseGoldPerUnit = isPeasant ? CONFIG.ACTION_COST.RECRUIT_PEASANT : CONFIG.ACTION_COST.RECRUIT_ASHIGARU;
+                let goldMultiplier = isWartime ? baseGoldPerUnit * CONFIG.BATTLE.WARTIME_COST_MULT : baseGoldPerUnit;
+                const cost = count * goldMultiplier;
+                const popCost = count * CONFIG.ACTION_COST.RECRUIT_POP;
+
+                let currentSoldiers = new Province(province.id).clanCommanders(province.factionId).reduce((s, c) => s + c.soldiers, 0);
+                let cap = isWartime ? Math.floor(province.power * 2 / 3) : province.power * 2;
+
+                if (currentSoldiers + count > cap) return { error: `兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}` };
+                if (province.gold < cost) return { error: `金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})` };
+                if (province.population < popCost) return { error: `人口不足(必要${popCost})` };
+
+                province.gold -= cost;
+                province.population -= popCost;
+
+                let newRecMorale = Math.floor((province.civil_loyalty || 50) * 0.5);
+                let oldSoldiers = this.data.soldiers;
+                let oldMorale = this.data.morale || 50;
+
+                if (isPeasant) {
+                    this.data.troops.peasant = (this.data.troops.peasant || 0) + count;
+                } else {
+                    this.data.troops.inf += count;
+                }
+                this.data.soldiers += count;
+                this.data.morale = Math.round((oldSoldiers * oldMorale + count * newRecMorale) / this.data.soldiers);
+
+                let totalSoldiersNew = currentSoldiers + count;
+                let militaryPop = totalSoldiersNew * 100;
+                let ratio = militaryPop / (province.population || 1);
+                let loyaltyDrop = Math.ceil(ratio * 15);
+                province.civil_loyalty = Math.max(0, province.civil_loyalty - loyaltyDrop);
+
+                return { cost, popCost, loyaltyDrop, morale: this.data.morale };
+            }
+
+            /**
+             * Disband soldiers, returning equipment to province stock.
+             * @param {number} count - Number to disband
+             * @param {object} province - Province raw data
+             * @returns {{ error?: string, refundGuns: number, refundHorses: number }}
+             */
+            disband(count, province) {
+                if (count > this.data.soldiers) return { error: '兵数が足りません' };
+
+                let remaining = count;
+                let refundGuns = 0, refundHorses = 0;
+
+                // Order: Peasant -> Infantry -> Guns -> Cavalry
+                let peasReduce = Math.min(remaining, this.data.troops.peasant || 0);
+                this.data.troops.peasant = (this.data.troops.peasant || 0) - peasReduce;
+                remaining -= peasReduce;
+
+                let infReduce = Math.min(remaining, this.data.troops.inf);
+                this.data.troops.inf -= infReduce;
+                remaining -= infReduce;
+
+                if (remaining > 0) {
+                    let gunReduce = Math.min(remaining, this.data.troops.gun);
+                    this.data.troops.gun -= gunReduce;
+                    refundGuns = gunReduce;
+                    remaining -= gunReduce;
+                }
+                if (remaining > 0) {
+                    let cavReduce = Math.min(remaining, this.data.troops.cav);
+                    this.data.troops.cav -= cavReduce;
+                    refundHorses = cavReduce;
+                    remaining -= cavReduce;
+                }
+
+                if (refundGuns > 0) province.guns = (province.guns || 0) + refundGuns;
+                if (refundHorses > 0) province.horses = (province.horses || 0) + refundHorses;
+
+                this.data.soldiers -= count;
+                province.population += count * 100;
+                province.civil_loyalty = Math.min(100, province.civil_loyalty + Math.ceil(count / 10));
+
+                return { refundGuns, refundHorses };
+            }
+
+            /**
+             * Equip infantry with weapons (convert inf -> cav/gun/bow).
+             * @param {string} type - 'horse', 'gun', or 'bow'
+             * @param {number} count - Number to equip
+             * @param {object} province - Province raw data
+             * @returns {{ error?: string, typeLabel: string }}
+             */
+            equip(type, count, province) {
+                let typeLabel = (type === 'horse') ? '騎馬' : (type === 'gun') ? '鉄砲' : '弓兵';
+                if (count > this.data.troops.inf) return { error: '足軽が足りません' };
+
+                if (type === 'horse') {
+                    if ((province.horses || 0) < count) return { error: `騎馬在庫が足りません(在庫${province.horses || 0})` };
+                    province.horses -= count;
+                    this.data.troops.cav += count;
+                } else if (type === 'gun') {
+                    if ((province.guns || 0) < count) return { error: `鉄砲在庫が足りません(在庫${province.guns || 0})` };
+                    province.guns -= count;
+                    this.data.troops.gun += count;
+                } else if (type === 'bow') {
+                    if ((province.bows || 0) < count) return { error: `弓矢在庫が足りません(在庫${province.bows || 0})` };
+                    province.bows -= count;
+                    this.data.troops.bow += count;
+                }
+
+                this.data.troops.inf -= count;
+                return { typeLabel };
+            }
+
+            /**
+             * Train this officer: boost war, morale, and proficiency.
+             * @param {object} province - Province raw data
+             * @returns {{ error?: string, loyaltyBonus: number }}
+             */
+            train(province) {
+                if (province.gold < CONFIG.ACTION_COST.TRAIN) return { error: '金不足' };
+                province.gold -= CONFIG.ACTION_COST.TRAIN;
+                this.data.war = Math.min(100, this.data.war + 2);
+                let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (this.data.morale || 50) / 100)));
+                this.data.morale = Math.min(100, this.data.morale + loyaltyBonus);
+                this.data.proficiency.inf = Math.min(100, this.data.proficiency.inf + 2);
+                this.data.proficiency.cav = Math.min(100, this.data.proficiency.cav + 2);
+                this.data.proficiency.gun = Math.min(100, this.data.proficiency.gun + 2);
+                return { loyaltyBonus };
             }
         }
 
@@ -9547,95 +10024,12 @@
                     }
                 });
 
-                // Troop Loyalty Auto-Variation
-                provinceRepository.allRaw.forEach(p => {
-                    const pCmdrs = new Province(p.id).clanCommanders(p.factionId);
-                    let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
-                    let turnsToHarvest = (this.model.month <= 9) ? (9 - this.model.month) : (12 - this.model.month + 9);
-                    if (turnsToHarvest === 0) turnsToHarvest = 12;
-                    let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
-                    pCmdrs.forEach(c => {
-                        if (c.soldiers <= 0) return;
-                        if ((c.morale || 50) < 80) { c.morale = Math.min(80, (c.morale || 50) + 1); }
-                        if (p.rice < safeRice) { c.morale = Math.max(0, (c.morale || 50) - 3); }
-                        if ((this.model.month === 9 || this.model.month === 10) && (c.troops.peasant || 0) > 0) {
-                            let loyalty = c.morale || 50;
-                            let retentionRate = Math.min(0.5, loyalty / 200);
-                            let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
-                            if (departing > 0) {
-                                c.troops.peasant -= departing;
-                                c.soldiers -= departing;
-                                p.population += departing * 100;
-                                if (p.factionId === PLAYER_ID) {
-                                    log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
-                                }
-                            }
-                        }
-                    });
-                });
+                // Troop Loyalty Auto-Variation & Peasant Departure
+                militaryService.processTroopMorale(this.model.month);
 
-                // Vassal Tribute Processing
-                clanRepository.all.forEach(clan => {
-                    let fid = clan.id;
-                    let faction = clan.data;
-                    if (!faction.parentFactionId) return;
-                    let overlordId = faction.parentFactionId;
-                    let vassalProvs = provinceRepository.byFaction(fid);
-                    let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
-                    let tribute = Math.floor(totalGold * 0.1);
-                    if (tribute < 1) return;
-                    let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
-                    if (!richest || richest.gold < tribute) return;
-                    let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
-                    let overlordProv = null;
-                    if (overlordDaimyo) {
-                        overlordProv = provinceRepository.byId(new Officer(overlordDaimyo.uid).locationId);
-                    }
-                    if (!overlordProv) overlordProv = provinceRepository.byFaction(overlordId)[0];
-                    if (!overlordProv) return;
-                    richest.gold -= tribute;
-                    overlordProv.gold += tribute;
-                    if (parseInt(overlordId) === PLAYER_ID) {
-                        log(`💰 ${faction.name}より貢物: 金${strKan(tribute)}貫 (${overlordProv.name}に納付)`, 'success');
-                    } else if (parseInt(fid) === PLAYER_ID) {
-                        log(`💰 ${new Clan(parseInt(overlordId)).name}へ貢物: 金${strKan(tribute)}貫`, 'warning');
-                    }
-                });
-
-                // Vassal Independence Check
-                clanRepository.all.forEach(clan => {
-                    let fid = clan.id;
-                    let faction = clan.data;
-                    if (!faction.parentFactionId) return;
-                    let overlordId = faction.parentFactionId;
-                    let vassalDaimyo = Clan.daimyoOf(parseInt(fid));
-                    let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
-                    if (!vassalDaimyo || !overlordDaimyo) return;
-                    let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
-                    let vassalPower = 0, overlordPower = 0;
-                    provinceRepository.allRaw.forEach(p => {
-                        if (p.factionId == fid) vassalPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                        if (p.factionId == overlordId) overlordPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                    });
-                    let independenceChance = 0;
-                    if (relation < 30) {
-                        independenceChance = (30 - relation) * 0.1;
-                        if (vassalPower > overlordPower) independenceChance += 5;
-                        if (vassalPower > overlordPower * 2) independenceChance += 10;
-                    }
-                    if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
-                        faction.parentFactionId = null;
-                        this.model.allianceService.dissolve(parseInt(fid), parseInt(overlordId));
-                        new Officer(vassalDaimyo.uid).modRelation(overlordDaimyo.uid, CONFIG.DIPLOMACY.REL_VASSAL_REVOLT);
-                        if (parseInt(overlordId) === PLAYER_ID) {
-                            log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
-                        } else if (parseInt(fid) === PLAYER_ID) {
-                            log(`🎉【独立】当家は${new Clan(parseInt(overlordId)).name}からの臣従を破棄し、独立しました！`, 'success');
-                        } else {
-                            log(`【独立】${faction.name}が${new Clan(parseInt(overlordId)).name}からの臣従を破棄しました。`, 'info');
-                        }
-                    }
-                });
+                // Vassal Tribute + Independence
+                economyService.processVassalTributes();
+                economyService.processVassalIndependence(this.model.allianceService);
 
                 // Prepare Turn Order
                 let allFactions = [...new Set(provinceRepository.allRaw.map(p => p.factionId))];
@@ -9725,58 +10119,10 @@
                     }
                 });
 
-                provinceRepository.allRaw.forEach(p => {
-                    let pCommanders = new Province(p.id).clanCommanders(p.factionId);
-                    let totalSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
-                    let reqRice = 0, reqGold = 0;
-                    pCommanders.forEach(c => {
-                        if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
-                        reqRice += (c.troops.inf * 3) / 12;
-                        reqGold += (c.troops.inf * 0.25) / 12;
-                        reqRice += (c.troops.gun * 4) / 12;
-                        reqGold += (c.troops.gun * 1.5) / 12;
-                        reqRice += (c.troops.cav * 9) / 12;
-                        reqGold += (c.troops.cav * 0.5) / 12;
-                        reqRice += ((c.troops.bow || 0) * 4) / 12;
-                        reqGold += ((c.troops.bow || 0) * 1.0) / 12;
-                    });
-                    let consumedRice = Math.ceil(reqRice);
-                    p.rice -= consumedRice;
-                    p.gold -= reqGold;
-                    if (p.gold < 0) p.gold = 0;
-                    if (p.rice < 0) {
-                        pCommanders.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * 0.8)));
-                        p.rice = 0;
-                    }
-                    if (this.model.month === 9) {
-                        let baseHarvest = p.power;
-                        let rate = (p.taxRateRice || 40) / 100;
-                        let revenue = Math.floor(baseHarvest * rate);
-                        p.rice += revenue;
-                        let taxRate = p.taxRateRice || 40;
-                        let loyChange = Math.floor((40 - taxRate) / 2);
-                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
-                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
-                        if (p.factionId === PLAYER_ID) log(`【秋収穫(9月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
-                    }
-                    if (this.model.month === 3) {
-                        let baseTax = Math.floor(p.commerce * 10 + (p.power * 0.005));
-                        let rate = (p.taxRateGold || 40) / 100;
-                        let revenue = Math.floor(baseTax * rate);
-                        p.gold += revenue;
-                        let taxRate = p.taxRateGold || 40;
-                        let loyChange = Math.floor((40 - taxRate) / 2);
-                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
-                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
-                        if (p.rice === 0) {
-                            let loss = Math.floor(p.population * 0.05);
-                            p.population = Math.max(1000, p.population - loss);
-                            if (p.factionId === PLAYER_ID) log(`【飢饉】${p.name}で飢えが発生...人口 - ${loss} `, 'danger');
-                        }
-                        if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
-                    }
-                    new Province(p.id).calculatePopulationGrowth();
-                });
+                // Supply Consumption (military upkeep)
+                militaryService.processSupplyConsumption();
+                // Seasonal Tax/Harvest + Population Growth
+                economyService.processSeasonalTax(this.model.month);
 
                 if (PLAYER_ID !== -1) {
                     const pCount = provinceRepository.byFaction(PLAYER_ID).length;
@@ -11571,49 +11917,9 @@
                 modalView.prepCommand('assign', busho, prepData); // Refresh the assign panel
             }
 
+            /** @deprecated Use new Officer(uid).reduceTroops(loss) instead */
             reduceTroops(c, loss) {
-                if (loss <= 0) return;
-                // Cap loss at current soldiers
-                if (loss >= c.soldiers) {
-                    c.soldiers = 0;
-                    c.troops.peasant = 0; c.troops.inf = 0; c.troops.cav = 0; c.troops.gun = 0; c.troops.bow = 0;
-                    return;
-                }
-
-                let total = c.soldiers;
-                let peas = c.troops.peasant || 0;
-                // Calc loss per type (proportional)
-                let lPeas = Math.floor(loss * (peas / total));
-                let lInf = Math.floor(loss * (c.troops.inf / total));
-                let lCav = Math.floor(loss * (c.troops.cav / total));
-                let lGun = Math.floor(loss * (c.troops.gun / total));
-                let lBow = Math.floor(loss * ((c.troops.bow || 0) / total));
-
-                // Remainder handling
-                let sum = lPeas + lInf + lCav + lGun + lBow;
-                let diff = loss - sum;
-
-                // Apply
-                c.troops.peasant = Math.max(0, peas - lPeas);
-                c.troops.inf = Math.max(0, c.troops.inf - lInf);
-                c.troops.cav = Math.max(0, c.troops.cav - lCav);
-                c.troops.gun = Math.max(0, c.troops.gun - lGun);
-                c.troops.bow = Math.max(0, (c.troops.bow || 0) - lBow);
-
-                // Force sync remainder to biggest group
-                if (diff > 0) {
-                    let groups = [
-                        { key: 'peasant', val: c.troops.peasant },
-                        { key: 'inf', val: c.troops.inf },
-                        { key: 'cav', val: c.troops.cav },
-                        { key: 'gun', val: c.troops.gun },
-                        { key: 'bow', val: c.troops.bow || 0 }
-                    ].sort((a, b) => b.val - a.val);
-                    c.troops[groups[0].key] = Math.max(0, c.troops[groups[0].key] - diff);
-                }
-
-                // Recalc total
-                c.soldiers = (c.troops.peasant || 0) + c.troops.inf + c.troops.cav + c.troops.gun + (c.troops.bow || 0);
+                new Officer(c.uid).reduceTroops(loss);
             }
 
             execute() {
@@ -11666,281 +11972,115 @@
                     log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'search') {
-                    if (p.gold < CONFIG.ACTION_COST.SEARCH) { alert("資金が足りません。"); return; }
-                    p.gold -= CONFIG.ACTION_COST.SEARCH;
+                    let prov = new Province(p.id);
+                    let result = prov.search(busho);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-
-                    // Find undiscovered bushos in this province
-                    const hiddenBushos = officerRepository.byProvince(p.id).filter(c => c.age >= 15 && !c.isDiscovered);
-
-                    // Base chance is 20% + up to 60% based on intelligence
-                    const successRate = CONFIG.EVENTS.SEARCH_BASE_RATE + (busho.int / 100) * CONFIG.EVENTS.SEARCH_INT_BONUS;
-
-                    if (hiddenBushos.length > 0 && Math.random() < successRate) {
-                        // Pick a random hidden busho
-                        const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
-                        found.isDiscovered = true;
-                        log(`${busho.name}が未発見の武将【${found.name}】を見出しました！（浪人として滞在します）`, 'success');
+                    if (result.found) {
+                        log(`${busho.name}が未発見の武将【${result.found.name}】を見出しました！（浪人として滞在します）`, 'success');
                     } else {
                         log(`${busho.name}が尋出を行いましたが、怪しい人物は見つかりませんでした...（金-10）`, 'info');
                     }
                 }
                 else if (this.uiState.pendingCommand === 'recruit') {
                     let isPeasant = this.uiState.recruitType === 'peasant';
-                    // Wartime cost penalty: 2x gold
                     let isWartime = officerRepository.inBattle(busho);
-                    let baseGoldPerUnit = isPeasant ? CONFIG.ACTION_COST.RECRUIT_PEASANT : CONFIG.ACTION_COST.RECRUIT_ASHIGARU;
-                    let goldMultiplier = isWartime ? baseGoldPerUnit * CONFIG.BATTLE.WARTIME_COST_MULT : baseGoldPerUnit;
-                    const cost = val * goldMultiplier;
-                    const popCost = val * CONFIG.ACTION_COST.RECRUIT_POP;
-
-                    let currentSoldiers = new Province(p.id).clanCommanders(p.factionId).reduce((s, c) => s + c.soldiers, 0);
-                    let cap = isWartime ? Math.floor(p.power * 2 / 3) : p.power * 2;
-                    if (currentSoldiers + val > cap) { alert(`兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}`); return; }
-                    if (p.gold < cost) { alert(`金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})`); return; }
-                    if (p.population < popCost) { alert(`人口不足(必要${popCost})`); return; }
-
-                    p.gold -= cost;
-                    p.population -= popCost;
-                    // Blend troop loyalty: new recruits get loyalty from civil_loyalty
-                    let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
-                    let oldSoldiers = busho.soldiers;
-                    let oldMorale = busho.morale || 50;
-
-                    if (isPeasant) {
-                        busho.troops.peasant = (busho.troops.peasant || 0) + val;
-                    } else {
-                        busho.troops.inf += val;
-                    }
-                    busho.soldiers += val;
-                    // Weighted average of existing troop loyalty and new recruit loyalty
-                    busho.morale = Math.round((oldSoldiers * oldMorale + val * newRecMorale) / busho.soldiers);
-
-                    // Loyalty Penalty
-                    let totalSoldiersNew = currentSoldiers + val;
-                    let militaryPop = totalSoldiersNew * 100;
-                    let ratio = militaryPop / (p.population || 1);
-                    let loyaltyDrop = Math.ceil(ratio * 15);
-                    p.civil_loyalty = Math.max(0, p.civil_loyalty - loyaltyDrop);
-
+                    let officer = new Officer(busho.uid);
+                    let result = officer.recruit(val, isPeasant, p, isWartime);
+                    if (result.error) { alert(result.error); return; }
                     let typeLabel = isPeasant ? '農兵' : '足軽';
                     busho.acted = true;
-                    log(`${busho.name}: ${typeLabel}徴兵${val} (金-${strKan(cost)} 人-${popCost} 民忠-${loyaltyDrop} 兵忠${busho.morale})`, 'success');
+                    log(`${busho.name}: ${typeLabel}徴兵${val} (金-${strKan(result.cost)} 人-${result.popCost} 民忠-${result.loyaltyDrop} 兵忠${result.morale})`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'disband') {
-                    if (val > busho.soldiers) { alert("兵数が足りません"); return; }
-
-                    // Reduce troops in order: Peasant -> Infantry -> Guns -> Cavalry
-                    let remainingDisband = val;
-                    let refundGuns = 0;
-                    let refundHorses = 0;
-
-                    // 0. Reduce Peasants first
-                    let peasReduce = Math.min(remainingDisband, busho.troops.peasant || 0);
-                    busho.troops.peasant = (busho.troops.peasant || 0) - peasReduce;
-                    remainingDisband -= peasReduce;
-
-                    // 1. Reduce Infantry
-                    let infReduce = Math.min(remainingDisband, busho.troops.inf);
-                    busho.troops.inf -= infReduce;
-                    remainingDisband -= infReduce;
-
-                    // 2. Reduce Guns (Refund Stock)
-                    if (remainingDisband > 0) {
-                        let gunReduce = Math.min(remainingDisband, busho.troops.gun);
-                        busho.troops.gun -= gunReduce;
-                        refundGuns = gunReduce;
-                        remainingDisband -= gunReduce;
-                    }
-
-                    // 3. Reduce Cavalry (Refund Stock)
-                    if (remainingDisband > 0) {
-                        let cavReduce = Math.min(remainingDisband, busho.troops.cav);
-                        busho.troops.cav -= cavReduce;
-                        refundHorses = cavReduce;
-                        remainingDisband -= cavReduce;
-                    }
-
-                    // Refund Stock
-                    if (refundGuns > 0) {
-                        p.guns = (p.guns || 0) + refundGuns;
-                    }
-                    if (refundHorses > 0) {
-                        p.horses = (p.horses || 0) + refundHorses;
-                    }
-
-                    busho.soldiers -= val;
-
-                    p.population += val * 100; // Return people (Pop cost was *100)
-                    p.civil_loyalty = Math.min(100, p.civil_loyalty + Math.ceil(val / 10));
-
+                    let officer = new Officer(busho.uid);
+                    let result = officer.disband(val, p);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 帰農${val} (人口 + ${val * 100}, 民忠回復)`, 'info');
                 }
-                else if (this.uiState.pendingCommand === 'buy_gun') {
-                    let cost = val * 8;
-                    if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
-                    p.gold -= cost;
-                    p.guns = (p.guns || 0) + val;
+                else if (this.uiState.pendingCommand === 'buy_gun' || this.uiState.pendingCommand === 'buy_bow' || this.uiState.pendingCommand === 'buy_horse') {
+                    let type = this.uiState.pendingCommand === 'buy_gun' ? 'gun' : this.uiState.pendingCommand === 'buy_bow' ? 'bow' : 'horse';
+                    let prov = new Province(p.id);
+                    let result = prov.buyEquipment(type, val);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 鉄砲${val} 丁を購入(金 - ${strKan(cost)}貫, 在庫${p.guns})`, 'trade');
-                }
-                else if (this.uiState.pendingCommand === 'buy_bow') {
-                    let cost = val * 3;
-                    if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
-                    p.gold -= cost;
-                    p.bows = (p.bows || 0) + val;
-                    busho.acted = true;
-                    log(`${busho.name}: 弓矢${val} 張を購入(金 - ${strKan(cost)}貫, 在庫${p.bows})`, 'trade');
-                }
-                else if (this.uiState.pendingCommand === 'buy_horse') {
-                    let cost = val * 5;
-                    if (p.gold < cost) { alert(`資金不足(必要${cost})`); return; }
-                    p.gold -= cost;
-                    p.horses = (p.horses || 0) + val;
-                    busho.acted = true;
-                    log(`${busho.name}: 騎馬${val} 頭を購入(金 - ${strKan(cost)}貫, 在庫${p.horses})`, 'trade');
+                    log(`${busho.name}: ${result.label}${val} ${result.unit}を購入(金 - ${strKan(result.cost)}貫, 在庫${result.stock})`, 'trade');
                 }
                 else if (this.uiState.pendingCommand === 'equip') {
-                    let typeStr = (this.uiState.marketMode === 'horse') ? '騎馬' : (this.uiState.marketMode === 'gun') ? '鉄砲' : '弓兵';
-
-                    // Validate if user has enough Infantry
-                    if (val > busho.troops.inf) { alert("足軽が足りません"); return; }
-
-                    // Check Stock
-                    if (this.uiState.marketMode === 'horse') {
-                        if ((p.horses || 0) < val) { alert(`騎馬在庫が足りません(在庫${p.horses || 0})`); return; }
-                        p.horses -= val;
-                        busho.troops.cav += val;
-                    } else if (this.uiState.marketMode === 'gun') {
-                        if ((p.guns || 0) < val) { alert(`鉄砲在庫が足りません(在庫${p.guns || 0})`); return; }
-                        p.guns -= val;
-                        busho.troops.gun += val;
-                    } else if (this.uiState.marketMode === 'bow') {
-                        if ((p.bows || 0) < val) { alert(`弓矢在庫が足りません(在庫${p.bows || 0})`); return; }
-                        p.bows -= val;
-                        busho.troops.bow += val;
-                    }
-
-                    busho.troops.inf -= val;
+                    let officer = new Officer(busho.uid);
+                    let result = officer.equip(this.uiState.marketMode, val, p);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 足軽${val}名を${typeStr}隊に編成(在庫消費)`, 'trade');
+                    log(`${busho.name}: 足軽${val}名を${result.typeLabel}隊に編成(在庫消費)`, 'trade');
                 }
                 else if (this.uiState.pendingCommand === 'market') {
-                    if (this.uiState.marketMode === 'sell') {
-                        if (p.rice < val) return;
-                        // Rate logic depending on Commerce and Int
-                        let rate = modalView.getMarketRate(busho, p, 'sell');
-                        p.rice -= val;
-                        let gain = Math.floor(val * rate);
-                        p.gold += gain;
-                        busho.acted = true;
-                        log(`${busho.name}: 米${val} 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(gain)}貫 獲得`, 'trade');
+                    let mode = this.uiState.marketMode || 'sell';
+                    let rate = modalView.getMarketRate(busho, p, mode);
+                    let result = economyService.trade(p, mode, val, rate);
+                    if (result.error) { alert(result.error); return; }
+                    busho.acted = true;
+                    if (mode === 'sell') {
+                        log(`${busho.name}: 米${val} 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(result.gain)}貫 獲得`, 'trade');
                     } else {
-                        // Buy
-                        let rate = modalView.getMarketRate(busho, p, 'buy');
-                        let cost = Math.ceil(val * rate);
-                        if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
-                        p.gold -= cost;
-                        p.rice += val;
-                        busho.acted = true;
-                        log(`${busho.name}: 米${val} 購入(レート${rate.toFixed(2)}) < - 金 ${strKan(cost)}貫 支払`, 'trade');
+                        log(`${busho.name}: 米${val} 購入(レート${rate.toFixed(2)}) < - 金 ${strKan(result.cost)}貫 支払`, 'trade');
                     }
                 }
                 else if (this.uiState.pendingCommand === 'commerce') {
-                    let cost = val;
-                    if (p.gold < cost) { alert("金不足"); return; }
-                    let base = (busho.int / 10) * new Province(p.id).terrainEconomicMod('commerce');
-                    let popBonus = 1 + (p.population / 50000);
-                    let hidenBonus = 1 + ((p.hiden || 0) / 200); // Effect of Tech
-                    let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus);
-                    p.gold -= cost; p.commerce = p.commerce + gain; busho.acted = true;
-                    log(`${busho.name}: 商業発展(投資${cost}) 商値 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
-
+                    let prov = new Province(p.id);
+                    let result = prov.developCommerce(busho, val);
+                    if (result.error) { alert(result.error); return; }
+                    busho.acted = true;
+                    log(`${busho.name}: 商業発展(投資${val}) 商値 + ${result.gain} (秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'fortify') {
-                    if (p.gold < 40) { alert("金不足"); return; }
-                    let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
-                    p.gold -= CONFIG.ACTION_COST.FORTIFY; p.defense = Math.min(999, p.defense + gain); busho.acted = true;
-                    log(`${busho.name}: 普請実施 (城防御 + ${gain}, 金 - 40)`, 'success');
+                    let prov = new Province(p.id);
+                    let result = prov.fortify(busho);
+                    if (result.error) { alert(result.error); return; }
+                    busho.acted = true;
+                    log(`${busho.name}: 普請実施 (城防御 + ${result.gain}, 金 - 40)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'kufu') {
-                    const cost = 30;
-                    if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
-                    p.gold -= cost;
-
-                    let gain = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
-                    p.hiden = (p.hiden || 0) + gain;
-
+                    let prov = new Province(p.id);
+                    let result = prov.researchKufu(busho);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 工夫を実施 (秘伝 + ${gain}, 金 - ${strKan(cost)}貫)`, 'success');
+                    log(`${busho.name}: 工夫を実施 (秘伝 + ${result.gain}, 金 - ${strKan(result.cost)}貫)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'suiri') {
-                    const cost = 40;
-                    if (p.gold < cost) { alert(`金不足(必要${cost})`); return; }
-                    p.gold -= cost;
-
-                    let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                    let gain = Math.floor((Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
-                    p.kawayoke = (p.kawayoke || 0) + gain;
-
+                    let prov = new Province(p.id);
+                    let result = prov.buildSuiri(busho);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 水利工事を実施 (川除 + ${gain}, 金 - ${strKan(cost)}貫, 秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
+                    log(`${busho.name}: 水利工事を実施 (川除 + ${result.gain}, 金 - ${strKan(result.cost)}貫, 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'farm') {
-                    let cost = val;
-                    if (p.gold < cost) { alert("金不足"); return; }
-                    let base = (busho.int / 10) * new Province(p.id).terrainEconomicMod('farm');
-                    let popBonus = 1 + (p.population / 50000);
-                    let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                    let gain = Math.floor(base * popBonus * (cost / 20) * hidenBonus); // Scale with investment
-                    p.gold -= cost; p.power += gain; busho.acted = true;
-                    log(`${busho.name}: 開墾(投資${cost}) 石高 + ${gain} (秘伝効果:${hidenBonus.toFixed(2)}x)`, 'success');
+                    let prov = new Province(p.id);
+                    let result = prov.developFarm(busho, val);
+                    if (result.error) { alert(result.error); return; }
+                    busho.acted = true;
+                    log(`${busho.name}: 開墾(投資${val}) 石高 + ${result.gain} (秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'train') {
-                    if (p.gold < CONFIG.ACTION_COST.TRAIN) { alert("金不足"); return; }
-                    p.gold -= CONFIG.ACTION_COST.TRAIN;
-                    busho.war = Math.min(100, busho.war + 2);
-                    let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (busho.morale || 50) / 100)));
-                    busho.morale = Math.min(100, busho.morale + loyaltyBonus);
-                    busho.proficiency.inf = Math.min(100, busho.proficiency.inf + 2);
-                    busho.proficiency.cav = Math.min(100, busho.proficiency.cav + 2);
-                    busho.proficiency.gun = Math.min(100, busho.proficiency.gun + 2);
+                    let officer = new Officer(busho.uid);
+                    let result = officer.train(p);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 訓練実施(武力 / 兵忠+${loyaltyBonus} / 練度UP)`, 'success');
+                    log(`${busho.name}: 訓練実施(武力 / 兵忠+${result.loyaltyBonus} / 練度UP)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'charity') {
-                    if (p.rice < val) { alert("米不足"); return; }
-                    p.rice -= val;
-                    // Gain = 0.2 per unit. floor(val/5).
-                    let gain = Math.floor(val / 5);
-                    if (gain < 1 && val > 0) gain = 1; // Min 1
-
-                    // Bonus from Cha
-                    gain += Math.floor(busho.cha / 20);
-
-                    p.civil_loyalty = Math.min(100, p.civil_loyalty + gain);
+                    let prov = new Province(p.id);
+                    let result = prov.charity(busho, val);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 施しを実施(米${val}) 民忠 + ${gain} `, 'success');
+                    log(`${busho.name}: 施しを実施(米${val}) 民忠 + ${result.gain} `, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'reward') {
-                    if (p.gold < val) { alert("金不足"); return; }
-                    p.gold -= val;
-                    // Gain = val / 5
-                    let gain = Math.floor(val / 5);
-                    if (gain < 1 && val > 0) gain = 1;
-
-                    let daimyo = Clan.daimyoOf(p.factionId);
-                    if (daimyo) {
-                        new Officer(busho.uid).modRelation(daimyo.uid, gain);
-                        // Also boost slightly with player daimyo if player is NOT the faction leader?
-                        // But in this game Player = Faction Leader usually.
-                    }
-
-                    // Troop loyalty also increases from reward
-                    busho.morale = Math.min(100, (busho.morale || 50) + 3);
+                    let prov = new Province(p.id);
+                    let result = prov.giveReward(busho, val);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠+${gain} 兵忠+3`, 'success');
+                    log(`${busho.name}: 恩賞を賜り(金 ${strKan(val)}貫) 忠誠+${result.gain} 兵忠+3`, 'success');
                 }
 
                 this.mapView.render();
