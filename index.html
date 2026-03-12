@@ -5274,7 +5274,10 @@
                     return { cost, rate };
                 }
             }
+        }
 
+        // --- DiplomacyService ---
+        class DiplomacyService {
             /** Process vassal tribute payments */
             processVassalTributes() {
                 clanRepository.all.forEach(clan => {
@@ -5345,6 +5348,7 @@
 
         const militaryService = new MilitaryService();
         const economyService = new EconomyService();
+        const diplomacyService = new DiplomacyService();
 
 
         // === Game State (serializable data layer) ===
@@ -10028,8 +10032,8 @@
                 militaryService.processTroopMorale(this.model.month);
 
                 // Vassal Tribute + Independence
-                economyService.processVassalTributes();
-                economyService.processVassalIndependence(this.model.allianceService);
+                diplomacyService.processVassalTributes();
+                diplomacyService.processVassalIndependence(this.model.allianceService);
 
                 // Prepare Turn Order
                 let allFactions = [...new Set(provinceRepository.allRaw.map(p => p.factionId))];
