@@ -5253,7 +5253,6 @@
                         }
                         if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
-                    new Province(p.id).calculatePopulationGrowth();
                 });
             }
 
@@ -10125,8 +10124,10 @@
 
                 // Supply Consumption (military upkeep)
                 militaryService.processSupplyConsumption();
-                // Seasonal Tax/Harvest + Population Growth
+                // Seasonal Tax/Harvest
                 economyService.processSeasonalTax(this.model.month);
+                // Population Growth (independent of economy)
+                provinceRepository.allRaw.forEach(p => new Province(p.id).calculatePopulationGrowth());
 
                 if (PLAYER_ID !== -1) {
                     const pCount = provinceRepository.byFaction(PLAYER_ID).length;
@@ -11937,33 +11938,11 @@
                 if (officerRepository.inBattle(busho)) busho.wartimeActed = true;
 
                 if (this.uiState.pendingCommand === 'succession') {
-                    const oldDaimyo = Clan.daimyoOf(PLAYER_ID);
-                    const newDaimyo = busho;
-
-                    if (!oldDaimyo || newDaimyo === oldDaimyo) return; // Failsafe
-
-                    // 1. Swap Daimyo flags
-                    oldDaimyo.isDaimyo = false;
-                    newDaimyo.isDaimyo = true;
-                    newDaimyo.masterUid = null;
-
-                    // 2. Update faction registry
-                    let pClan = clanRepository.byId(PLAYER_ID);
-                    if (pClan) {
-                        pClan.data.daimyoUid = newDaimyo.uid;
-                        pClan.name = newDaimyo.name + "家";
-                    }
-
-                    // 3. Only reassign direct subordinates of old daimyo
-                    oldDaimyo.masterUid = newDaimyo.uid;
-                    officerRepository.byFaction(PLAYER_ID).filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
-                        b.masterUid = newDaimyo.uid;
-                    });
-
-                    newDaimyo.acted = true;
-                    log(`【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
-
-                    // Close modal and refresh UI completely
+                    let clan = clanRepository.byId(PLAYER_ID);
+                    let officer = new Officer(busho.uid);
+                    if (!clan || !clan.succeedDaimyo(officer)) return;
+                    busho.acted = true;
+                    log(`【家督譲渡】当主が隠居し、${busho.name}に家督を譲りました！`, 'history');
                     this.sidebarView.clearExecutionPanel();
                 }
                 else if (this.uiState.pendingCommand === 'hire') {
