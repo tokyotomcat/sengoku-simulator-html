@@ -5472,10 +5472,10 @@
 
             initGame() {
                 world.init();
-                world.spyRepository = new SpyRepository(world);
-                world.warRepository = new WarRepository(world);
-                world.allianceRepository = new AllianceRepository(world);
-                world.mailRepository = new MailRepository(world);
+                world.spyService = new SpyService(world);
+                world.warService = new WarService(world);
+                world.allianceService = new AllianceService(world);
+                world.mailService = new MailService(world);
                 mapView.renderFactionSelect();
             }
 
@@ -5659,10 +5659,10 @@
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
 
-                    this.spyRepository = new SpyRepository(this);
-                    this.warRepository = new WarRepository(this);
-                    this.allianceRepository = new AllianceRepository(this);
-                    this.mailRepository = new MailRepository(this);
+                    this.spyService = new SpyService(this);
+                    this.warService = new WarService(this);
+                    this.allianceService = new AllianceService(this);
+                    this.mailService = new MailService(this);
                     mapView.render();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
                     backupState = null; // clear backup on success
@@ -6682,7 +6682,7 @@
 
 
 
-        class SpyRepository {
+        class SpyService {
             constructor(world) { this.world = world; }
 
             deploy(targetProvinceId, factionId) {
@@ -6733,7 +6733,7 @@
             }
         }
 
-        class WarRepository {
+        class WarService {
             constructor(world) { this.world = world; }
 
             addPending(battleData) {
@@ -6800,7 +6800,7 @@
             }
         }
 
-        class AllianceRepository {
+        class AllianceService {
             constructor(world) { this.world = world; }
 
             form(factionId1, factionId2) {
@@ -6845,7 +6845,7 @@
             }
         }
 
-        class MailRepository {
+        class MailService {
             constructor(world) { this.world = world; }
 
             send(fromFactionId, toFactionId, message) {
