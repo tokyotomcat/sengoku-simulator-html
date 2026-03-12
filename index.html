@@ -5472,10 +5472,10 @@
 
             initGame() {
                 world.init();
-                world.spyManager = new SpyManager(world);
-                world.warManager = new WarManager(world);
-                world.allianceManager = new AllianceManager(world);
-                world.mailboxManager = new MailboxManager(world);
+                world.spyRepository = new SpyRepository(world);
+                world.warRepository = new WarRepository(world);
+                world.allianceRepository = new AllianceRepository(world);
+                world.mailRepository = new MailRepository(world);
                 mapView.renderFactionSelect();
             }
 
@@ -5659,10 +5659,10 @@
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
 
-                    this.spyManager = new SpyManager(this);
-                    this.warManager = new WarManager(this);
-                    this.allianceManager = new AllianceManager(this);
-                    this.mailboxManager = new MailboxManager(this);
+                    this.spyRepository = new SpyRepository(this);
+                    this.warRepository = new WarRepository(this);
+                    this.allianceRepository = new AllianceRepository(this);
+                    this.mailRepository = new MailRepository(this);
                     mapView.render();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
                     backupState = null; // clear backup on success
@@ -6682,7 +6682,7 @@
 
 
 
-        class SpyManager {
+        class SpyRepository {
             constructor(world) { this.world = world; }
 
             deploy(targetProvinceId, factionId) {
@@ -6731,14 +6731,9 @@
                 }
                 return false;
             }
-
-            detectEnemy(provinceId, intScore) {
-                let detectChance = Math.min(80, 20 + intScore * 0.5);
-                return Math.random() * 100 < detectChance;
-            }
         }
 
-        class WarManager {
+        class WarRepository {
             constructor(world) { this.world = world; }
 
             addPending(battleData) {
@@ -6805,7 +6800,7 @@
             }
         }
 
-        class AllianceManager {
+        class AllianceRepository {
             constructor(world) { this.world = world; }
 
             form(factionId1, factionId2) {
@@ -6850,7 +6845,7 @@
             }
         }
 
-        class MailboxManager {
+        class MailRepository {
             constructor(world) { this.world = world; }
 
             send(fromFactionId, toFactionId, message) {
