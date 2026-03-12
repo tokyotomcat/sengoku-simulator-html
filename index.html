@@ -5472,10 +5472,14 @@
 
             initGame() {
                 world.init();
-                world.spyService = new SpyService(world);
-                world.warService = new WarService(world);
-                world.allianceService = new AllianceService(world);
-                world.mailService = new MailService(world);
+                const spyRepo = new SpyRepository(world);
+                const warRepo = new WarRepository(world);
+                const allianceRepo = new AllianceRepository(world);
+                const mailRepo = new MailRepository(world);
+                world.spyService = new SpyService(spyRepo);
+                world.warService = new WarService(warRepo);
+                world.allianceService = new AllianceService(allianceRepo, world);
+                world.mailService = new MailService(mailRepo);
                 mapView.renderFactionSelect();
             }
 
@@ -5659,10 +5663,14 @@
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
 
-                    this.spyService = new SpyService(this);
-                    this.warService = new WarService(this);
-                    this.allianceService = new AllianceService(this);
-                    this.mailService = new MailService(this);
+                    const spyRepo = new SpyRepository(this);
+                    const warRepo = new WarRepository(this);
+                    const allianceRepo = new AllianceRepository(this);
+                    const mailRepo = new MailRepository(this);
+                    this.spyService = new SpyService(spyRepo);
+                    this.warService = new WarService(warRepo);
+                    this.allianceService = new AllianceService(allianceRepo, this);
+                    this.mailService = new MailService(mailRepo);
                     mapView.render();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
                     backupState = null; // clear backup on success
@@ -6682,216 +6690,290 @@
 
 
 
-        class SpyService {
+        // ====================== Domain Repositories ======================
+
+        class SpyRepository {
             constructor(world) { this.world = world; }
 
-            deploy(targetProvinceId, factionId) {
+            /** @returns {Spy|null} */
+            find(provinceId) {
+                const data = this.world.spies ? this.world.spies[provinceId] : null;
+                return data ? new Spy(data, provinceId) : null;
+            }
+
+            /** @returns {Spy[]} All player spies */
+            findAll() {
+                if (!this.world.spies) return [];
+                return Object.entries(this.world.spies).map(([pid, d]) => new Spy(d, parseInt(pid)));
+            }
+
+            /** Save a Spy entity to the store */
+            save(spy) {
                 if (!this.world.spies) this.world.spies = {};
-                this.world.spies[targetProvinceId] = { factionId, cost: 5, turnsActive: 0 };
+                this.world.spies[spy.targetProvinceId] = spy.data;
             }
 
-            recall(targetProvinceId) {
-                if (this.world.spies && this.world.spies[targetProvinceId]) {
-                    delete this.world.spies[targetProvinceId];
-                    return true;
-                }
-                return false;
+            /** Delete a spy by province ID */
+            delete(provinceId) {
+                if (this.world.spies) delete this.world.spies[provinceId];
             }
 
-            hasSpy(provinceId) {
-                return !!(this.world.spies && this.world.spies[provinceId]);
+            /** @returns {Spy|null} */
+            findEnemy(provinceId) {
+                const data = this.world.enemySpies ? this.world.enemySpies[provinceId] : null;
+                return data ? new Spy(data, provinceId) : null;
             }
 
-            getSpy(provinceId) {
-                return this.world.spies ? this.world.spies[provinceId] : null;
+            /** @returns {Spy[]} All enemy spies */
+            findAllEnemy() {
+                if (!this.world.enemySpies) return [];
+                return Object.entries(this.world.enemySpies).map(([pid, d]) => new Spy(d, parseInt(pid)));
             }
 
-            getAll() {
-                return this.world.spies ? Object.entries(this.world.spies) : [];
-            }
-
-            // Enemy spies
-            hasEnemySpy(provinceId) {
-                return !!(this.world.enemySpies && this.world.enemySpies[provinceId]);
-            }
-
-            getEnemySpy(provinceId) {
-                return this.world.enemySpies ? this.world.enemySpies[provinceId] : null;
-            }
-
-            deployEnemy(targetProvinceId, factionId, bushoName) {
+            saveEnemy(spy) {
                 if (!this.world.enemySpies) this.world.enemySpies = {};
-                this.world.enemySpies[targetProvinceId] = { factionId, cost: 5, turnsActive: 0, bushoName };
+                this.world.enemySpies[spy.targetProvinceId] = spy.data;
             }
 
-            removeEnemy(provinceId) {
-                if (this.world.enemySpies && this.world.enemySpies[provinceId]) {
-                    delete this.world.enemySpies[provinceId];
-                    return true;
-                }
-                return false;
+            deleteEnemy(provinceId) {
+                if (this.world.enemySpies) delete this.world.enemySpies[provinceId];
             }
         }
 
-        class WarService {
+        class WarRepository {
             constructor(world) { this.world = world; }
 
-            addPending(battleData) {
+            /** @returns {War[]} All pending battles */
+            findAllPending() {
+                return (this.world.pendingBattles || []).map(d => new War(d));
+            }
+
+            /** @returns {War|null} Pending battle targeting a province */
+            findPendingByTarget(provinceId) {
+                const data = (this.world.pendingBattles || []).find(b => b.targetProvince && b.targetProvince.id === provinceId);
+                return data ? new War(data) : null;
+            }
+
+            savePending(war) {
                 if (!this.world.pendingBattles) this.world.pendingBattles = [];
-                this.world.pendingBattles.push(battleData);
+                this.world.pendingBattles.push(war.data);
             }
 
-            hasPending() {
-                return !!(this.world.pendingBattles && this.world.pendingBattles.length > 0);
-            }
-
-            getPendingBattles() {
-                return this.world.pendingBattles || [];
+            replacePending(wars) {
+                this.world.pendingBattles = wars.map(w => w instanceof War ? w.data : w);
             }
 
             clearPending() {
                 this.world.pendingBattles = [];
             }
 
+            /** @returns {War[]} All active wars */
+            findAllActive() {
+                return (this.world.activeWars || []).map(d => new War(d));
+            }
+
+            saveActive(war) {
+                if (!this.world.activeWars) this.world.activeWars = [];
+                this.world.activeWars.push(war.data);
+            }
+
+            clearActive() {
+                this.world.activeWars = [];
+            }
+        }
+
+        class AllianceRepository {
+            constructor(world) { this.world = world; }
+
+            /** @returns {Alliance[]} All alliances */
+            findAll() {
+                return (this.world.alliances || []).map(d => new Alliance(d));
+            }
+
+            /** @returns {Alliance|null} Find alliance between two clans */
+            findBetween(clanId1, clanId2) {
+                const data = (this.world.alliances || []).find(a =>
+                    (a.f1 == clanId1 && a.f2 == clanId2) || (a.f1 == clanId2 && a.f2 == clanId1)
+                );
+                return data ? new Alliance(data) : null;
+            }
+
+            /** @returns {Alliance[]} All alliances involving a clan */
+            findByClan(clanId) {
+                return (this.world.alliances || []).filter(a => a.f1 == clanId || a.f2 == clanId).map(d => new Alliance(d));
+            }
+
+            save(alliance) {
+                if (!this.world.alliances) this.world.alliances = [];
+                this.world.alliances.push(alliance.data);
+            }
+
+            delete(clanId1, clanId2) {
+                if (this.world.alliances) {
+                    this.world.alliances = this.world.alliances.filter(a =>
+                        !((a.f1 == clanId1 && a.f2 == clanId2) || (a.f1 == clanId2 && a.f2 == clanId1))
+                    );
+                }
+            }
+        }
+
+        class MailRepository {
+            constructor(world) { this.world = world; }
+
+            /** @returns {Mail[]} All messages for a clan */
+            findByClan(clanId) {
+                const faction = this.world.factions[clanId];
+                if (!faction || !faction.inbox) return [];
+                return faction.inbox.map(d => new Mail(d));
+            }
+
+            save(clanId, mail) {
+                if (!this.world.factions[clanId]) return;
+                if (!this.world.factions[clanId].inbox) this.world.factions[clanId].inbox = [];
+                this.world.factions[clanId].inbox.push(mail.data);
+            }
+
+            clear(clanId) {
+                if (this.world.factions[clanId]) {
+                    this.world.factions[clanId].inbox = [];
+                }
+            }
+        }
+
+        // ====================== Domain Services ======================
+
+        class SpyService {
+            constructor(repo) { this.repo = repo; }
+
+            deploy(targetProvinceId, clanId) {
+                const spy = new Spy({ factionId: clanId, cost: 5, turnsActive: 0 }, targetProvinceId);
+                this.repo.save(spy);
+                return spy;
+            }
+
+            recall(targetProvinceId) {
+                const spy = this.repo.find(targetProvinceId);
+                if (!spy) return false;
+                this.repo.delete(targetProvinceId);
+                return true;
+            }
+
+            hasSpy(provinceId) { return !!this.repo.find(provinceId); }
+            getSpy(provinceId) { return this.repo.find(provinceId); }
+            getAll() { return this.repo.findAll(); }
+
+            // Enemy spies
+            hasEnemySpy(provinceId) { return !!this.repo.findEnemy(provinceId); }
+            getEnemySpy(provinceId) { return this.repo.findEnemy(provinceId); }
+
+            deployEnemy(targetProvinceId, clanId, bushoName) {
+                const spy = new Spy({ factionId: clanId, cost: 5, turnsActive: 0, bushoName }, targetProvinceId);
+                this.repo.saveEnemy(spy);
+                return spy;
+            }
+
+            removeEnemy(provinceId) {
+                const spy = this.repo.findEnemy(provinceId);
+                if (!spy) return false;
+                this.repo.deleteEnemy(provinceId);
+                return true;
+            }
+        }
+
+        class WarService {
+            constructor(repo) { this.repo = repo; }
+
+            addPending(battleData) {
+                this.repo.savePending(new War(battleData));
+            }
+
+            hasPending() { return this.repo.findAllPending().length > 0; }
+            getPendingBattles() { return this.repo.findAllPending(); }
+            clearPending() { this.repo.clearPending(); }
+
             setPending(battles) {
-                this.world.pendingBattles = battles;
+                this.repo.replacePending(battles);
             }
 
             isMarching(bushoUid) {
-                return !!(this.world.pendingBattles && this.world.pendingBattles.some(b => b.attackers.some(a => a.uid === bushoUid)));
+                return this.repo.findAllPending().some(w => w.hasAttacker(bushoUid));
             }
 
             isUnderAttack(provinceId) {
-                const pending = this.world.pendingBattles && this.world.pendingBattles.some(b => b.targetProvince.id === provinceId);
-                const active = this.world.activeWars && this.world.activeWars.some(w => w.targetProvinceId === provinceId);
+                const pending = !!this.repo.findPendingByTarget(provinceId);
+                const active = this.repo.findAllActive().some(w => w.targetProvinceId === provinceId);
                 return pending || active;
             }
 
             hasPendingForTarget(provinceId) {
-                return !!(this.world.pendingBattles && this.world.pendingBattles.some(b => b.targetProvince.id === provinceId));
+                return !!this.repo.findPendingByTarget(provinceId);
             }
 
             addActiveWar(warData) {
-                if (!this.world.activeWars) this.world.activeWars = [];
-                this.world.activeWars.push(warData);
+                this.repo.saveActive(new War(warData));
             }
 
-            getActiveWars() {
-                return this.world.activeWars || [];
-            }
-
-            hasActiveWars() {
-                return !!(this.world.activeWars && this.world.activeWars.length > 0);
-            }
-
-            clearActiveWars() {
-                this.world.activeWars = [];
-            }
+            getActiveWars() { return this.repo.findAllActive(); }
+            hasActiveWars() { return this.repo.findAllActive().length > 0; }
+            clearActiveWars() { this.repo.clearActive(); }
 
             isInBattle(bushoUid) {
                 if (this.isMarching(bushoUid)) return true;
-                if (this.world.pendingBattles && this.world.pendingBattles.some(b =>
-                    b.targetProvince && new Province(b.targetProvince.id).commanders.some(c => c.uid === bushoUid)
+                if (this.repo.findAllPending().some(w =>
+                    w.targetProvince && new Province(w.targetProvince.id).commanders.some(c => c.uid === bushoUid)
                 )) return true;
-                if (this.world.activeWars && this.world.activeWars.some(w =>
-                    w.units && w.units.some(u => u.bushoUid === bushoUid)
-                )) return true;
+                if (this.repo.findAllActive().some(w => w.hasUnit(bushoUid))) return true;
                 return false;
             }
         }
 
         class AllianceService {
-            constructor(world) { this.world = world; }
+            constructor(repo, world) { this.repo = repo; this.world = world; }
 
-            form(factionId1, factionId2) {
-                if (!this.world.alliances) this.world.alliances = [];
-                // Avoid duplicates
-                if (this.exists(factionId1, factionId2)) return;
-                this.world.alliances.push({ f1: factionId1, f2: factionId2 });
+            form(clanId1, clanId2) {
+                if (this.exists(clanId1, clanId2)) return;
+                const alliance = new Alliance({ f1: clanId1, f2: clanId2 });
+                this.repo.save(alliance);
                 // Update province allies arrays
                 this.world.provinces.forEach(p => {
-                    if (p.factionId === factionId1 && !p.allies.includes(factionId2)) p.allies.push(factionId2);
-                    if (p.factionId === factionId2 && !p.allies.includes(factionId1)) p.allies.push(factionId1);
+                    if (p.factionId === clanId1 && !p.allies.includes(clanId2)) p.allies.push(clanId2);
+                    if (p.factionId === clanId2 && !p.allies.includes(clanId1)) p.allies.push(clanId1);
                 });
             }
 
-            dissolve(factionId1, factionId2) {
-                if (this.world.alliances) {
-                    this.world.alliances = this.world.alliances.filter(a =>
-                        !((a.f1 == factionId1 && a.f2 == factionId2) || (a.f1 == factionId2 && a.f2 == factionId1))
-                    );
-                }
+            dissolve(clanId1, clanId2) {
+                this.repo.delete(clanId1, clanId2);
                 this.world.provinces.forEach(p => {
-                    if (p.factionId == factionId1) p.allies = p.allies.filter(id => id != factionId2);
-                    if (p.factionId == factionId2) p.allies = p.allies.filter(id => id != factionId1);
+                    if (p.factionId == clanId1) p.allies = p.allies.filter(id => id != clanId2);
+                    if (p.factionId == clanId2) p.allies = p.allies.filter(id => id != clanId1);
                 });
             }
 
-            exists(factionId1, factionId2) {
-                if (!this.world.alliances) return false;
-                return this.world.alliances.some(a =>
-                    (a.f1 == factionId1 && a.f2 == factionId2) || (a.f1 == factionId2 && a.f2 == factionId1)
-                );
+            exists(clanId1, clanId2) { return !!this.repo.findBetween(clanId1, clanId2); }
+
+            isAlly(clanId1, clanId2) {
+                let p1 = this.world.provinces.find(p => p.factionId === clanId1);
+                return p1 && p1.allies.includes(clanId2);
             }
 
-            isAlly(factionId1, factionId2) {
-                let p1 = this.world.provinces.find(p => p.factionId === factionId1);
-                return p1 && p1.allies.includes(factionId2);
-            }
-
-            getAlliesOf(factionId) {
-                let p = this.world.provinces.find(pp => pp.factionId === factionId);
+            getAlliesOf(clanId) {
+                let p = this.world.provinces.find(pp => pp.factionId === clanId);
                 return p ? p.allies || [] : [];
             }
         }
 
         class MailService {
-            constructor(world) { this.world = world; }
+            constructor(repo) { this.repo = repo; }
 
-            send(fromFactionId, toFactionId, message) {
-                if (!this.world.factions[toFactionId]) return;
-                if (!this.world.factions[toFactionId].inbox) this.world.factions[toFactionId].inbox = [];
-                this.world.factions[toFactionId].inbox.push({
-                    from: fromFactionId,
-                    ...message
-                });
+            send(fromClanId, toClanId, message) {
+                const mail = new Mail({ from: fromClanId, ...message });
+                this.repo.save(toClanId, mail);
+                return mail;
             }
 
-            getInbox(factionId) {
-                if (!this.world.factions[factionId]) return [];
-                return this.world.factions[factionId].inbox || [];
-            }
-
-            clearInbox(factionId) {
-                if (this.world.factions[factionId]) {
-                    this.world.factions[factionId].inbox = [];
-                }
-            }
-
-            hasMessages(factionId) {
-                return this.getInbox(factionId).length > 0;
-            }
-
-            migrateOldFormat() {
-                // Migrate from old world.playerInbox / world.mailbox to per-faction inbox
-                if (this.world.playerInbox && this.world.playerInbox.length > 0) {
-                    if (this.world.factions[PLAYER_ID]) {
-                        if (!this.world.factions[PLAYER_ID].inbox) this.world.factions[PLAYER_ID].inbox = [];
-                        this.world.factions[PLAYER_ID].inbox.push(...this.world.playerInbox);
-                    }
-                }
-                delete this.world.playerInbox;
-                if (this.world.mailbox && this.world.mailbox.length > 0) {
-                    this.world.mailbox.forEach(mail => {
-                        let toFid = mail.to;
-                        if (toFid != null && this.world.factions[toFid]) {
-                            if (!this.world.factions[toFid].inbox) this.world.factions[toFid].inbox = [];
-                            this.world.factions[toFid].inbox.push(mail);
-                        }
-                    });
-                }
-                delete this.world.mailbox;
-            }
+            getInbox(clanId) { return this.repo.findByClan(clanId); }
+            clearInbox(clanId) { this.repo.clear(clanId); }
+            hasMessages(clanId) { return this.repo.findByClan(clanId).length > 0; }
         }
 
         class ProvinceInfoComponent extends Component {
