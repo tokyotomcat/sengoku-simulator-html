@@ -5109,10 +5109,11 @@
                 if (!busho || busho.status !== 'alive') return false;
                 let uid = busho.uid;
                 let loc = busho.location;
-                if (world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === uid))) return true;
-                if (world.pendingBattles && world.pendingBattles.some(b =>
-                    b.targetProvince.id === loc && b.targetProvince.factionId === busho.factionId
-                )) return true;
+                if (world.warService && world.warService.isMarching(uid)) return true;
+                if (world.warService && world.warService.hasPendingForTarget(loc)) {
+                    let pb = world.warService.getPendingBattles().find(w => w.targetProvinceId === loc);
+                    if (pb && pb.targetProvince.factionId === busho.factionId) return true;
+                }
                 if (world.activeWars && world.activeWars.some(w =>
                     w.units.some(u => u.bushoUid === uid) ||
                     (w.castleAdvisorUids || []).includes(uid) ||
@@ -6104,15 +6105,7 @@
             // --- Private helpers ---
 
             _removeAlliance(clan1, clan2) {
-                if (world.alliances) {
-                    world.alliances = world.alliances.filter(a =>
-                        !((a.f1 == clan1.id && a.f2 == clan2.id) || (a.f1 == clan2.id && a.f2 == clan1.id))
-                    );
-                }
-                provinceRepository.all.forEach(p => {
-                    if (p.clanId == clan1.id) p.allies = p.allies.filter(id => id != clan2.id);
-                    if (p.clanId == clan2.id) p.allies = p.allies.filter(id => id != clan1.id);
-                });
+                world.allianceService.dissolve(clan1.id, clan2.id);
             }
 
             _defectOfficer(officer, inheritedName) {
@@ -6930,15 +6923,26 @@
         class AllianceService {
             constructor(repo, world) { this.repo = repo; this.world = world; }
 
-            form(clanId1, clanId2) {
+            form(clanId1, clanId2, duration, expires) {
                 if (this.exists(clanId1, clanId2)) return;
-                const alliance = new Alliance({ f1: clanId1, f2: clanId2 });
+                const data = { f1: clanId1, f2: clanId2 };
+                if (duration != null) data.duration = duration;
+                if (expires != null) data.expires = expires;
+                const alliance = new Alliance(data);
                 this.repo.save(alliance);
                 // Update province allies arrays
                 this.world.provinces.forEach(p => {
                     if (p.factionId === clanId1 && !p.allies.includes(clanId2)) p.allies.push(clanId2);
                     if (p.factionId === clanId2 && !p.allies.includes(clanId1)) p.allies.push(clanId1);
                 });
+            }
+
+            /** Expire alliances past their duration. Returns expired Alliance entities. */
+            expireAlliances(currentYear, currentMonth) {
+                const all = this.repo.findAll();
+                const expired = all.filter(a => a.expires > 0 && a.isExpired(currentYear, currentMonth));
+                expired.forEach(a => this.dissolve(a.lhs, a.rhs));
+                return expired;
             }
 
             dissolve(clanId1, clanId2) {
@@ -6987,7 +6991,7 @@
                 const cmdrs = new Province(p.id).commanders;
                 const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
                 const fName = world.factions[p.factionId] ? world.factions[p.factionId].name : '?';
-                const hasSpy = world.spies && world.spies[p.id];
+                const hasSpy = world.spyService.hasSpy(p.id);
 
                 // Vassal tag
                 let vassalTag = '';
@@ -7047,24 +7051,24 @@
             onToggleList = null;  // () => void
 
             render() {
-                const spyEntries = world.spies ? Object.entries(world.spies) : [];
-                if (spyEntries.length === 0) { this._container.style.display = 'none'; return; }
+                const spies = world.spyService.getAll();
+                if (spies.length === 0) { this._container.style.display = 'none'; return; }
                 this._container.style.display = 'block';
 
-                let totalUpkeep = spyEntries.reduce((sum, [_, s]) => sum + (s.cost || 5), 0);
+                let totalUpkeep = spies.reduce((sum, s) => sum + s.cost, 0);
                 let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" data-action="toggle-spy-list">
-                    <span>\ud83d\udd75\ufe0f 密偵活動中: <b>${spyEntries.length}</b></span>
+                    <span>🕵️ 密偵活動中: <b>${spies.length}</b></span>
                     <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
                 </div>`;
                 if (world.showSpyList) {
                     html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
-                    spyEntries.forEach(([provId, spy]) => {
-                        const p = world.provinces.find(pp => pp.id == provId);
-                        const pName = p ? p.name : `国${provId}`;
+                    spies.forEach(spy => {
+                        const p = world.provinces.find(pp => pp.id == spy.targetProvinceId);
+                        const pName = p ? p.name : `国${spy.targetProvinceId}`;
                         const fName = p && p.factionId != null && world.factions[p.factionId] ? new Clan(p.factionId).name : '不明';
                         html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
                             <span>${pName} <small style="color:#777">(${fName})</small></span>
-                            <span style="color:#9b59b6">${spy.turnsActive || 0}月</span>
+                            <span style="color:#9b59b6">${spy.turnsActive}月</span>
                         </div>`;
                     });
                     html += '</div>';
@@ -7103,7 +7107,7 @@
                     if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
 
                     let badges = '';
-                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                    let isMarching = world.warService.isMarching(c.uid);
                     if (c.isDaimyo) badges += '👑';
                     if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
                     else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
@@ -7314,7 +7318,7 @@
                     if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
 
                     let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
-                    let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                    let isMarching = world.warService.isMarching(c.uid);
 
                     if (c.factionId == null) {
                         nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
@@ -8136,7 +8140,7 @@
                         <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span></div>`;
                     html += `<div class="cmd-btn" data-diplo-action="alliance" data-target-id="${targetProvince.id}">
                         <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span></div>`;
-                    const hasSpy = world.spies && world.spies[targetProvince.id];
+                    const hasSpy = world.spyService.hasSpy(targetProvince.id);
                     if (hasSpy) {
                         html += `<div class="cmd-btn" data-spy-action="recall" data-target-id="${targetProvince.id}">
                             <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span></div>`;
@@ -8801,7 +8805,7 @@
                     let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
 
                     let battleIcon = "";
-                    if (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) {
+                    if (world.warService.hasPendingForTarget(p.id)) {
                         battleIcon = "<span style='color:#e74c3c; animation:pulse 1s infinite;'>⚔️</span>";
                     }
 
@@ -8810,7 +8814,7 @@
                     let mapStats = `石${p.power} 商${p.commerce}`;
                     if (p.factionId !== PLAYER_ID) {
                         const intel = world.getIntelLevel(p.id);
-                        if (world.spies && world.spies[p.id]) {
+                        if (world.spyService.hasSpy(p.id)) {
                             spyIcon = "<span style='font-size:0.7em;'>🕵️</span>";
                             div.style.boxShadow = '0 0 4px #9b59b6';
                         }
@@ -9022,9 +9026,9 @@
                 const panel = this._getPanel();
 
                 // Check if marching (in pendingBattles)
-                let isMarching = world.pendingBattles && world.pendingBattles.some(b => b.attackers.some(a => a.uid === busho.uid));
+                let isMarching = world.warService.isMarching(busho.uid);
                 // Check if province is under attack
-                let isUnderAttack = (world.pendingBattles && world.pendingBattles.some(b => b.targetProvince.id === p.id)) || (world.activeWars && world.activeWars.some(w => w.targetProvinceId === p.id));
+                let isUnderAttack = world.warService.isUnderAttack(p.id);
                 // Check if busho is in a province that belongs to their faction
                 let isInOwnTerritory = p.factionId === busho.factionId;
 
@@ -9364,18 +9368,7 @@
                     }
                     if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
                         faction.parentFactionId = null;
-                        if (this.model.alliances) {
-                            this.model.alliances = this.model.alliances.filter(a => {
-                                if ((a.f1 == fid && a.f2 == overlordId) || (a.f1 == overlordId && a.f2 == fid)) {
-                                    if (a.duration >= 9000) return false;
-                                }
-                                return true;
-                            });
-                            this.model.provinces.forEach(p => {
-                                if (p.factionId == fid) p.allies = p.allies.filter(id => id != overlordId);
-                                if (p.factionId == overlordId) p.allies = p.allies.filter(id => id != fid);
-                            });
-                        }
+                        this.model.allianceService.dissolve(parseInt(fid), parseInt(overlordId));
                         new Officer(vassalDaimyo.uid).modRelation(overlordDaimyo.uid, CONFIG.DIPLOMACY.REL_VASSAL_REVOLT);
                         if (parseInt(overlordId) === PLAYER_ID) {
                             log(`⚠️【独立】${faction.name}が当家からの臣従を破棄し、独立しました！`, 'danger');
@@ -9449,9 +9442,9 @@
 
                 // Reset Action Flags
                 this.model.provinces.forEach(p => {
-                    let isUnderAttack = (this.model.pendingBattles && this.model.pendingBattles.some(b => b.targetProvince.id === p.id)) || (this.model.activeWars && this.model.activeWars.some(w => w.targetProvinceId === p.id));
+                    let isUnderAttack = this.model.warService.isUnderAttack(p.id);
                     new Province(p.id).commanders.forEach(c => {
-                        let isMarching = this.model.pendingBattles && this.model.pendingBattles.some(b => b.attackers.some(a => a.uid === c.uid));
+                        let isMarching = this.model.warService.isMarching(c.uid);
                         if (!isUnderAttack && !isMarching) {
                             c.acted = false;
                             c.wartimeActed = false;
@@ -10460,21 +10453,10 @@
                 });
 
                 // Check Alliance Expiry
-                if (this.model.alliances) {
-                    let currentTotal = this.model.year * 12 + this.model.month;
-                    this.model.alliances = this.model.alliances.filter(a => {
-                        if (a.expires <= currentTotal) {
-                            log(`【同盟満了】${new Clan(a.f1).name}と${new Clan(a.f2).name} の同盟が期限切れとなりました。`, 'info');
-                            // Remove from province allies list
-                            this.model.provinces.forEach(p => {
-                                if (p.factionId === a.f1) p.allies = p.allies.filter(id => id !== a.f2);
-                                if (p.factionId === a.f2) p.allies = p.allies.filter(id => id !== a.f1);
-                            });
-                            return false;
-                        }
-                        return true;
-                    });
-                }
+                const expired = this.model.allianceService.expireAlliances(this.model.year, this.model.month);
+                expired.forEach(a => {
+                    log(`【同盟満了】${new Clan(a.lhs).name}と${new Clan(a.rhs).name} の同盟が期限切れとなりました。`, 'info');
+                });
 
                 for (let p of this.model.provinces) {
                     let pCommanders = new Province(p.id).clanCommanders(p.factionId);
@@ -10695,13 +10677,8 @@
                 else if (mail.type === 'alliance_reply') {
                     if (mail.data.accepted) {
                         log(`[同盟締結] ${new Clan(fromFaction).name} と ${new Clan(toFaction).name} が同盟を結びました！`, 'success');
-                        if (!this.model.alliances) this.model.alliances = [];
                         let duration = 24;
-                        this.model.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: this.model.year * 12 + this.model.month + duration });
-                        this.model.provinces.forEach(p => {
-                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                        });
+                        this.model.allianceService.form(fromFaction, toFaction, duration, this.model.year * 12 + this.model.month + duration);
                     } else {
                         log(`[同盟拒否] ${new Clan(toFaction).name} は ${new Clan(fromFaction).name} の同盟打診を拒否しました。`, 'warning');
                     }
@@ -10731,12 +10708,7 @@
                         if (vassal) {
                             vassal.parentFactionId = toFaction;
                             log(`[臣従] ${new Clan(fromFaction).name} が ${new Clan(toFaction).name} に臣従しました！`, 'success');
-                            if (!this.model.alliances) this.model.alliances = [];
-                            this.model.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
-                            this.model.provinces.forEach(p => {
-                                if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                                if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                            });
+                            this.model.allianceService.form(fromFaction, toFaction, 9999, 99999);
                         }
                     } else {
                         log(`[臣従拒否] ${new Clan(fromFaction).name} は ${new Clan(toFaction).name} の臣従要求を拒否しました。`, 'warning');
@@ -10831,13 +10803,8 @@
                 } else if (mail.type === 'alliance_reply') {
                     if (mail.data.accepted) {
                         log(`[同盟締結] ${new Clan(fromFaction).name} との同盟が成立しました！`, 'success');
-                        if (!this.model.alliances) this.model.alliances = [];
                         let duration = 24;
-                        this.model.alliances.push({ f1: fromFaction, f2: toFaction, duration: duration, expires: this.model.year * 12 + this.model.month + duration });
-                        this.model.provinces.forEach(p => {
-                            if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                            if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                        });
+                        this.model.allianceService.form(fromFaction, toFaction, duration, this.model.year * 12 + this.model.month + duration);
                         let myDaimyo = Clan.daimyoOf(toFaction);
                         let theirDaimyo = Clan.daimyoOf(fromFaction);
                         if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_ALLIANCE);
@@ -10862,12 +10829,7 @@
                         if (vassal) {
                             vassal.parentFactionId = toFaction;
                             log(`[臣従] ${new Clan(fromFaction).name} が当家に臣従しました！`, 'success');
-                            if (!this.model.alliances) this.model.alliances = [];
-                            this.model.alliances.push({ f1: fromFaction, f2: toFaction, duration: 9999, expires: 99999 });
-                            this.model.provinces.forEach(p => {
-                                if (p.factionId === fromFaction && !p.allies.includes(toFaction)) p.allies.push(toFaction);
-                                if (p.factionId === toFaction && !p.allies.includes(fromFaction)) p.allies.push(fromFaction);
-                            });
+                            this.model.allianceService.form(fromFaction, toFaction, 9999, 99999);
                             let myDaimyo = Clan.daimyoOf(toFaction);
                             let theirDaimyo = Clan.daimyoOf(fromFaction);
                             if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_GIFT);
@@ -11072,12 +11034,7 @@
                     });
                 }
                 collectDescendants(bushoUid);
-                if (!this.model.alliances) this.model.alliances = [];
-                this.model.alliances.push({ f1: newFactionId, f2: PLAYER_ID, duration: 9999, expires: 99999 });
-                this.model.provinces.forEach(p => {
-                    if (p.factionId === newFactionId && !p.allies.includes(PLAYER_ID)) p.allies.push(PLAYER_ID);
-                    if (p.factionId === PLAYER_ID && !p.allies.includes(newFactionId)) p.allies.push(newFactionId);
-                });
+                this.model.allianceService.form(newFactionId, PLAYER_ID, 9999, 99999);
                 let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
                 if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, CONFIG.DIPLOMACY.REL_REWARD);
                 let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
@@ -11158,10 +11115,7 @@
                         if (daimyoProv) b.location = daimyoProv.id;
                     }
                 });
-                if (this.model.alliances) {
-                    this.model.alliances = this.model.alliances.filter(a => !((a.f1 == vassalFactionId && a.f2 == PLAYER_ID) || (a.f1 == PLAYER_ID && a.f2 == vassalFactionId)));
-                    this.model.provinces.forEach(p => { if (p.factionId === PLAYER_ID) p.allies = p.allies.filter(id => id != vassalFactionId); });
-                }
+                this.model.allianceService.dissolve(vassalFactionId, PLAYER_ID);
                 if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_DEMOTE);
                 let vName = this.model.factions[vassalFactionId] ? this.model.factions[vassalFactionId].name : '?\u5bb6';
                 delete this.model.factions[vassalFactionId];
