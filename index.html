@@ -4864,6 +4864,11 @@
                 return world.provinces.length;
             }
 
+            /** @returns {Array} All raw province data objects (for iteration without Entity wrapping) */
+            get allRaw() {
+                return world.provinces.filter(Boolean);
+            }
+
             /**
              * Get a province by ID
              * @param {number} id
@@ -5482,6 +5487,7 @@
                 world.warService = new WarService(warRepo);
                 world.allianceService = new AllianceService(allianceRepo, world);
                 world.mailService = new MailService(mailRepo);
+                mapView._onStartGame = (id) => world.startGame(id);
                 mapView.renderFactionSelect();
             }
 
@@ -6859,6 +6865,7 @@
             // Enemy spies
             hasEnemySpy(provinceId) { return !!this.repo.findEnemy(provinceId); }
             getEnemySpy(provinceId) { return this.repo.findEnemy(provinceId); }
+            getAllEnemy() { return this.repo.findAllEnemy(); }
 
             deployEnemy(targetProvinceId, clanId, bushoName) {
                 const spy = new Spy({ factionId: clanId, cost: 5, turnsActive: 0, bushoName }, targetProvinceId);
@@ -6983,38 +6990,17 @@
 
         class ProvinceInfoComponent extends Component {
             render() {
-                const p = this._state.province;
+                const { province: p, intel, commanders: cmdrs, soldiers, factionName: fName, hasSpy, vassalTag, avgMorale } = this._state;
                 if (!p) { this._container.innerHTML = ''; this._container.style.display = 'none'; return; }
                 this._container.style.display = 'block';
 
                 const isOwn = p.factionId === PLAYER_ID;
-                const intel = world.getIntelLevel(p.id);
-                const cmdrs = new Province(p.id).commanders;
-                const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
-                const fName = clanRepository.byId(p.factionId)?.name || '?';
-                const hasSpy = world.spyService.hasSpy(p.id);
 
-                // Vassal tag
-                let vassalTag = '';
-                if (!isOwn && p.factionId != null && clanRepository.byId(p.factionId)) {
-                    if (new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
-                        vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
-                    } else if (new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
-                        vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
-                    } else {
-                        let overlordClan = new Clan(p.factionId).overlord;
-                        if (overlordClan) {
-                            vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordClan.name}臣下)</span>`;
-                        }
-                    }
-                }
-
-                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag}`;
+                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag || ''}`;
                 if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
                 html += `</div>`;
 
                 if (intel >= 3) {
-                    const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
                     html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
                 <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
                 <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
@@ -7032,7 +7018,7 @@
                 } else if (intel >= 1) {
                     const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
                     const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
-                    const bushoRank = cmdrs.length > 10 ? '多' : cmdrs.length > 5 ? '中' : '少';
+                    const bushoRank = (cmdrs?.length || 0) > 10 ? '多' : (cmdrs?.length || 0) > 5 ? '中' : '少';
                     html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
                         <div>📊国力: <b style="color:#d4af37">${powerRank}</b>　⚔兵力: <b style="color:#e74c3c">${soldierRank}</b></div>
                         <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
@@ -7052,24 +7038,20 @@
             onToggleList = null;  // () => void
 
             render() {
-                const spies = world.spyService.getAll();
-                if (spies.length === 0) { this._container.style.display = 'none'; return; }
+                const { spyDisplayData, totalUpkeep, showList } = this._state;
+                if (!spyDisplayData || spyDisplayData.length === 0) { this._container.style.display = 'none'; return; }
                 this._container.style.display = 'block';
 
-                let totalUpkeep = spies.reduce((sum, s) => sum + s.cost, 0);
                 let html = `<div style="padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" data-action="toggle-spy-list">
-                    <span>🕵️ 密偵活動中: <b>${spies.length}</b></span>
+                    <span>🕵️ 密偵活動中: <b>${spyDisplayData.length}</b></span>
                     <span style="color:#e74c3c; font-size:0.9em;">維持: 金${totalUpkeep}/月</span>
                 </div>`;
-                if (world.showSpyList) {
+                if (showList) {
                     html += '<div style="padding:0 6px 3px; border-top:1px solid #2a2040;">';
-                    spies.forEach(spy => {
-                        const p = provinceRepository.byId(spy.targetProvinceId);
-                        const pName = p ? p.name : `国${spy.targetProvinceId}`;
-                        const fName = p && p.factionId != null ? (clanRepository.byId(p.factionId)?.name || '不明') : '不明';
+                    spyDisplayData.forEach(sd => {
                         html += `<div style="display:flex; justify-content:space-between; padding:1px 0; color:#bbb;">
-                            <span>${pName} <small style="color:#777">(${fName})</small></span>
-                            <span style="color:#9b59b6">${spy.turnsActive}月</span>
+                            <span>${sd.provinceName} <small style="color:#777">(${sd.factionName})</small></span>
+                            <span style="color:#9b59b6">${sd.turnsActive}月</span>
                         </div>`;
                     });
                     html += '</div>';
@@ -7089,10 +7071,9 @@
             }
 
             render() {
-                const p = this._state.province;
-                if (!p || !this._section) return;
+                const { province: p, commanders: cmdrs, vassalSummary } = this._state;
+                if (!p || !this._section || !cmdrs) return;
 
-                const cmdrs = new Province(p.id).commanders;
                 if (this._countEl) this._countEl.innerText = cmdrs.length;
                 this._section.style.display = 'block';
                 this._container.innerHTML = '';
@@ -7108,19 +7089,18 @@
                     if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
 
                     let badges = '';
-                    let isMarching = world.warService.isMarching(c.uid);
                     if (c.isDaimyo) badges += '👑';
                     if (c.factionId == null) badges += '<span style="color:#9e9e9e;font-size:0.8em">[浪]</span>';
-                    else if (isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
+                    else if (c._isMarching) badges += '<span style="color:#e74c3c;font-size:0.8em">[出]</span>';
                     else if (c.isDelegated) badges += '<span style="color:#3498db;font-size:0.8em">[委]</span>';
 
-                    let loyColor = (new Officer(c.uid).loyalty || 0) >= 80 ? '#2ecc71' : (new Officer(c.uid).loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c';
+                    let loyColor = (c._loyalty || 0) >= 80 ? '#2ecc71' : (c._loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c';
                     let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
 
                     div.innerHTML = `
                         <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
                         <div class="busho-stats">
-                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${new Officer(c.uid).loyalty}</span>
+                            <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${c._loyalty}</span>
                         </div>
                     `;
                     div.onclick = () => { if (this.onBushoSelected) this.onBushoSelected(c.uid, p); };
@@ -7139,28 +7119,18 @@
                 cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
 
                 // Vassal summary
-                if (p.factionId === PLAYER_ID) {
-                    let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                    if (vassals.length > 0) {
-                        let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
-                        vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassals.length})</div>`;
-                        vassals.forEach(vfid => {
-                            let vName = new Clan(vfid).name;
-                            let vDaimyo = Clan.daimyoOf(vfid);
-                            let vProvCount = provinceRepository.byFaction(vfid).length;
-                            let vSoldiers = 0;
-                            provinceRepository.byFaction(vfid).forEach(pp => {
-                                vSoldiers += new Province(pp.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                            });
-                            vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
-                            vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${vName}</span>`;
-                            vassalHtml += `<span style="color:#888; margin-left:4px;">${vDaimyo ? vDaimyo.name : '?'}</span>`;
-                            vassalHtml += `<span style="color:#666; float:right;">領${vProvCount} 兵${vSoldiers}</span>`;
-                            vassalHtml += `</div>`;
-                        });
+                if (vassalSummary && vassalSummary.length > 0) {
+                    let vassalHtml = `<div style="border-top:1px solid #444; margin-top:6px; padding-top:4px;">`;
+                    vassalHtml += `<div style="font-size:0.8em; color:#9b59b6; margin-bottom:3px;">👑 従属勢力 (${vassalSummary.length})</div>`;
+                    vassalSummary.forEach(v => {
+                        vassalHtml += `<div style="padding:3px 5px; margin:2px 0; background:rgba(155,89,182,0.15); border-radius:3px; font-size:0.8em; border-left:3px solid #9b59b6;">`;
+                        vassalHtml += `<span style="color:#e0c0f0; font-weight:bold;">${v.name}</span>`;
+                        vassalHtml += `<span style="color:#888; margin-left:4px;">${v.daimyoName}</span>`;
+                        vassalHtml += `<span style="color:#666; float:right;">領${v.provCount} 兵${v.soldiers}</span>`;
                         vassalHtml += `</div>`;
-                        this._container.innerHTML += vassalHtml;
-                    }
+                    });
+                    vassalHtml += `</div>`;
+                    this._container.innerHTML += vassalHtml;
                 }
             }
         }
@@ -7215,13 +7185,12 @@
             static WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
 
             render() {
-                const { tabId, busho, province } = this._state;
+                const { tabId, busho, province, bushoInBattle, hasVassals } = this._state;
                 if (!busho || !province) return;
 
                 const isOwn = (province.factionId === PLAYER_ID);
                 if (!isOwn) { this._container.innerHTML = ''; return; }
 
-                let bushoInBattle = officerRepository.inBattle(busho);
                 if ((busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed)) {
                     this._container.innerHTML = '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
                     return;
@@ -7272,7 +7241,6 @@
                     { id: 'alliance', icon: '🤝', label: '同盟', cost: '-' },
                     { id: 'vassalize', icon: '👑', label: '臣従', cost: '-' },
                 ];
-                let hasVassals = new Clan(PLAYER_ID).vassals.map(v => v.id).length > 0;
                 if (hasVassals) {
                     DIPLO_CMDS.push(
                         { id: 'land_grant', icon: '🏯', label: '知行', cost: '-' },
@@ -7303,11 +7271,8 @@
             }
 
             render() {
-                const p = this._state.province;
-                if (!p) return;
-                this._container.innerHTML = '';
-
-                let pCommanders = new Province(p.id).commanders;
+                const { province: p, commanders: pCommanders } = this._state;
+                if (!p || !pCommanders) return;
                 let daimyo = pCommanders.find(c => c.isDaimyo);
                 let roots = daimyo ? [daimyo] : pCommanders.filter(c => !c.masterUid || !pCommanders.find(pp => pp.uid === c.masterUid));
 
@@ -7319,11 +7284,11 @@
                     if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
 
                     let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
-                    let isMarching = world.warService.isMarching(c.uid);
+
 
                     if (c.factionId == null) {
                         nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
-                    } else if (isMarching) {
+                    } else if (c._isMarching) {
                         nameDisplay += `<span style="color:#e74c3c; font-size:0.8em; margin-left:5px; font-weight:bold;">[出陣中]</span>`;
                     } else if (c.isDelegated) {
                         nameDisplay += `<span style="color:#3498db; font-size:0.8em; margin-left:5px;">[委]</span>`;
@@ -7363,7 +7328,7 @@
             onEnemyDiplomacy = null;     // (type: string) => void
 
             render() {
-                const { busho, province, isOwn } = this._state;
+                const { busho, province, isOwn, loyalty, relation, playerDaimyoAtProvince } = this._state;
 
                 if (!busho) {
                     this._container.innerHTML = '<div style="padding:20px; color:#777; text-align:center;">左のリストから武将を選択してください</div>';
@@ -7382,9 +7347,9 @@
                             <div>魅力 (Cha): <span style="color:#2ecc71">${busho.cha}</span></div>
                             <div>年齢 (Age): <span style="color:#e67e22">${busho.age}</span></div>
                             <div>野心 (Amb): <span style="color:#9b59b6">${busho.amb}</span></div>
-                            ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${new Officer(busho.uid).loyalty}</span></div>` : ''}
+                            ${!isRonin ? `<div>忠誠 (Loy): <span style="color:#f1c40f">${loyalty}</span></div>` : ''}
                             <div>兵忠: ${busho.morale}</div>
-                            ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${((_pd => Clan.daimyoOf(PLAYER_ID)) ? new Officer(busho.uid).getRelation(_pd.uid) : 50)(Clan.daimyoOf(PLAYER_ID))}</span></div>` : ''}
+                            ${(!isOwn && !isRonin) ? `<div>友好 (Rel): <span style="color:#e67e22">${relation ?? 50}</span></div>` : ''}
                         </div>
                         <hr style="border:0; border-top:1px solid #555; margin:15px 0;">
                         <div style="font-size:1.1em; color:#ddd; margin-bottom:5px;">兵力構成 (Total: ${busho.soldiers})</div>
@@ -7429,7 +7394,7 @@
                             </button>
                         </div>` : ''}
                         
-                        ${(isOwn && !isRonin && (() => { let d = Clan.daimyoOf(PLAYER_ID); return d && d.location === p.id && busho.uid !== d.uid; })()) ? `
+                        ${(isOwn && !isRonin && playerDaimyoAtProvince && busho.uid !== playerDaimyoAtProvince) ? `
                         <div style="margin-top:15px; border-top:1px solid #555; padding-top:10px; text-align:center;">
                             <div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">現在の大名がこの国に滞在している場合、家督を譲ることができます。</div>
                             <button class="modal-menu-btn" style="width:100%; padding:8px; background:#c0392b; font-size:1.1em;" data-action="succession">
@@ -7755,10 +7720,7 @@
                     }
                 }
                 else if (cmd === 'assign') {
-                    let daimyo = Clan.daimyoOf(p.factionId);
-                    let sameFactionCmds = new Province(p.id).clanCommanders(p.factionId).filter(c => c.uid !== busho.uid && c.status === 'alive');
-                    let currentMaster = busho.masterUid ? officerRepository.byId(busho.masterUid) : null;
-                    let currentMasterName = currentMaster ? currentMaster.name : '(なし)';
+                    const { daimyo, sameFactionCmds, currentMasterName, remoteCmdsByProv } = this._state;
 
                     if (busho.isDaimyo) {
                         html = `<div class="action-desc" style="color:#e74c3c">大名の配属先は変更できません</div>`;
@@ -7772,28 +7734,16 @@
                         }
 
                         html += `<div style="font-size:0.75em; color:#888; margin:4px 0 2px;">【同国の武将】</div>`;
-                        sameFactionCmds.filter(c => c.uid !== daimyo?.uid && c.uid !== busho.masterUid).forEach(c => {
-                            let subCount = new Officer(c.uid).subordinates.length;
-                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" data-action="assign" data-uid="${c.uid}">└ ${c.name}の配下にする (配下${subCount}人)</button></div>`;
+                        sameFactionCmds.forEach(c => {
+                            html += `<div style="padding:3px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.85em;padding:3px 6px;" data-action="assign" data-uid="${c.uid}">└ ${c.name}の配下にする (配下${c._subCount}人)</button></div>`;
                         });
 
-                        let remoteCmds = officerRepository.byFaction(p.factionId).filter(c =>
-                            c.uid !== busho.uid && c.locationId !== p.id &&
-                            c.uid !== daimyo?.uid && c.uid !== busho.masterUid
-                        );
-                        if (remoteCmds.length > 0) {
+                        if (remoteCmdsByProv && Object.keys(remoteCmdsByProv).length > 0) {
                             html += `<div style="font-size:0.75em; color:#888; margin:6px 0 2px;">【他国の武将】</div>`;
-                            let byProv = {};
-                            remoteCmds.forEach(c => {
-                                let provName = provinceRepository.byId(c.locationId)?.name || '不明';
-                                if (!byProv[provName]) byProv[provName] = [];
-                                byProv[provName].push(c);
-                            });
-                            for (let provName in byProv) {
+                            for (let provName in remoteCmdsByProv) {
                                 html += `<div style="font-size:0.7em; color:#666; padding:2px 0;">${provName}:</div>`;
-                                byProv[provName].forEach(c => {
-                                    let subCount = new Officer(c.uid).subordinates.length;
-                                    html += `<div style="padding:2px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.8em;padding:2px 6px;opacity:0.9;" data-action="assign" data-uid="${c.uid}">└ ${c.name} (配下${subCount}人)</button></div>`;
+                                remoteCmdsByProv[provName].forEach(c => {
+                                    html += `<div style="padding:2px 0;"><button class="confirm-btn" style="width:100%;text-align:left;font-size:0.8em;padding:2px 6px;opacity:0.9;" data-action="assign" data-uid="${c.uid}">└ ${c.name} (配下${c._subCount}人)</button></div>`;
                                 });
                             }
                         }
@@ -7806,7 +7756,7 @@
                     } else {
                         html = `<div class="action-desc">🏠 独立: ${busho.name}を従属勢力に昇格</div>`;
                         html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:5px;">この武将を当主とする新勢力を作成します。<br>直属の配下も新勢力に移ります。</div>`;
-                        let subCount = new Officer(busho.uid).subordinates.length;
+                        let subCount = this._state.subCount || 0;
                         html += `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:5px;">連れていく配下: ${subCount}人</div>`;
                         html += `<div style="text-align:right"><button class="confirm-btn" data-action="faction-promote" data-uid="${busho.uid}">独立させる</button></div>`;
                     }
@@ -7955,7 +7905,7 @@
                 } else { max = province.gold; }
                 if (max < 1) max = 1;
 
-                let sourceName = `${(new Province(province.id).name || `国${province.id}`)} (${source.name})`;
+                let sourceName = this._state.sourceName;
 
                 if (type === 'gift') {
                     this._container.innerHTML = `
@@ -8021,29 +7971,24 @@
             }
 
             _renderConfiscateList() {
-                let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                let vassalsWithLand = vassals.filter(vfid => world.provinces.some(p => p.factionId === vfid));
-                if (vassalsWithLand.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">領地を持つ従属勢力がありません</div>`; return; }
+                const { vassalList } = this._state;
+                if (!vassalList || vassalList.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">領地を持つ従属勢力がありません</div>`; return; }
                 let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">⚡ 没収: 従属勢力の領地を回収</div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">従属勢力を選択:</div>`;
-                vassalsWithLand.forEach(vfid => {
-                    let vName = new Clan(vfid).name; let vDaimyo = Clan.daimyoOf(vfid);
-                    let provCount = provinceRepository.byFaction(vfid).length;
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" data-action="select-confiscate" data-fid="${vfid}">${vName} (${vDaimyo ? vDaimyo.name : '?'}) — 領地${provCount}</button>`;
+                vassalList.forEach(v => {
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" data-action="select-confiscate" data-fid="${v.factionId}">${v.name} (${v.daimyoName}) — 領地${v.provCount}</button>`;
                 });
                 this._container.innerHTML = html;
                 this._bindHandlers();
             }
 
             _renderConfiscateProvinceList(vassalFactionId) {
-                let vassalProvs = provinceRepository.byFaction(vassalFactionId);
-                if (vassalProvs.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">この従属勢力に領地がありません</div>`; return; }
-                let vName = new Clan(vassalFactionId).name;
-                let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">⚡ 没収先: ${vName}</div>`;
+                const { provinceList, vassalName } = this._state;
+                if (!provinceList || provinceList.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">この従属勢力に領地がありません</div>`; return; }
+                let html = `<div style="font-size:0.85em; color:#e67e22; margin-bottom:4px;">⚡ 没収先: ${vassalName}</div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">没収する領国を選択:</div>`;
-                vassalProvs.forEach(p => {
-                    let soldiers = new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" data-action="exec-confiscate" data-fid="${vassalFactionId}" data-pid="${p.id}">${p.name} (石高${p.power} 兵${soldiers})</button>`;
+                provinceList.forEach(p => {
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em;" data-action="exec-confiscate" data-fid="${vassalFactionId}" data-pid="${p.id}">${p.name} (石高${p.power} 兵${p.soldiers})</button>`;
                 });
                 html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" data-action="back" data-back-action="confiscate">戻る</button>`;
                 this._container.innerHTML = html;
@@ -8051,48 +7996,39 @@
             }
 
             _renderDemoteList() {
-                let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                if (vassals.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">従属勢力がありません</div>`; return; }
+                const { vassalList } = this._state;
+                if (!vassalList || vassalList.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">従属勢力がありません</div>`; return; }
                 let html = `<div style="font-size:0.85em; color:#3498db; margin-bottom:4px;">📥 取立: 従属勢力を解体し家臣に降格</div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">対象を選択:</div>`;
-                vassals.forEach(vfid => {
-                    let vName = new Clan(vfid).name; let vDaimyo = Clan.daimyoOf(vfid);
-                    let provCount = provinceRepository.byFaction(vfid).length;
-                    let memberCount = officerRepository.byFaction(vfid).length;
-                    let disabled = provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
-                    let disabledMsg = provCount > 0 ? ` ⚠ 領地${provCount}あり（先に没収が必要）` : '';
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" data-action="exec-demote" data-fid="${vfid}">${vName} (${vDaimyo ? vDaimyo.name : '?'}) — 構成員${memberCount}人${disabledMsg}</button>`;
+                vassalList.forEach(v => {
+                    let disabled = v.provCount > 0 ? 'opacity:0.5; pointer-events:none;' : '';
+                    let disabledMsg = v.provCount > 0 ? ` ⚠ 領地${v.provCount}あり（先に没収が必要）` : '';
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" data-action="exec-demote" data-fid="${v.factionId}">${v.name} (${v.daimyoName}) — 構成員${v.memberCount}人${disabledMsg}</button>`;
                 });
                 this._container.innerHTML = html;
                 this._bindHandlers();
             }
 
             _renderLandGrantList() {
-                let vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
-                if (vassals.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">従属勢力がありません</div>`; return; }
+                const { vassalList } = this._state;
+                if (!vassalList || vassalList.length === 0) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">従属勢力がありません</div>`; return; }
                 let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">🏯 知行: 自領を従属勢力に譲渡</div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">対象を選択:</div>`;
-                vassals.forEach(vfid => {
-                    let vName = new Clan(vfid).name; let vDaimyo = Clan.daimyoOf(vfid);
-                    let provCount = provinceRepository.byFaction(vfid).length;
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" data-action="select-land-grant" data-fid="${vfid}">${vName} (${vDaimyo ? vDaimyo.name : '?'}) — 領地${provCount}</button>`;
+                vassalList.forEach(v => {
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" data-action="select-land-grant" data-fid="${v.factionId}">${v.name} (${v.daimyoName}) — 領地${v.provCount}</button>`;
                 });
                 this._container.innerHTML = html;
                 this._bindHandlers();
             }
 
             _renderLandGrantProvinceList(vassalFactionId) {
-                let playerProvs = provinceRepository.byFaction(PLAYER_ID);
-                if (playerProvs.length <= 1) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">これ以上領国を譲渡できません</div>`; return; }
-                let vName = new Clan(vassalFactionId).name;
-                let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">🏯 知行先: ${vName}</div>`;
+                const { provinceList, vassalName } = this._state;
+                if (!provinceList || provinceList.length <= 1) { this._container.innerHTML = `<div style="color:#e74c3c; font-size:0.85em;">これ以上領国を譲渡できません</div>`; return; }
+                let html = `<div style="font-size:0.85em; color:#9b59b6; margin-bottom:4px;">🏯 知行先: ${vassalName}</div>`;
                 html += `<div style="font-size:0.8em; color:#aaa; margin-bottom:3px;">譲渡する領国を選択:</div>`;
-                let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                playerProvs.forEach(p => {
-                    let hasDaimyo = playerDaimyo && new Province(p.id).commanders.some(c => c.uid === playerDaimyo.uid);
-                    let disabled = (playerProvs.length <= 2 && hasDaimyo) ? 'opacity:0.5; pointer-events:none;' : '';
-                    let soldiers = new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em; ${disabled}" data-action="exec-land-grant" data-fid="${vassalFactionId}" data-pid="${p.id}">${p.name} (石高${p.power} 兵${soldiers})</button>`;
+                provinceList.forEach(p => {
+                    let disabled = p.hasDaimyo && provinceList.length <= 2 ? 'opacity:0.5; pointer-events:none;' : '';
+                    html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:#2c3e50; text-align:left; font-size:0.85em; ${disabled}" data-action="exec-land-grant" data-fid="${vassalFactionId}" data-pid="${p.id}">${p.name} (石高${p.power} 兵${p.soldiers})</button>`;
                 });
                 html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" data-action="back" data-back-action="land_grant">戻る</button>`;
                 this._container.innerHTML = html;
@@ -8122,10 +8058,9 @@
             onSpyRecall = null;     // (provinceId: number) => void
 
             render() {
-                const { busho, targetProvince } = this._state;
+                const { busho, targetProvince, factionName: fName, hasSpy } = this._state;
                 if (!busho || !targetProvince) { this._container.innerHTML = ''; return; }
 
-                const fName = clanRepository.byId(targetProvince.factionId)?.name || '?';
                 let html = `<div style="font-size:0.8em; color:#9b59b6; padding:4px; background:#222; border-bottom:1px solid #333;">
                     🕊️ 外交対象: <b>${targetProvince.name}</b> (${fName})
                 </div><div style="padding:4px;">`;
@@ -8140,7 +8075,7 @@
                         <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span></div>`;
                     html += `<div class="cmd-btn" data-diplo-action="alliance" data-target-id="${targetProvince.id}">
                         <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">-</span></div>`;
-                    const hasSpy = world.spyService.hasSpy(targetProvince.id);
+
                     if (hasSpy) {
                         html += `<div class="cmd-btn" data-spy-action="recall" data-target-id="${targetProvince.id}">
                             <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span></div>`;
@@ -8170,6 +8105,241 @@
                 });
             }
         }
+
+        /** Utility: Data enrichment helpers for View callers */
+        const ViewDataBuilder = {
+            /** Build enriched province info data for ProvinceInfoComponent */
+            buildProvinceInfo(p) {
+                const cmdrs = new Province(p.id).commanders;
+                const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
+                const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
+                const isOwn = p.factionId === PLAYER_ID;
+                let vassalTag = '';
+                if (!isOwn && p.factionId != null && clanRepository.byId(p.factionId)) {
+                    if (new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
+                        vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
+                    } else if (new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
+                        vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
+                    } else {
+                        let overlordClan = new Clan(p.factionId).overlord;
+                        if (overlordClan) {
+                            vassalTag = ` <span style="font-size:0.65em; color:#888;">(${overlordClan.name}臣下)</span>`;
+                        }
+                    }
+                }
+                return {
+                    province: p, intel: world.getIntelLevel(p.id), commanders: cmdrs,
+                    soldiers, factionName: clanRepository.byId(p.factionId)?.name || '?',
+                    hasSpy: world.spyService.hasSpy(p.id), vassalTag, avgMorale,
+                };
+            },
+            /** Build enriched commanders + vassal summary for BushoListComponent */
+            buildBushoListData(p) {
+                const commanders = new Province(p.id).commanders.map(c => {
+                    c._isMarching = world.warService.isMarching(c.uid);
+                    c._loyalty = new Officer(c.uid).loyalty;
+                    return c;
+                });
+                let vassalSummary = null;
+                if (p.factionId === PLAYER_ID) {
+                    const vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
+                    if (vassals.length > 0) {
+                        vassalSummary = vassals.map(vfid => {
+                            let vSoldiers = 0;
+                            provinceRepository.byFaction(vfid).forEach(pp => {
+                                vSoldiers += new Province(pp.id).commanders.reduce((s, c) => s + c.soldiers, 0);
+                            });
+                            return {
+                                name: new Clan(vfid).name,
+                                daimyoName: Clan.daimyoOf(vfid)?.name || '?',
+                                provCount: provinceRepository.byFaction(vfid).length,
+                                soldiers: vSoldiers,
+                            };
+                        });
+                    }
+                }
+                return { commanders, vassalSummary };
+            },
+            /** Build spy overview data for SpyOverviewComponent */
+            buildSpyOverviewData() {
+                const spies = world.spyService.getAll();
+                const spyDisplayData = spies.map(spy => {
+                    const p = provinceRepository.byId(spy.targetProvinceId);
+                    return {
+                        provinceName: p ? p.name : `国${spy.targetProvinceId}`,
+                        factionName: p && p.factionId != null ? (clanRepository.byId(p.factionId)?.name || '不明') : '不明',
+                        turnsActive: spy.turnsActive,
+                    };
+                });
+                return {
+                    spyDisplayData,
+                    totalUpkeep: spies.reduce((sum, s) => sum + s.cost, 0),
+                    showList: world.showSpyList,
+                };
+            },
+            /** Build modal commanders list (with marching status) */
+            buildModalCommanders(p) {
+                return new Province(p.id).commanders.map(c => {
+                    c._isMarching = world.warService.isMarching(c.uid);
+                    return c;
+                });
+            },
+            /** Build data for ModalView.switchTab */
+            buildSwitchTabData(tabId, busho, p) {
+                const isOwn = (p.factionId === PLAYER_ID);
+                if (tabId === 'generals') {
+                    let loyalty = null, relation = null, playerDaimyoAtProvince = false;
+                    if (busho) {
+                        const isRonin = (busho.factionId == null);
+                        if (!isRonin) loyalty = new Officer(busho.uid).loyalty;
+                        if (!isOwn && !isRonin) {
+                            const pd = Clan.daimyoOf(PLAYER_ID);
+                            relation = pd ? new Officer(busho.uid).getRelation(pd.uid) : 50;
+                        }
+                        const daimyo = Clan.daimyoOf(PLAYER_ID);
+                        playerDaimyoAtProvince = daimyo && daimyo.location === p.id ? daimyo.uid : false;
+                    }
+                    return { loyalty, relation, playerDaimyoAtProvince };
+                }
+                return {
+                    bushoInBattle: busho ? officerRepository.inBattle(busho) : false,
+                    hasVassals: new Clan(PLAYER_ID).vassals.length > 0,
+                };
+            },
+            /** Build data for ModalView.prepCommand */
+            buildPrepCommandData(cmd, busho, p) {
+                const data = {
+                    isMarching: world.warService.isMarching(busho.uid),
+                    isUnderAttack: world.warService.isUnderAttack(p.id),
+                    isInOwnTerritory: p.factionId === busho.factionId,
+                    commanders: new Province(p.id).commanders,
+                    extra: {},
+                };
+                if (cmd === 'assign') {
+                    const daimyo = Clan.daimyoOf(p.factionId);
+                    const sameFactionCmds = new Province(p.id).clanCommanders(p.factionId)
+                        .filter(c => c.uid !== busho.uid && c.status === 'alive')
+                        .filter(c => c.uid !== daimyo?.uid && c.uid !== busho.masterUid)
+                        .map(c => { c._subCount = new Officer(c.uid).subordinates.length; return c; });
+                    const currentMaster = busho.masterUid ? officerRepository.byId(busho.masterUid) : null;
+                    data.extra.daimyo = daimyo;
+                    data.extra.sameFactionCmds = sameFactionCmds;
+                    data.extra.currentMasterName = currentMaster ? currentMaster.name : '(なし)';
+                    const remoteCmds = officerRepository.byFaction(p.factionId).filter(c =>
+                        c.uid !== busho.uid && c.locationId !== p.id &&
+                        c.uid !== daimyo?.uid && c.uid !== busho.masterUid
+                    );
+                    if (remoteCmds.length > 0) {
+                        const byProv = {};
+                        remoteCmds.forEach(c => {
+                            const provName = provinceRepository.byId(c.locationId)?.name || '不明';
+                            if (!byProv[provName]) byProv[provName] = [];
+                            c._subCount = new Officer(c.uid).subordinates.length;
+                            byProv[provName].push(c);
+                        });
+                        data.extra.remoteCmdsByProv = byProv;
+                    }
+                }
+                if (cmd === 'promote_faction') {
+                    data.extra.subCount = new Officer(busho.uid).subordinates.length;
+                }
+                return data;
+            },
+            /** Build enriched province data for MapView.render() */
+            buildMapRenderData() {
+                const playerClan = new Clan(PLAYER_ID);
+                const enrichedProvinces = world.provinces.map(p => {
+                    const pCommanders = new Province(p.id).commanders;
+                    p._soldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
+                    p._activeCount = pCommanders.filter(c => !c.acted).length;
+                    p._isVassal = p.factionId != null && world.factions[p.factionId] && new Clan(p.factionId).isVassalOf(PLAYER_ID);
+                    p._isOverlord = playerClan.isVassalOf(p.factionId);
+                    p._hasBattle = world.warService.hasPendingForTarget(p.id);
+                    p._mapStats = `石${p.power} 商${p.commerce}`;
+                    if (p.factionId !== PLAYER_ID) {
+                        p._intel = world.getIntelLevel(p.id);
+                        p._hasSpy = world.spyService.hasSpy(p.id);
+                    } else {
+                        p._intel = 2;
+                        p._hasSpy = false;
+                    }
+                    if (uiState.selectingTarget) {
+                        if (world.commandType === 'gift') {
+                            p._isTargetable = p.id !== uiState.sourceProvinceId;
+                        } else {
+                            p._isTargetable = world.isAdjacent(uiState.sourceProvinceId, p.id);
+                        }
+                    } else {
+                        p._isTargetable = false;
+                    }
+                    return p;
+                });
+                const lowLoyaltyWarning = enrichedProvinces.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40);
+                return {
+                    enrichedProvinces, lowLoyaltyWarning,
+                    year: world.year, month: world.month,
+                    commandType: world.commandType,
+                    sourceProvinceId: uiState.sourceProvinceId,
+                    selectingTarget: uiState.selectingTarget,
+                };
+            },
+            /** Build faction cards for MapView.renderFactionSelect() */
+            buildFactionCards() {
+                const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
+                const factionCards = [];
+                majorIds.forEach(id => {
+                    const p = provinceRepository.byId(id);
+                    if (!p) return;
+                    const c = new Province(p.id).commanders[0];
+                    if (!c) return;
+                    factionCards.push({
+                        provinceId: p.id, provinceName: p.name,
+                        daimyoName: c.name, war: c.war, int: c.int, cha: c.cha,
+                    });
+                });
+                return factionCards;
+            },
+            /** Build faction list for DiplomacyView.showFactionSelector() */
+            buildDiplomacyFactions(getColor) {
+                let factionIds = [];
+                world.provinces.forEach(p => {
+                    if (p.factionId != null && p.factionId !== PLAYER_ID && !factionIds.includes(p.factionId)) factionIds.push(p.factionId);
+                });
+                return factionIds.map(fid => ({
+                    factionId: fid,
+                    name: new Clan(fid).name,
+                    color: getColor(fid),
+                }));
+            },
+            /** Build target busho list for DiplomacyView.showTargetBushoList() */
+            buildTargetBushoList(fid) {
+                let commanders = [];
+                world.provinces.forEach(p => {
+                    if (p.factionId === fid) {
+                        new Province(p.id).commanders.forEach(c => {
+                            c.provinceName = (new Province(p.id).name || `国${p.id}`);
+                            c._loyalty = new Officer(c.uid).loyalty;
+                            commanders.push(c);
+                        });
+                    }
+                });
+                const factionName = new Clan(fid).name;
+                return { commanders, factionName };
+            },
+            /** Build agent panel data for DiplomacyView.renderAgentPanel() */
+            buildAgentPanelData() {
+                const targetName = `${diploTarget.busho.name} (${clanRepository.byId(diploTarget.province.factionId)?.name || '不明'})`;
+                let playerPower = 0, targetPower = 0;
+                if (diploType === 'vassalize') {
+                    const targetFid = diploTarget.province.factionId;
+                    world.provinces.forEach(p => {
+                        if (p.factionId === PLAYER_ID) playerPower += new Province(p.id).clanCommanders(PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
+                        if (p.factionId === targetFid) targetPower += new Province(p.id).clanCommanders(targetFid).reduce((s, c) => s + c.soldiers, 0);
+                    });
+                }
+                return { targetName, playerPower, targetPower };
+            },
+        };
 
         class SidebarView extends Component {
             constructor() {
@@ -8207,7 +8377,10 @@
                         document.getElementById('sidebar-busho-count')
                     );
                     // Handler endpoint: parent assigns handler
-                    comp.onBushoSelected = (uid, province) => this.select(uid, province);
+                    comp.onBushoSelected = (uid, province) => {
+                        const busho = officerRepository.byId(uid);
+                        this.select(uid, province, busho);
+                    };
                     return comp;
                 });
             }
@@ -8219,7 +8392,12 @@
                 return this._ensureChild('_commandGrid', () => {
                     const comp = new CommandGridComponent(document.getElementById('sidebar-cmd-area'));
                     // Handler endpoint: domestic/military commands
-                    comp.onCommand = (cmdId) => modalView.prepCommand(cmdId);
+                    comp.onCommand = (cmdId) => {
+                        const busho = officerRepository.byId(uiState.activeBushoUid);
+                        const p = uiState.currentProvince;
+                        const prepData = ViewDataBuilder.buildPrepCommandData(cmdId, busho, p);
+                        modalView.prepCommand(cmdId, busho, prepData);
+                    };
                     // Handler endpoint: diplomacy commands
                     comp.onDiplomacyCommand = (cmdId) => {
                         const dispatch = {
@@ -8255,31 +8433,105 @@
                 if (this.detailSection) this.detailSection.style.display = 'none';
             }
 
-            showDiplomacy(targetP) {
-                const busho = officerRepository.byId(uiState.activeBushoUid);
+            /** Show sidebar action area panel */
+            showActionPanel() {
+                const p = document.getElementById('sidebar-action-area');
+                if (p) p.style.display = 'block';
+                return p;
+            }
+            /** Hide and clear sidebar action area panel */
+            hideActionPanel() {
+                const p = document.getElementById('sidebar-action-area');
+                if (p) { p.style.display = 'none'; p.innerHTML = ''; }
+            }
+            /** Get sidebar action area panel reference */
+            getActionPanel() {
+                return document.getElementById('sidebar-action-area');
+            }
+            /** Set execution panel inner HTML */
+            setExecutionPanelContent(html) {
+                const panel = document.getElementById('action-execution-panel');
+                if (panel) panel.innerHTML = html;
+                return panel;
+            }
+            /** Get slider value from diplo-slider */
+            getSliderValue(defaultVal) {
+                const slider = document.getElementById('diplo-slider');
+                return slider ? parseInt(slider.value) : (defaultVal || 150);
+            }
+            /** Get amount slider value */
+            getAmountSliderValue(defaultVal) {
+                const slider = document.getElementById('amount-slider');
+                return slider ? parseInt(slider.value) : (defaultVal || 0);
+            }
+            /** Clear execution panel */
+            clearExecutionPanel() {
+                const panel = document.getElementById('action-execution-panel');
+                if (panel) panel.innerHTML = '';
+            }
+            /** Update province dashboard stats */
+            updateDashboard(stats) {
+                const el = (id) => document.getElementById(id);
+                if (el('dash-gold')) el('dash-gold').innerText = stats.gold;
+                if (el('dash-rice')) el('dash-rice').innerText = stats.rice;
+                if (el('dash-soldiers')) el('dash-soldiers').innerText = stats.soldiers;
+                if (el('dash-power')) el('dash-power').innerText = stats.power;
+                if (el('dash-commerce')) el('dash-commerce').innerText = stats.commerce;
+                if (el('dash-guns')) el('dash-guns').innerText = stats.guns;
+                if (el('dash-horses')) el('dash-horses').innerText = stats.horses;
+                if (el('dash-bows')) el('dash-bows').innerText = stats.bows;
+            }
+            /** Get move form data (followers + gold/rice values) */
+            getMoveFormData() {
+                const checkboxes = document.querySelectorAll('.move-follower:checked');
+                return {
+                    followers: Array.from(checkboxes).map(cb => cb.value),
+                    gold: parseInt(document.getElementById('ms-gold')?.value || 0),
+                    rice: parseInt(document.getElementById('ms-rice')?.value || 0),
+                };
+            }
+            /** Update a tax display element by ID */
+            updateTaxDisplay(elemId, text) {
+                const el = document.getElementById(elemId);
+                if (el) el.innerText = text;
+            }
+
+            showDiplomacy(targetP, busho, factionName, hasSpy) {
                 if (!busho || !targetP || targetP.factionId === PLAYER_ID) return;
                 const cmdSec = document.getElementById('sidebar-cmd-section');
                 if (!cmdSec) return;
                 cmdSec.style.display = 'block';
-                this.diplomacyCommand.setState({ busho, targetProvince: targetP });
+                this.diplomacyCommand.setState({
+                    busho,
+                    targetProvince: targetP,
+                    factionName,
+                    hasSpy,
+                });
             }
 
-            renderSpyOverview() {
-                this.spyOverview.render();
+            renderSpyOverview(spyDisplayData, totalUpkeep, showList) {
+                this.spyOverview.setState({
+                    spyDisplayData,
+                    totalUpkeep,
+                    showList,
+                });
             }
 
             diplomacyAction(type, targetProvinceId) {
                 diplomacyController.startDiplomacy(type, targetProvinceId);
             }
 
-            renderBushoList(p) {
-                this.bushoList.setState({ province: p });
+            renderBushoList(p, commanders, vassalSummary) {
+                if (!p) { this.bushoList.setState({ province: null }); return; }
+                // Cache for select() to re-use
+                this._lastCommanders = commanders;
+                this._lastVassalSummary = vassalSummary;
+                this.bushoList.setState({ province: p, commanders, vassalSummary });
             }
 
-            select(uid, p) {
+            select(uid, p, busho) {
                 uiState.activeBushoUid = uid;
-                this.renderBushoList(p);
-                const busho = officerRepository.byId(uid);
+                this.renderBushoList(p, this._lastCommanders, this._lastVassalSummary);
                 if (!busho) return;
 
                 // Show busho detail panel
@@ -8295,17 +8547,16 @@
                 actArea.innerHTML = '';
 
                 // Default to domestic tab
-                this.switchTab('domestic');
+                this.switchTab('domestic', busho);
             }
 
             renderBushoDetail(busho) {
                 this.bushoDetail.setState({ busho });
             }
 
-            switchTab(tabId) {
+            switchTab(tabId, busho) {
                 sidebarCurrentTab = tabId;
                 const p = uiState.currentProvince;
-                const busho = uiState.activeBushoUid ? officerRepository.byId(uiState.activeBushoUid) : null;
 
                 // Update tab buttons
                 const domBtn = document.getElementById('stab-btn-domestic');
@@ -8322,8 +8573,9 @@
                 this.commandGrid.setState({ tabId, busho, province: p });
             }
 
-            updateProvince(p) {
-                this.provinceInfo.setState({ province: p });
+            updateProvince(p, enrichedData) {
+                if (!p) { this.provinceInfo.setState({ province: null }); return; }
+                this.provinceInfo.setState(enrichedData);
             }
 
 
@@ -8342,7 +8594,7 @@
                     return;
                 }
                 mails.forEach((mail, index) => {
-                    let factionName = new Clan(mail.fromFactionId).name;
+                    let factionName = mail._factionName;
                     let title = "書状";
                     if (mail.type === 'alliance_req') title = "同盟の使者";
                     else if (mail.type === 'alliance_reply') title = "同盟の返書";
@@ -8381,11 +8633,9 @@
                     return;
                 }
 
-                let senderBusho = officerRepository.byId(mail.actorUid);
-                let targetBusho = officerRepository.byId(mail.targetUid);
-                let senderName = senderBusho ? senderBusho.name : '不明な使者';
-                let targetName = targetBusho ? targetBusho.name : '標的';
-                let factionName = new Clan(mail.fromFactionId).name;
+                let senderName = mail._senderName || '不明な使者';
+                let targetName = mail._targetName || '標的';
+                let factionName = mail._factionName;
 
                 if (mail.type === 'alliance_req') {
                     titleElem.innerText = '同盟の使者の到来';
@@ -8465,9 +8715,8 @@
                 });
             }
 
-            updateBadge() {
-                let playerInbox = world.factions[PLAYER_ID] ? world.factions[PLAYER_ID].inbox : [];
-                let readyCount = playerInbox ? playerInbox.filter(m => world.isMailReady(m)).length : 0;
+            updateBadge(readyCount) {
+                if (readyCount === undefined) readyCount = 0;
                 if (readyCount > 0) {
                     this.btn.style.display = 'block';
                     this.badge.style.display = 'flex';
@@ -8478,9 +8727,9 @@
                 }
             }
 
-            open() {
-                if (world.factions[PLAYER_ID] && !world.factions[PLAYER_ID].inbox) world.factions[PLAYER_ID].inbox = [];
-                this.updateBadge();
+            open(readyCount, initInbox) {
+                if (initInbox) initInbox();
+                this.updateBadge(readyCount);
                 mailboxController.renderList();
                 this.overlay.style.display = 'flex';
             }
@@ -8507,17 +8756,12 @@
             onBackToList = null;        // () => void
 
             render() {
-                let factions = [];
-                world.provinces.forEach(p => {
-                    if (p.factionId != null && p.factionId !== PLAYER_ID && !factions.includes(p.factionId)) factions.push(p.factionId);
-                });
+                const { factions } = this._state;
                 let html = '<div style="font-size:0.9em; color:#ccc; margin-bottom:5px;">勢力選択:</div>';
                 html += '<div class="busho-list" style="overflow-y:auto; max-height:200px;">';
-                factions.forEach(fid => {
-                    let fName = new Clan(fid).name;
-                    let color = mapView.getFactionColor(fid);
-                    html += `<div class="cmd-btn" data-fid="${fid}" style="border-left:4px solid ${color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
-                        <div style="font-weight:bold;">${fName}</div>
+                factions.forEach(f => {
+                    html += `<div class="cmd-btn" data-fid="${f.factionId}" style="border-left:4px solid ${f.color}; padding:10px; margin-bottom:5px; justify-content:flex-start;">
+                        <div style="font-weight:bold;">${f.name}</div>
                     </div>`;
                 });
                 html += '</div>';
@@ -8536,22 +8780,16 @@
             onTargetSelected = null;  // (uid: string) => void
 
             render() {
-                const fid = this._state.factionId;
+                const { factionId: fid, commanders, factionName } = this._state;
                 if (!fid) return;
                 this._container.style.display = 'block';
-                let commanders = [];
-                world.provinces.forEach(p => {
-                    if (p.factionId === fid) {
-                        new Province(p.id).commanders.forEach(c => { c.provinceName = (new Province(p.id).name || `国${p.id}`); commanders.push(c); });
-                    }
-                });
-                let html = `<div style="font-size:0.8em; color:#9b59b6; padding:2px 0; border-bottom:1px solid #333; margin-bottom:3px;">🎯 ${new Clan(fid).name} 武将選択:</div>`;
+                let html = `<div style="font-size:0.8em; color:#9b59b6; padding:2px 0; border-bottom:1px solid #333; margin-bottom:3px;">🎯 ${factionName} 武将選択:</div>`;
                 html += '<div style="overflow-y:auto; max-height:150px;">';
                 commanders.forEach(c => {
                     let bg = (diploTarget && diploTarget.busho === c) ? '#444' : 'transparent';
                     html += `<div class="cmd-btn" data-uid="${c.uid}" style="padding:3px 6px; margin-bottom:2px; flex-direction:column; align-items:flex-start; background:${bg}; font-size:0.85em;">
                         <div style="font-weight:bold; color:var(--accent-gold)">${c.name}</div>
-                        <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers} / 忠${new Officer(c.uid).loyalty}</div>
+                        <div style="font-size:0.8em; color:#aaa;">${c.provinceName} / 兵${c.soldiers} / 忠${c._loyalty}</div>
                     </div>`;
                 });
                 html += '</div>';
@@ -8580,7 +8818,7 @@
                 } else { max = diploSource.province.gold; }
                 if (max < 1) max = 1;
                 let sourceName = `${diploSource.agent.name}`;
-                let targetName = `${diploTarget.busho.name} (${clanRepository.byId(diploTarget.province.factionId)?.name || '不明'})`;
+                let targetName = this._state.targetName;
                 let html = '';
                 if (diploType === 'gift') {
                     html = `
@@ -8602,12 +8840,8 @@
                         <div style="font-size:0.75em; color:#aaa; margin-bottom:4px;">同盟打診 (金${CONFIG.ACTION_COST.ALLIANCE})</div>
                         <button class="cmd-btn" style="width:100%; padding:4px; background:#2ecc71; color:#fff;" data-action="execute" data-type="alliance">使者を送る</button>`;
                 } else if (diploType === 'vassalize') {
-                    let playerPower = 0, targetPower = 0;
-                    let targetFid = diploTarget.province.factionId;
-                    world.provinces.forEach(p => {
-                        if (p.factionId === PLAYER_ID) playerPower += new Province(p.id).clanCommanders(PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
-                        if (p.factionId === targetFid) targetPower += new Province(p.id).clanCommanders(targetFid).reduce((s, c) => s + c.soldiers, 0);
-                    });
+                    let playerPower = this._state.playerPower || 0;
+                    let targetPower = this._state.targetPower || 0;
                     let ratio = playerPower / (targetPower || 1);
                     let chance = ratio >= 3 ? '高' : ratio >= 2 ? '中' : '低';
                     let chanceColor = ratio >= 3 ? '#2ecc71' : ratio >= 2 ? '#f39c12' : '#e74c3c';
@@ -8654,7 +8888,10 @@
                 return this._ensureChild('_factionSelector', () => {
                     const comp = new FactionSelectorComponent(document.getElementById('busho-list-container'));
                     comp.onFactionSelected = (fid) => diplomacyController.selectFaction(fid);
-                    comp.onBackToList = () => modalView.renderList();
+                    comp.onBackToList = () => {
+                        const p = uiState.currentProvince;
+                        if (p) modalView.renderList(ViewDataBuilder.buildModalCommanders(p));
+                    };
                     return comp;
                 });
             }
@@ -8671,21 +8908,23 @@
                     comp.onExecute = (type) => diplomacyController.execute(type);
                     comp.onGiftTypeChanged = (type) => {
                         uiState.giftType = type;
-                        diplomacyView.renderAgentPanel();
+                        const apd = ViewDataBuilder.buildAgentPanelData();
+                        diplomacyView.renderAgentPanel(apd.targetName, apd.playerPower, apd.targetPower);
                     };
                     return comp;
                 });
             }
 
-            showFactionSelector() {
-                this.factionSelector.render();
+            showFactionSelector(factions) {
+                this.factionSelector.setState({ factions });
             }
 
-            showTargetBushoList(fid) {
-                this.targetBushoList.setState({ factionId: fid });
+            showTargetBushoList(fid, commanders, factionName) {
+                this.targetBushoList.setState({ factionId: fid, commanders, factionName });
             }
 
-            renderAgentPanel() {
+            renderAgentPanel(targetName, playerPower, targetPower) {
+                this.agentPanel.setState({ targetName, playerPower, targetPower });
                 this.agentPanel.render();
             }
         }
@@ -8708,6 +8947,7 @@
             render() {
                 const mapGrid = this._container;
                 const getColor = this._state.getColor;
+                const { provinces, year, month, lowLoyaltyWarning, commandType, sourceProvinceId, selectingTarget } = this._state;
 
                 // Draw Adjacency SVG Lines Behind Provinces
                 let svgHTML = '<svg width="100%" height="100%" style="position:absolute; top:0; left:0; pointer-events:none; z-index:0;">';
@@ -8732,7 +8972,7 @@
 
                 let tGold = 0, tRice = 0, tSoldiers = 0, acts = 0;
 
-                world.provinces.forEach(p => {
+                provinces.forEach(p => {
                     const div = document.createElement('div');
                     div.className = 'province';
                     div.style.backgroundColor = getColor(p.factionId);
@@ -8743,19 +8983,15 @@
                         div.style.top = ny + '%';
                     }
 
-                    let pCommanders = new Province(p.id).commanders;
-                    let pSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
-                    let activeCount = pCommanders.filter(c => !c.acted).length;
-
                     if (p.factionId === PLAYER_ID) {
                         div.style.border = "3px solid #fff";
-                        tGold += p.gold; tRice += p.rice; tSoldiers += pSoldiers;
-                        acts += activeCount;
-                        if (activeCount === 0) div.classList.add('all-acted');
-                    } else if (p.factionId != null && world.factions[p.factionId] && new Clan(p.factionId).isVassalOf(PLAYER_ID)) {
+                        tGold += p.gold; tRice += p.rice; tSoldiers += p._soldiers;
+                        acts += p._activeCount;
+                        if (p._activeCount === 0) div.classList.add('all-acted');
+                    } else if (p._isVassal) {
                         div.style.border = "3px dashed #9b59b6";
                         div.style.opacity = "0.95";
-                    } else if (new Clan(PLAYER_ID).isVassalOf(p.factionId)) {
+                    } else if (p._isOverlord) {
                         div.style.border = "3px dashed #f1c40f";
                         div.style.opacity = "0.95";
                     } else {
@@ -8765,38 +9001,35 @@
                         }
                     }
 
-                    if (uiState.selectingTarget) {
-                        let isTargetable = false;
-                        if (world.commandType === 'gift') {
-                            if (p.id !== uiState.sourceProvinceId) isTargetable = true;
-                        } else {
-                            if (world.isAdjacent(uiState.sourceProvinceId, p.id)) isTargetable = true;
-                        }
-
-                        if (isTargetable) {
+                    if (selectingTarget) {
+                        if (p._isTargetable) {
                             div.classList.add('targetable');
                             div.onclick = () => {
                                 actionController.targetClick(p);
                             };
-                        } else if (p.id === uiState.sourceProvinceId) {
+                        } else if (p.id === sourceProvinceId) {
                             div.classList.add('selected');
                         }
                     } else {
                         div.onclick = () => {
-                            sidebarView.updateProvince(p);
+                            sidebarView.updateProvince(p, ViewDataBuilder.buildProvinceInfo(p));
                             if (p.factionId === PLAYER_ID) {
                                 uiState.currentProvince = p;
                                 uiState.activeBushoUid = null;
-                                sidebarView.renderBushoList(p);
+                                const blData = ViewDataBuilder.buildBushoListData(p);
+                                sidebarView.renderBushoList(p, blData.commanders, blData.vassalSummary);
                                 sidebarView.hideCommands();
                             } else {
                                 uiState.currentProvince = p;
-                                sidebarView.updateProvince(p);
+                                sidebarView.updateProvince(p, ViewDataBuilder.buildProvinceInfo(p));
                                 sidebarView.hideCommands();
                                 const bushoSec = document.getElementById('sidebar-busho-section');
                                 if (bushoSec) bushoSec.style.display = 'none';
                                 if (uiState.activeBushoUid) {
-                                    sidebarView.showDiplomacy(p);
+                                    const busho = officerRepository.byId(uiState.activeBushoUid);
+                                    const factionName = clanRepository.byId(p.factionId)?.name || '?';
+                                    const hasSpy = (typeof spyController !== 'undefined' && spyController.hasSpy) ? spyController.hasSpy(p.id) : false;
+                                    sidebarView.showDiplomacy(p, busho, factionName, hasSpy);
                                 }
                             }
                         };
@@ -8805,23 +9038,22 @@
                     let tIcon = (p.terrain === "山地") ? "⛰️" : (p.terrain === "河川") ? "🌊" : (p.terrain === "要害") ? "🏯" : "";
 
                     let battleIcon = "";
-                    if (world.warService.hasPendingForTarget(p.id)) {
+                    if (p._hasBattle) {
                         battleIcon = "<span style='color:#e74c3c; animation:pulse 1s infinite;'>⚔️</span>";
                     }
 
                     // Spy and intel indicators on map
                     let spyIcon = "";
-                    let mapStats = `石${p.power} 商${p.commerce}`;
+                    let mapStats = p._mapStats;
                     if (p.factionId !== PLAYER_ID) {
-                        const intel = world.getIntelLevel(p.id);
-                        if (world.spyService.hasSpy(p.id)) {
+                        if (p._hasSpy) {
                             spyIcon = "<span style='font-size:0.7em;'>🕵️</span>";
                             div.style.boxShadow = '0 0 4px #9b59b6';
                         }
-                        if (intel === 0) {
+                        if (p._intel === 0) {
                             div.style.opacity = '0.55';
                             mapStats = `<span style="color:#555">???</span>`;
-                        } else if (intel === 1) {
+                        } else if (p._intel === 1) {
                             let approxPower = Math.round(p.power / 10000) * 10000;
                             let approxPowerStr = approxPower >= 100000 ? `~${Math.round(approxPower / 10000)}万` : `~${approxPower}`;
                             mapStats = `石${approxPowerStr}`;
@@ -8837,32 +9069,28 @@
                 document.getElementById('total-rice').innerText = tRice;
                 document.getElementById('total-soldiers').innerText = tSoldiers;
                 document.getElementById('val-actions-left').innerText = acts;
-                document.getElementById('season-display').innerText = `${world.year}年目 ${world.month}月`;
+                document.getElementById('season-display').innerText = `${year}年目 ${month}月`;
 
-                if (world.provinces.some(p => p.factionId === PLAYER_ID && p.civil_loyalty < 40)) {
+                if (lowLoyaltyWarning) {
                     document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
                 }
 
                 // Update spy overview
-                sidebarView.renderSpyOverview();
+                const spyData = ViewDataBuilder.buildSpyOverviewData();
+                sidebarView.renderSpyOverview(spyData.spyDisplayData, spyData.totalUpkeep, spyData.showList);
             }
         }
 
         class FactionSelectComponent extends Component {
             render() {
                 this._container.innerHTML = '';
-                const getColor = this._state.getColor;
+                const { factionCards, onStartGame } = this._state;
 
-                const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
-                majorIds.forEach(id => {
-                    const p = provinceRepository.byId(id);
-                    if (!p) return;
-                    const c = new Province(p.id).commanders[0];
-                    if (!c) return;
+                factionCards.forEach(fc => {
                     const div = document.createElement('div');
                     div.className = 'faction-card';
-                    div.innerHTML = `<div class="faction-name">${c.name}</div><div class="faction-desc">${p.name}<br>武${c.war} 知${c.int} 魅${c.cha}</div>`;
-                    div.onclick = () => world.startGame(p.id);
+                    div.innerHTML = `<div class="faction-name">${fc.daimyoName}</div><div class="faction-desc">${fc.provinceName}<br>武${fc.war} 知${fc.int} 魅${fc.cha}</div>`;
+                    div.onclick = () => onStartGame(fc.provinceId);
                     this._container.appendChild(div);
                 });
 
@@ -8872,7 +9100,7 @@
                 specDiv.style.background = '#34495e';
                 specDiv.style.border = '1px dashed #7f8c8d';
                 specDiv.innerHTML = `<div class="faction-name" style="color:#bdc3c7">不参加</div><div class="faction-desc">観戦モード</div>`;
-                specDiv.onclick = () => world.startGame(-1);
+                specDiv.onclick = () => onStartGame(-1);
                 this._container.appendChild(specDiv);
             }
         }
@@ -8905,12 +9133,26 @@
                     () => new FactionSelectComponent(document.getElementById('faction-grid')));
             }
 
-            render() {
-                this.mapGrid.setState({ getColor: (id) => this.getFactionColor(id) });
+            render(renderData) {
+                if (!renderData) renderData = ViewDataBuilder.buildMapRenderData();
+                this.mapGrid.setState({
+                    getColor: (id) => this.getFactionColor(id),
+                    provinces: renderData.enrichedProvinces,
+                    year: renderData.year,
+                    month: renderData.month,
+                    lowLoyaltyWarning: renderData.lowLoyaltyWarning,
+                    commandType: renderData.commandType,
+                    sourceProvinceId: renderData.sourceProvinceId,
+                    selectingTarget: renderData.selectingTarget,
+                });
             }
 
-            renderFactionSelect() {
-                this.factionSelect.setState({ getColor: (id) => this.getFactionColor(id) });
+            renderFactionSelect(factionCards) {
+                if (!factionCards) factionCards = ViewDataBuilder.buildFactionCards();
+                this.factionSelect.setState({
+                    factionCards,
+                    onStartGame: (id) => { if (this._onStartGame) this._onStartGame(id); },
+                });
             }
         }
 
@@ -8939,16 +9181,15 @@
                     const comp = new BushoTabComponent(document.getElementById('tab-content-area'));
                     comp.onPolicyChanged = (pid, uid, value) => actionController.changeBushoPolicy(pid, uid, value);
                     comp.onToggleDelegation = () => {
-                        const c = officerRepository.byId(uiState.activeBushoUid);
-                        if (!c) return;
-                        c.isDelegated = !c.isDelegated;
-                        modalView.renderList();
-                        // Re-render busho tab to update button text
-                        const busho = officerRepository.byId(uiState.activeBushoUid);
-                        if (busho) comp.setState({ busho, province: uiState.currentProvince, isOwn: uiState.currentProvince?.factionId === PLAYER_ID });
+                        actionController.toggleDelegation();
                     };
                     comp.onDiplomacyCommand = (type) => diplomacyController.prepAgent(type);
-                    comp.onCommand = (cmdId) => modalView.prepCommand(cmdId);
+                    comp.onCommand = (cmdId) => {
+                        const busho = officerRepository.byId(uiState.activeBushoUid);
+                        const p = uiState.currentProvince;
+                        const prepData = ViewDataBuilder.buildPrepCommandData(cmdId, busho, p);
+                        modalView.prepCommand(cmdId, busho, prepData);
+                    };
                     comp.onEnemyDiplomacy = (type) => diplomacyController.prepDiplomacy(type);
                     return comp;
                 });
@@ -8970,22 +9211,28 @@
                 return panel;
             }
 
-            renderList() {
-                this.modalBushoList.setState({ province: uiState.currentProvince });
+            renderList(commanders) {
+                const p = uiState.currentProvince;
+                if (!p) return;
+                this.modalBushoList.setState({ province: p, commanders });
             }
 
             select(uid) {
                 uiState.activeBushoUid = uid;
-                this.renderList(); // Refresh highlighting
+                const p = uiState.currentProvince;
+                const commanders = ViewDataBuilder.buildModalCommanders(p);
+                this.renderList(commanders);
 
                 // Re-render current tab content to reflect selection
-                this.switchTab(currentTab);
+                const busho = officerRepository.byId(uid);
+                const switchData = ViewDataBuilder.buildSwitchTabData(currentTab, busho, p);
+                this.switchTab(currentTab, busho, switchData);
 
                 // Clear Action Panel
                 document.getElementById('action-execution-panel').innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
             }
 
-            switchTab(tabId) {
+            switchTab(tabId, busho, switchTabData) {
                 currentTab = tabId;
                 // Update Tab UI
                 document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -8996,15 +9243,23 @@
 
                 const p = uiState.currentProvince;
                 const isOwn = (p.factionId === PLAYER_ID);
-                const busho = uiState.activeBushoUid ? officerRepository.byId(uiState.activeBushoUid) : null;
 
                 if (tabId === 'generals') {
-                    this.bushoTab.setState({ busho, province: p, isOwn });
+                    this.bushoTab.setState({
+                        busho, province: p, isOwn,
+                        loyalty: switchTabData?.loyalty || null,
+                        relation: switchTabData?.relation || null,
+                        playerDaimyoAtProvince: switchTabData?.playerDaimyoAtProvince || false,
+                    });
                     return;
                 }
 
                 // Delegate to CommandGridComponent for domestic/military tabs
-                this.modalCommandGrid.setState({ tabId, busho, province: p });
+                this.modalCommandGrid.setState({
+                    tabId, busho, province: p,
+                    bushoInBattle: switchTabData?.bushoInBattle || false,
+                    hasVassals: switchTabData?.hasVassals || false,
+                });
             }
 
             close() {
@@ -9013,7 +9268,7 @@
                 mapView.render(); // Refresh map visuals
             }
 
-            prepCommand(cmd) {
+            prepCommand(cmd, busho, prepData) {
                 // Redirect Diplomacy commands to Agent-Centric flow
                 if (cmd === 'gift' || cmd === 'bribe') {
                     diplomacyController.prepAgent(cmd);
@@ -9021,16 +9276,11 @@
                 }
                 uiState.pendingCommand = cmd;
                 const p = uiState.currentProvince;
-                let pCommanders = new Province(p.id).commanders;
-                const busho = officerRepository.byId(uiState.activeBushoUid);
                 const panel = this._getPanel();
 
-                // Check if marching (in pendingBattles)
-                let isMarching = world.warService.isMarching(busho.uid);
-                // Check if province is under attack
-                let isUnderAttack = world.warService.isUnderAttack(p.id);
-                // Check if busho is in a province that belongs to their faction
-                let isInOwnTerritory = p.factionId === busho.factionId;
+                const isMarching = prepData?.isMarching || false;
+                const isUnderAttack = prepData?.isUnderAttack || false;
+                const isInOwnTerritory = prepData?.isInOwnTerritory ?? (p.factionId === busho?.factionId);
 
                 if (isMarching) {
                     panel.innerHTML = `<div class="action-desc" style="color:#e74c3c;">【出陣中】</div>
@@ -9067,18 +9317,26 @@
                     this._cmdPanel.onMarketMode = (mode) => modalView.setMarketMode(mode, null);
                     this._cmdPanel.onGiftTypeChanged = (type) => {
                         uiState.giftType = type;
-                        modalView.prepCommand('gift');
+                        const busho = officerRepository.byId(uiState.activeBushoUid);
+                        const p = uiState.currentProvince;
+                        const prepData = ViewDataBuilder.buildPrepCommandData('gift', busho, p);
+                        modalView.prepCommand('gift', busho, prepData);
                     };
                 }
-                this._cmdPanel.setState({ cmd, busho, province: p, commanders: pCommanders });
+                const stateData = {
+                    cmd, busho, province: p,
+                    commanders: prepData?.commanders || [],
+                    ...(prepData?.extra || {}),
+                };
+                this._cmdPanel.setState(stateData);
             }
 
 
-            setMarketMode(mode, cost) {
+            setMarketMode(mode, cost, busho) {
                 uiState.marketMode = mode;
                 const container = document.getElementById('equip-slider-area');
                 const p = uiState.currentProvince;
-                const busho = officerRepository.byId(uiState.activeBushoUid);
+                if (!busho) busho = officerRepository.byId(uiState.activeBushoUid);
                 if (!this._marketSlider || this._marketSlider._container !== container) {
                     this._marketSlider = new MarketSliderComponent(container);
                     this._marketSlider.onExecute = () => actionController.execute();
@@ -9125,7 +9383,8 @@
                 // 1. Typhoon (Summer/Autumn)
                 if (isSummer || isAutumn) {
                     if (Math.random() < CONFIG.EVENTS.TYPHOON_CHANCE) {
-                        let target = this.model.provinces[Math.floor(Math.random() * this.model.provinces.length)];
+                        let allProvs = provinceRepository.allRaw;
+                        let target = allProvs[Math.floor(Math.random() * allProvs.length)];
                         let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
                         let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
                         let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
@@ -9144,7 +9403,8 @@
                 // 2. Epidemic (Winter)
                 if (isWinter) {
                     if (Math.random() < CONFIG.EVENTS.EPIDEMIC_CHANCE) {
-                        let target = this.model.provinces[Math.floor(Math.random() * this.model.provinces.length)];
+                        let allProvs = provinceRepository.allRaw;
+                        let target = allProvs[Math.floor(Math.random() * allProvs.length)];
                         let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
                         let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
                         if (mitigation > 0.3) {
@@ -9170,7 +9430,7 @@
                 if (isAutumn) {
                     if (Math.random() < CONFIG.EVENTS.HARVEST_CHANCE) {
                         log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
-                        this.model.provinces.forEach(p => {
+                        provinceRepository.allRaw.forEach(p => {
                             p.rice += Math.floor(p.power * 0.5);
                             let gainPop = Math.floor(p.population * 0.05);
                             p.population += gainPop;
@@ -9182,7 +9442,7 @@
                 if (isSpring) {
                     if (Math.random() < CONFIG.EVENTS.TEA_CEREMONY_CHANCE) {
                         log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
-                        this.model.provinces.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
+                        provinceRepository.allRaw.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
                             let d = Clan.daimyoOf(p.factionId);
                             if (d) new Officer(c.uid).modRelation(d.uid, CONFIG.DIPLOMACY.REL_TRAINING);
                             c.morale = Math.min(100, (c.morale || 50) + 3);
@@ -9192,7 +9452,7 @@
 
                 // 5. Riots (Autumn/Winter)
                 if (isAutumn || isWinter) {
-                    this.model.provinces.forEach(p => {
+                    provinceRepository.allRaw.forEach(p => {
                         if (p.civil_loyalty < 40 && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
                             let mobCount = Math.floor(p.population * 0.1);
                             let unitCount = 3 + Math.floor(Math.random() * 3);
@@ -9242,58 +9502,53 @@
                 if (PLAYER_ID !== -1) { await this.runDelegatedActions(); }
 
                 // Spy Maintenance
-                if (this.model.spies) {
-                    const spyKeys = Object.keys(this.model.spies);
-                    for (let pid of spyKeys) {
-                        const spy = this.model.spies[pid];
-                        if (spy.factionId !== PLAYER_ID) continue;
-                        const targetP = provinceRepository.byId(pid);
-                        const playerProvs = provinceRepository.byFaction(PLAYER_ID);
-                        let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
-                        if (!payingProv) payingProv = playerProvs[0];
-                        if (!payingProv || payingProv.gold < spy.cost) {
-                            delete this.model.spies[pid];
-                            log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
-                            continue;
-                        }
-                        payingProv.gold -= spy.cost;
-                        spy.turnsActive++;
-                        if (Math.random() < CONFIG.EVENTS.SPY_DISCOVERY_CHANCE) {
-                            delete this.model.spies[pid];
-                            log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
-                        }
+                const spyService = this.model.spyService;
+                spyService.getAll().forEach(spy => {
+                    if (spy.clanId !== PLAYER_ID) return;
+                    const pid = spy.targetProvinceId;
+                    const targetP = provinceRepository.byId(pid);
+                    const playerProvs = provinceRepository.byFaction(PLAYER_ID);
+                    let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
+                    if (!payingProv) payingProv = playerProvs[0];
+                    if (!payingProv || payingProv.gold < spy.cost) {
+                        spyService.recall(pid);
+                        log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
+                        return;
                     }
-                }
+                    payingProv.gold -= spy.cost;
+                    spy.tick();
+                    if (spy.isDiscovered()) {
+                        spyService.recall(pid);
+                        log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
+                    }
+                });
 
                 // AI Enemy Spy Maintenance
-                if (this.model.enemySpies) {
-                    const enemySpyKeys = Object.keys(this.model.enemySpies);
-                    for (let pid of enemySpyKeys) {
-                        const spy = this.model.enemySpies[pid];
-                        const targetP = provinceRepository.byId(pid);
-                        const aiProvs = provinceRepository.byFaction(spy.factionId);
-                        let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
-                        if (!payingProv) payingProv = aiProvs[0];
-                        if (!payingProv || payingProv.gold < (spy.cost || 5)) {
-                            delete this.model.enemySpies[pid];
-                            continue;
-                        }
-                        payingProv.gold -= (spy.cost || 5);
-                        spy.turnsActive++;
-                        if (targetP && targetP.factionId !== spy.factionId) {
-                            targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
-                        }
-                        if (Math.random() < CONFIG.EVENTS.SPY_DISCOVERY_CHANCE) {
-                            delete this.model.enemySpies[pid];
-                            if (targetP && targetP.factionId === PLAYER_ID) {
-                                log(`⚠️ ${targetP.name}で${new Clan(spy.factionId).name}の密偵が発覚！追放しました`, 'warning');
-                            }
+                spyService.getAllEnemy().forEach(spy => {
+                    const pid = spy.targetProvinceId;
+                    const targetP = provinceRepository.byId(pid);
+                    const aiProvs = provinceRepository.byFaction(spy.clanId);
+                    let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
+                    if (!payingProv) payingProv = aiProvs[0];
+                    if (!payingProv || payingProv.gold < spy.cost) {
+                        spyService.removeEnemy(pid);
+                        return;
+                    }
+                    payingProv.gold -= spy.cost;
+                    spy.tick();
+                    if (targetP && targetP.factionId !== spy.clanId) {
+                        targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
+                    }
+                    if (spy.isDiscovered()) {
+                        spyService.removeEnemy(pid);
+                        if (targetP && targetP.factionId === PLAYER_ID) {
+                            log(`⚠️ ${targetP.name}で${new Clan(spy.clanId).name}の密偵が発覚！追放しました`, 'warning');
                         }
                     }
-                }
+                });
 
                 // Troop Loyalty Auto-Variation
-                this.model.provinces.forEach(p => {
+                provinceRepository.allRaw.forEach(p => {
                     const pCmdrs = new Province(p.id).clanCommanders(p.factionId);
                     let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
                     let turnsToHarvest = (this.model.month <= 9) ? (9 - this.model.month) : (12 - this.model.month + 9);
@@ -9320,23 +9575,24 @@
                 });
 
                 // Vassal Tribute Processing
-                for (let fid in this.model.factions) {
-                    let faction = clanRepository.byId(fid)?.data;
-                    if (!faction.parentFactionId) continue;
+                clanRepository.all.forEach(clan => {
+                    let fid = clan.id;
+                    let faction = clan.data;
+                    if (!faction.parentFactionId) return;
                     let overlordId = faction.parentFactionId;
                     let vassalProvs = provinceRepository.byFaction(fid);
                     let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
                     let tribute = Math.floor(totalGold * 0.1);
-                    if (tribute < 1) continue;
+                    if (tribute < 1) return;
                     let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
-                    if (!richest || richest.gold < tribute) continue;
+                    if (!richest || richest.gold < tribute) return;
                     let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
                     let overlordProv = null;
                     if (overlordDaimyo) {
-                        overlordProv = this.model.provinces.find(p => p.factionId == overlordId && new Province(p.id).commanders.some(c => c.uid === overlordDaimyo.uid));
+                        overlordProv = provinceRepository.byId(new Officer(overlordDaimyo.uid).locationId);
                     }
                     if (!overlordProv) overlordProv = provinceRepository.byFaction(overlordId)[0];
-                    if (!overlordProv) continue;
+                    if (!overlordProv) return;
                     richest.gold -= tribute;
                     overlordProv.gold += tribute;
                     if (parseInt(overlordId) === PLAYER_ID) {
@@ -9344,19 +9600,20 @@
                     } else if (parseInt(fid) === PLAYER_ID) {
                         log(`💰 ${new Clan(parseInt(overlordId)).name}へ貢物: 金${strKan(tribute)}貫`, 'warning');
                     }
-                }
+                });
 
                 // Vassal Independence Check
-                for (let fid in this.model.factions) {
-                    let faction = clanRepository.byId(fid)?.data;
-                    if (!faction.parentFactionId) continue;
+                clanRepository.all.forEach(clan => {
+                    let fid = clan.id;
+                    let faction = clan.data;
+                    if (!faction.parentFactionId) return;
                     let overlordId = faction.parentFactionId;
                     let vassalDaimyo = Clan.daimyoOf(parseInt(fid));
                     let overlordDaimyo = Clan.daimyoOf(parseInt(overlordId));
-                    if (!vassalDaimyo || !overlordDaimyo) continue;
+                    if (!vassalDaimyo || !overlordDaimyo) return;
                     let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
                     let vassalPower = 0, overlordPower = 0;
-                    this.model.provinces.forEach(p => {
+                    provinceRepository.allRaw.forEach(p => {
                         if (p.factionId == fid) vassalPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
                         if (p.factionId == overlordId) overlordPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
                     });
@@ -9378,10 +9635,10 @@
                             log(`【独立】${faction.name}が${new Clan(parseInt(overlordId)).name}からの臣従を破棄しました。`, 'info');
                         }
                     }
-                }
+                });
 
                 // Prepare Turn Order
-                let allFactions = [...new Set(this.model.provinces.map(p => p.factionId))];
+                let allFactions = [...new Set(provinceRepository.allRaw.map(p => p.factionId))];
                 this.model.turnOrder = allFactions.sort(() => Math.random() - 0.5);
                 await aiController.aiTurn();
             }
@@ -9441,7 +9698,7 @@
                 await mailboxController.processAsync();
 
                 // Reset Action Flags
-                this.model.provinces.forEach(p => {
+                provinceRepository.allRaw.forEach(p => {
                     let isUnderAttack = this.model.warService.isUnderAttack(p.id);
                     new Province(p.id).commanders.forEach(c => {
                         let isMarching = this.model.warService.isMarching(c.uid);
@@ -9468,7 +9725,7 @@
                     }
                 });
 
-                this.model.provinces.forEach(p => {
+                provinceRepository.allRaw.forEach(p => {
                     let pCommanders = new Province(p.id).clanCommanders(p.factionId);
                     let totalSoldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
                     let reqRice = 0, reqGold = 0;
@@ -9524,9 +9781,9 @@
                 if (PLAYER_ID !== -1) {
                     const pCount = provinceRepository.byFaction(PLAYER_ID).length;
                     if (pCount === 0) { this.model.gameOver = true; alert("ゲームオーバー"); }
-                    else if (pCount === this.model.provinces.length) { this.model.gameOver = true; alert("天下統一！"); }
+                    else if (pCount === provinceRepository.count) { this.model.gameOver = true; alert("天下統一！"); }
                 } else {
-                    const uniqueFactionIds = new Set(this.model.provinces.map(p => p.factionId));
+                    const uniqueFactionIds = new Set(provinceRepository.allRaw.map(p => p.factionId));
                     if (uniqueFactionIds.size === 1) {
                         this.model.gameOver = true;
                         let winner = new Clan([...uniqueFactionIds][0]).name;
@@ -9546,28 +9803,30 @@
                 this.mapView = mapView;
                 this.sidebarView = sidebarView;
             }
+            hasSpy(provinceId) {
+                return this.model.spyService ? this.model.spyService.hasSpy(provinceId) : false;
+            }
             deploy(targetProvinceId) {
                 const busho = officerRepository.byId(this.uiState.activeBushoUid);
                 if (!busho) return;
-                const sourceP = this.model.provinces.find(pp => new Province(pp.id).commanders.some(c => c.uid === busho.uid));
+                const sourceP = provinceRepository.byId(new Officer(busho.uid).locationId);
                 if (!sourceP) return;
                 if (sourceP.gold < CONFIG.ACTION_COST.SPY) { alert(`資金が不足しています (必要: 金${CONFIG.ACTION_COST.SPY})`); return; }
                 sourceP.gold -= CONFIG.ACTION_COST.SPY;
-                if (!this.model.spies) this.model.spies = {};
-                this.model.spies[targetProvinceId] = { factionId: PLAYER_ID, cost: 5, turnsActive: 0 };
+                this.model.spyService.deploy(targetProvinceId, PLAYER_ID);
                 busho.acted = true;
                 const targetP = provinceRepository.byId(targetProvinceId);
                 log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
-                this.sidebarView.updateProvince(targetP || this.model.provinces[targetProvinceId]);
+                this.sidebarView.updateProvince(targetP, ViewDataBuilder.buildProvinceInfo(targetP));
                 this.mapView.render();
             }
 
             recall(targetProvinceId) {
-                if (this.model.spies && this.model.spies[targetProvinceId]) {
-                    delete this.model.spies[targetProvinceId];
+                if (this.model.spyService.hasSpy(targetProvinceId)) {
+                    this.model.spyService.recall(targetProvinceId);
                     const targetP = provinceRepository.byId(targetProvinceId);
                     log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
-                    this.sidebarView.updateProvince(targetP);
+                    this.sidebarView.updateProvince(targetP, ViewDataBuilder.buildProvinceInfo(targetP));
                     this.mapView.render();
                 }
             }
@@ -9582,13 +9841,12 @@
                 busho.acted = true;
                 let detectChance = Math.min(80, 20 + busho.int * 0.5);
                 let detected = Math.random() * 100 < detectChance;
-                if (!this.model.enemySpies) this.model.enemySpies = {};
-                if (this.model.enemySpies[provinceId]) {
+                if (this.model.spyService.hasEnemySpy(provinceId)) {
                     if (detected) {
-                        const spy = this.model.enemySpies[provinceId];
-                        const fName = new Clan(spy.factionId).name;
+                        const spy = this.model.spyService.getEnemySpy(provinceId);
+                        const fName = new Clan(spy.clanId).name;
                         const bName = spy.bushoName || '不明';
-                        delete this.model.enemySpies[provinceId];
+                        this.model.spyService.removeEnemy(provinceId);
                         log(`🔍 ${busho.name}が${p.name}で${fName}の忍び(${bName}配下)を発見し、追放しました！`, 'success');
                     } else {
                         log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
@@ -9601,7 +9859,8 @@
 
             toggleList() {
                 this.model.showSpyList = !this.model.showSpyList;
-                this.sidebarView.renderSpyOverview();
+                const spyData = ViewDataBuilder.buildSpyOverviewData();
+                this.sidebarView.renderSpyOverview(spyData.spyDisplayData, spyData.totalUpkeep, spyData.showList);
             }
         }
 
@@ -9625,8 +9884,8 @@
             async processFactionTurn(factionId) {
                 let provinces = provinceRepository.byFaction(factionId);
                 provinces.sort((a, b) => {
-                    let aRisk = PROVINCES[a.id].adj.some(nid => this.model.provinces[nid].factionId !== factionId) ? 1 : 0;
-                    let bRisk = PROVINCES[b.id].adj.some(nid => this.model.provinces[nid].factionId !== factionId) ? 1 : 0;
+                    let aRisk = PROVINCES[a.id].adj.some(nid => provinceRepository.byId(nid).factionId !== factionId) ? 1 : 0;
+                    let bRisk = PROVINCES[b.id].adj.some(nid => provinceRepository.byId(nid).factionId !== factionId) ? 1 : 0;
                     return bRisk - aRisk;
                 });
                 for (let p of provinces) {
@@ -9822,7 +10081,7 @@
                         // Fortify
                         if (p.gold >= 40 && p.defense < 300) {
                             let defScore = 40;
-                            let neighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => n.factionId !== p.factionId);
+                            let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId);
                             if (neighbors.length > 0) defScore += 40; // Frontline
                             defScore -= spendingPenalty;
                             submitAction('fortify', defScore, c);
@@ -9907,7 +10166,7 @@
                             if (p.gold >= 150 && myTotalSoldiers < 300) {
                                 let score = 70;
                                 score -= spendingPenalty;
-                                let neighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
+                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId && !p.allies.includes(n.factionId));
                                 neighbors.forEach(n => {
                                     let nSoldiers = new Province(n.id).clanCommanders(n.factionId).reduce((s, cm) => s + cm.soldiers, 0);
                                     if (nSoldiers > myTotalSoldiers * 1.5) {
@@ -9918,7 +10177,7 @@
 
                             // Gift
                             if (p.gold >= 200) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => n.factionId !== p.factionId);
+                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     let targetDaimyo = Clan.daimyoOf(n.factionId);
                                     let myDaimyo = Clan.daimyoOf(p.factionId);
@@ -9933,7 +10192,7 @@
 
                             // Bribe
                             if (p.gold >= 600) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => n.factionId !== p.factionId);
+                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     new Province(n.id).clanCommanders(n.factionId).forEach(targetC => {
                                         let loy = new Officer(targetC.uid).loyalty;
@@ -9946,10 +10205,10 @@
 
                             // Spy Deployment (AI uses busho command like player)
                             if (p.gold >= 20 && c.int >= 50) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => n.factionId !== p.factionId);
+                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     // Don't deploy if already have a spy there
-                                    if (this.model.enemySpies && this.model.enemySpies[n.id]) return;
+                                    if (this.model.spyService.hasEnemySpy(n.id)) return;
                                     // Higher score for high-INT busho, adjacent player provinces prioritized
                                     let spyScore = 20 + (c.int - 50) * 0.3;
                                     if (n.factionId === PLAYER_ID) spyScore += 15; // Prefer spying on player
@@ -9969,15 +10228,15 @@
                         let battleCostPerTurn = Math.ceil(totalSoldiers * 0.005) + (activeC.length * 1);
                         // 7. Reinforce Move
                         if (pCommanders.length > 1 && p.rice >= 10) {
-                            let myNeighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => n.factionId === p.factionId);
+                            let myNeighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId === p.factionId);
                             myNeighbors.forEach(n => {
-                                let nEnemies = PROVINCES[n.id].adj.some(nid => this.model.provinces[nid].factionId !== p.factionId);
+                                let nEnemies = PROVINCES[n.id].adj.some(nid => provinceRepository.byId(nid).factionId !== p.factionId);
                                 if (nEnemies) {
                                     let nCmdCount = new Province(n.id).clanCommanders(p.factionId).length;
                                     let nStrength = new Province(n.id).clanCommanders(p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
 
                                     if (nCmdCount === 0 || nStrength < 50) {
-                                        let myEnemies = PROVINCES[p.id].adj.some(nid => this.model.provinces[nid].factionId !== p.factionId);
+                                        let myEnemies = PROVINCES[p.id].adj.some(nid => provinceRepository.byId(nid).factionId !== p.factionId);
                                         let mySafety = myEnemies ? 0 : 50;
 
                                         let score = 40 + mySafety;
@@ -9994,12 +10253,12 @@
                         let neededStoredWar = Math.ceil(neededCarried / 0.3);
 
                         if (c.soldiers > 15 && p.rice > (safeRice + neededStoredWar) && p.gold > (neededStoredWar + 50)) {
-                            let neighbors = PROVINCES[p.id].adj.map(nid => this.model.provinces[nid]).filter(n => {
+                            let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => {
                                 if (n.factionId === p.factionId) return false;
                                 if (p.allies.includes(n.factionId)) return false;
                                 // Vassal constraint: don't attack fellow vassals of same overlord
-                                let myOverlord = (p.factionId != null && this.model.factions[p.factionId]) ? ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord)) : null;
-                                if (myOverlord && (n.factionId != null && this.model.factions[n.factionId] ? ((_o => _o ? _o.id : null)(new Clan(n.factionId).overlord)) : null) === myOverlord) return false;
+                                let myOverlord = (p.factionId != null && clanRepository.byId(p.factionId)) ? ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord)) : null;
+                                if (myOverlord && (n.factionId != null && clanRepository.byId(n.factionId) ? ((_o => _o ? _o.id : null)(new Clan(n.factionId).overlord)) : null) === myOverlord) return false;
                                 // Don't attack own overlord (redundant with allies, but safety)
                                 if (myOverlord && n.factionId == myOverlord) return false;
                                 return true;
@@ -10008,7 +10267,8 @@
                                 let totalAtkSoldiers = pCommanders.filter(friend => !friend.acted && friend.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
                                 let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
 
-                                let targetDaimyoProv = this.model.provinces.find(m => m.factionId === target.factionId && new Province(m.id).clanCommanders(target.factionId).some(cmd => cmd.isDaimyo));
+                                let daimyoOfTarget = Clan.daimyoOf(target.factionId);
+                                let targetDaimyoProv = daimyoOfTarget ? provinceRepository.byId(new Officer(daimyoOfTarget.uid).locationId) : null;
                                 let targetDaimyo = targetDaimyoProv ? new Province(targetDaimyoProv.id).clanCommanders(target.factionId).find(cmd => cmd.isDaimyo) : provinceRepository.byFaction(target.factionId).map(m => new Province(m.id).clanCommanders(target.factionId)[0]).filter(Boolean)[0];
 
                                 if (targetDaimyo) {
@@ -10025,7 +10285,7 @@
                                     if (target.defense < 50) score += 30;
 
                                     // Vassal bonus: prioritize attacking overlord's enemies
-                                    let myOverlord = (p.factionId != null && this.model.factions[p.factionId]) ? ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord)) : null;
+                                    let myOverlord = (p.factionId != null && clanRepository.byId(p.factionId)) ? ((_o => _o ? _o.id : null)(new Clan(p.factionId).overlord)) : null;
                                     if (myOverlord) {
                                         // Check if target is adjacent to overlord's territory
                                         let overlordProvs = provinceRepository.byFaction(myOverlord);
@@ -10035,7 +10295,7 @@
 
                                     let myAllies = p.allies || [];
                                     if (myAllies.length > 0) {
-                                        let allyAdj = PROVINCES[target.id].adj.some(nid => this.model.provinces[nid].factionId !== target.factionId && myAllies.includes(this.model.provinces[nid].factionId));
+                                        let allyAdj = PROVINCES[target.id].adj.some(nid => provinceRepository.byId(nid).factionId !== target.factionId && myAllies.includes(provinceRepository.byId(nid).factionId));
                                         if (allyAdj) score += 40;
                                     }
 
@@ -10337,7 +10597,7 @@
                         let { target, amount } = bestAction.data;
                         p.gold -= amount;
 
-                        let targetP = this.model.provinces.find(pr => new Province(pr.id).commanders.some(o => o.uid === target.uid));
+                        let targetP = provinceRepository.byId(new Officer(target.uid).locationId);
 
                         if (targetP) {
                             let dist = this.model.getProvinceDistance(p.id, targetP.id);
@@ -10384,13 +10644,7 @@
                     else if (bestAction.type === 'deploy_spy') {
                         let { targetProvince } = bestAction.data;
                         p.gold -= 20;
-                        if (!this.model.enemySpies) this.model.enemySpies = {};
-                        this.model.enemySpies[targetProvince.id] = {
-                            factionId: p.factionId,
-                            bushoName: actor.name,
-                            cost: 5,
-                            turnsActive: 0
-                        };
+                        this.model.spyService.deployEnemy(targetProvince.id, p.factionId, actor.name);
                         log(`[AI] ${actor.name}(${new Clan(p.factionId).name})が${targetProvince.name}に密偵を派遣しました`, 'info');
                         actor.acted = true;
                         this.mapView.render();
@@ -10428,7 +10682,7 @@
                     }
                     else if (bestAction.type === 'move') {
                         let targetId = bestAction.data.targetId;
-                        let target = this.model.provinces[targetId];
+                        let target = provinceRepository.byId(targetId);
                         if (target && target.factionId === p.factionId) {
                             p.rice = Math.max(0, p.rice - 10);
                             // Move Actor
@@ -10446,7 +10700,7 @@
 
                 // Find all Daimyos first
                 let daimyoMap = {}; // factionId -> {daimyo: Busho, powerTotal: num}
-                this.model.provinces.forEach(p => {
+                provinceRepository.allRaw.forEach(p => {
                     if (!daimyoMap[p.factionId]) daimyoMap[p.factionId] = { maxCha: 0, power: 0 };
                     daimyoMap[p.factionId].power += p.power;
                     let d = new Province(p.id).clanCommanders(p.factionId).find(c => c.isDaimyo);
@@ -10459,7 +10713,7 @@
                     log(`【同盟満了】${new Clan(a.lhs).name}と${new Clan(a.rhs).name} の同盟が期限切れとなりました。`, 'info');
                 });
 
-                for (let p of this.model.provinces) {
+                for (let p of provinceRepository.allRaw) {
                     let pCommanders = new Province(p.id).clanCommanders(p.factionId);
                     for (let idx = 0; idx < pCommanders.length; idx++) {
                         let c = pCommanders[idx];
@@ -10474,7 +10728,7 @@
 
                             // Helper to process subordinates decision
                             const processSubordinatesDecision = (gov, oldFactionId) => {
-                                let loyalistHaven = this.model.provinces.find(m => m.factionId === oldFactionId && m.id !== p.id);
+                                let loyalistHaven = provinceRepository.byFaction(oldFactionId).find(m => m.id !== p.id);
                                 let fleers = [];
 
                                 new Province(p.id).clanCommanders(oldFactionId).filter(sub => sub !== gov).forEach(sub => {
@@ -10509,7 +10763,7 @@
 
                                 // Check neighbors
                                 PROVINCES[p.id].adj.forEach(nid => {
-                                    let n = this.model.provinces[nid];
+                                    let n = provinceRepository.byId(nid);
                                     if (n.factionId !== p.factionId) {
                                         let nDaimyo = Clan.daimyoOf(n.factionId);
                                         if (nDaimyo) {
@@ -10568,7 +10822,7 @@
                                 let bestTarget = null;
 
                                 PROVINCES[p.id].adj.forEach(nid => {
-                                    let n = this.model.provinces[nid];
+                                    let n = provinceRepository.byId(nid);
                                     if (n.factionId !== p.factionId) {
                                         let nDaimyo = Clan.daimyoOf(n.factionId);
                                         if (nDaimyo) {
@@ -10607,9 +10861,10 @@
                 this.mailboxView = mailboxView;
             }
             async processAsync() {
-                for (let fid in this.model.factions) {
-                    if (parseInt(fid) === PLAYER_ID) continue;
-                    let faction = clanRepository.byId(fid)?.data;
+                for (const clan of clanRepository.all) {
+                    const fid = clan.id;
+                    if (fid === PLAYER_ID) continue;
+                    let faction = clan.data;
                     if (!faction.inbox || faction.inbox.length === 0) continue;
                     let ready = faction.inbox.filter(m => this.model.isMailReady(m));
                     faction.inbox = faction.inbox.filter(m => !this.model.isMailReady(m));
@@ -10689,7 +10944,7 @@
                     let targetDaimyo = Clan.daimyoOf(toFaction);
                     if (!senderDaimyo || !targetDaimyo) return;
                     let senderPower = 0, targetPower = 0;
-                    this.model.provinces.forEach(p => {
+                    provinceRepository.allRaw.forEach(p => {
                         if (p.factionId === fromFaction) senderPower += new Province(p.id).clanCommanders(fromFaction).reduce((s, c) => s + c.soldiers, 0);
                         if (p.factionId === toFaction) targetPower += new Province(p.id).clanCommanders(toFaction).reduce((s, c) => s + c.soldiers, 0);
                     });
@@ -10739,7 +10994,7 @@
                             log(`[暗躍] ${targetBusho.name} が ${new Clan(toFaction).name} に寝返ったようです...`, 'danger');
                         }
                         let targetP = provinceRepository.byId(mail.fromProvId);
-                        if (!targetP) targetP = this.model.provinces.find(p => new Province(p.id).commanders.some(o => o.uid === targetBusho.uid));
+                        if (!targetP) targetP = provinceRepository.byId(new Officer(targetBusho.uid).locationId);
                         if (!targetP || targetBusho.status !== 'alive') return;
                         let isLast = new Province(targetP.id).clanCommanders(targetBusho.factionId).length === 1;
                         if (isLast) {
@@ -10767,7 +11022,15 @@
                 let playerInbox = clanRepository.byId(PLAYER_ID)?.inbox || [];
                 let readyMail = playerInbox ? playerInbox.filter(m => this.model.isMailReady(m)) : [];
                 this.mailboxView.detail.setState({ mail: null, index: -1 });
-                this.mailboxView.list.setState({ mails: readyMail });
+                const enrichedMails = readyMail.map(m => {
+                    m._factionName = new Clan(m.fromFactionId).name;
+                    const sender = officerRepository.byId(m.actorUid);
+                    const target = officerRepository.byId(m.targetUid);
+                    m._senderName = sender ? sender.name : '不明な使者';
+                    m._targetName = target ? target.name : '標的';
+                    return m;
+                });
+                this.mailboxView.list.setState({ mails: enrichedMails });
             }
 
             selectMail(index) {
@@ -10860,7 +11123,7 @@
                     if (mail.data.accepted) {
                         log(`[調略成功] ${senderBusho.name} が当家に寝返りました！`, 'success');
                         let targetP = provinceRepository.byId(mail.fromProvId);
-                        if (!targetP) targetP = this.model.provinces.find(prov => new Province(prov.id).commanders.some(o => o.uid === senderBusho.uid));
+                        if (!targetP) targetP = provinceRepository.byId(new Officer(senderBusho.uid).locationId);
                         let isLast = targetP ? new Province(targetP.id).clanCommanders(senderBusho.factionId).length === 1 : false;
                         if (isLast && targetP) {
                             targetP.factionId = toFaction;
@@ -10899,14 +11162,15 @@
                 if (!targetP) return;
                 const busho = officerRepository.byId(this.uiState.activeBushoUid);
                 if (!busho) return;
-                const sourceP = this.model.provinces.find(pp => new Province(pp.id).commanders.some(c => c.uid === busho.uid));
+                const sourceP = provinceRepository.byId(new Officer(busho.uid).locationId);
                 diploType = type;
                 diploSource = { province: sourceP, agent: busho };
                 if (type === 'alliance') {
                     let targetDaimyo = Clan.daimyoOf(targetP.factionId);
                     if (!targetDaimyo) { alert("大名が見つかりません"); return; }
                     diploTarget = { province: targetP, busho: targetDaimyo };
-                    this.diplomacyView.renderAgentPanel();
+                    const apd = ViewDataBuilder.buildAgentPanelData();
+                    this.diplomacyView.renderAgentPanel(apd.targetName, apd.playerPower, apd.targetPower);
                 } else {
                     diploTarget = { province: targetP, busho: null };
                     this.selectFaction(targetP.factionId);
@@ -10922,7 +11186,7 @@
                     this.mapView.render();
                     return;
                 }
-                let source = this.model.provinces[this.uiState.sourceProvinceId];
+                let source = provinceRepository.byId(this.uiState.sourceProvinceId);
                 if (type === 'gold') source.gold -= amount;
                 else if (type === 'rice') source.rice -= amount;
                 new Officer(senderBusho.uid).modRelation(targetDaimyo.uid, boost);
@@ -10940,13 +11204,13 @@
                 let bestProv = null;
                 let maxGold = 0;
                 PROVINCES[targetP.id].adj.forEach(nid => {
-                    let p = this.model.provinces[nid];
+                    let p = provinceRepository.byId(nid);
                     if (p.factionId === PLAYER_ID && !new Province(p.id).clanCommanders(PLAYER_ID).every(c => c.acted)) {
                         if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
                     }
                 });
                 if (!bestProv) {
-                    this.model.provinces.forEach(p => {
+                    provinceRepository.allRaw.forEach(p => {
                         if (p.factionId === PLAYER_ID && !new Province(p.id).clanCommanders(PLAYER_ID).every(c => c.acted)) {
                             if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
                         }
@@ -10961,7 +11225,7 @@
             }
 
             renderPanel(type) {
-                const panel = document.getElementById('action-execution-panel');
+                const panel = this.sidebarView.getActionPanel();
                 if (!this._diploActionPanel || this._diploActionPanel._container !== panel) {
                     this._diploActionPanel = new DiploActionPanelComponent(panel);
                     this._diploActionPanel.onExecute = (type) => diplomacyController.execute(type);
@@ -10970,11 +11234,12 @@
                         diplomacyController.renderPanel('gift');
                     };
                 }
-                this._diploActionPanel.setState({ type, source: diploSource.agent, province: diploSource.province });
+                const sourceName = `${(new Province(diploSource.province.id).name || `国${diploSource.province.id}`)} (${diploSource.agent.name})`;
+                this._diploActionPanel.setState({ type, source: diploSource.agent, province: diploSource.province, sourceName });
             }
 
             execute(type) {
-                let val = document.getElementById('diplo-slider') ? parseInt(document.getElementById('diplo-slider').value) : 150;
+                let val = this.sidebarView.getSliderValue(150);
                 let sP = diploSource.province;
                 let sA = diploSource.agent;
                 let tB = diploTarget.busho;
@@ -11012,8 +11277,7 @@
                     log(`[\u5de5\u4f5c\u958b\u59cb] ${sA.name} \u304c ${tB.name} \u3078\u306e\u5f15\u629c\u5de5\u4f5c\u3092\u958b\u59cb\u3057\u307e\u3057\u305f\u3002(\u7d50\u679c\u5224\u660e: ${delayStr}\u4ee5\u964d)`, 'info');
                 }
                 this.mapView.render();
-                const actArea = document.getElementById('sidebar-action-area');
-                if (actArea) { actArea.style.display = 'none'; actArea.innerHTML = ''; }
+                this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands();
             }
 
@@ -11040,31 +11304,46 @@
                 if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, CONFIG.DIPLOMACY.REL_REWARD);
                 let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
                 log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
-                const panel = document.getElementById('sidebar-action-area');
-                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands();
                 this.mapView.render();
             }
 
             prepConfiscate() {
-                const panel = document.getElementById('sidebar-action-area');
+                const panel = this.sidebarView.showActionPanel();
                 if (!panel) return;
-                panel.style.display = 'block';
                 if (!this._vassalMgmt || this._vassalMgmt._container !== panel) {
                     this._vassalMgmt = new VassalManagementComponent(panel);
                     this._wireVassalHandlers();
                 }
-                this._vassalMgmt.setState({ action: 'confiscate' });
+                // Build vassal list for confiscate (only vassals with land)
+                const vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
+                const vassalList = vassals
+                    .filter(vfid => world.provinces.some(p => p.factionId === vfid))
+                    .map(vfid => ({
+                        factionId: vfid,
+                        name: new Clan(vfid).name,
+                        daimyoName: Clan.daimyoOf(vfid)?.name || '?',
+                        provCount: provinceRepository.byFaction(vfid).length,
+                    }));
+                this._vassalMgmt.setState({ action: 'confiscate', vassalList });
             }
 
             selectConfiscateProvince(vassalFactionId) {
-                const panel = document.getElementById('sidebar-action-area');
+                const panel = this.sidebarView.getActionPanel();
                 if (!panel) return;
                 if (!this._vassalMgmt || this._vassalMgmt._container !== panel) {
                     this._vassalMgmt = new VassalManagementComponent(panel);
                     this._wireVassalHandlers();
                 }
-                this._vassalMgmt.setState({ action: 'confiscate_province', vassalFactionId });
+                // Build province list for confiscate
+                const vassalProvs = provinceRepository.byFaction(vassalFactionId);
+                const provinceList = vassalProvs.map(p => ({
+                    id: p.id, name: p.name, power: p.power,
+                    soldiers: new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0),
+                }));
+                const vassalName = new Clan(vassalFactionId).name;
+                this._vassalMgmt.setState({ action: 'confiscate_province', vassalFactionId, provinceList, vassalName });
             }
 
             executeConfiscate(vassalFactionId, provinceId) {
@@ -11087,20 +11366,27 @@
                 let vName = new Clan(vassalFactionId).name;
                 let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
                 log(`\u26a1\u3010\u6ca1\u53ce\u3011${p.name}\u3092${vName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
-                const panel = document.getElementById('sidebar-action-area');
-                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands(); this.mapView.render();
             }
 
             prepFactionDemote() {
-                const panel = document.getElementById('sidebar-action-area');
+                const panel = this.sidebarView.showActionPanel();
                 if (!panel) return;
-                panel.style.display = 'block';
                 if (!this._vassalMgmt || this._vassalMgmt._container !== panel) {
                     this._vassalMgmt = new VassalManagementComponent(panel);
                     this._wireVassalHandlers();
                 }
-                this._vassalMgmt.setState({ action: 'demote' });
+                // Build vassal list for demote (all vassals with member counts)
+                const vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
+                const vassalList = vassals.map(vfid => ({
+                    factionId: vfid,
+                    name: new Clan(vfid).name,
+                    daimyoName: Clan.daimyoOf(vfid)?.name || '?',
+                    provCount: provinceRepository.byFaction(vfid).length,
+                    memberCount: officerRepository.byFaction(vfid).length,
+                }));
+                this._vassalMgmt.setState({ action: 'demote', vassalList });
             }
 
             executeFactionDemote(vassalFactionId) {
@@ -11110,8 +11396,8 @@
                 let memberNames = [];
                 officerRepository.byFaction(vassalFactionId).forEach(b => {
                     b.factionId = PLAYER_ID; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
-                    if (b.location === null || !this.model.provinces.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
-                        let daimyoProv = this.model.provinces.find(p => p.factionId === PLAYER_ID && new Province(p.id).commanders.some(c => c.uid === playerDaimyo?.uid));
+                    if (b.location === null || !provinceRepository.allRaw.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
+                        let daimyoProv = playerDaimyo ? provinceRepository.byId(new Officer(playerDaimyo.uid).locationId) : null;
                         if (!daimyoProv) daimyoProv = provinceRepository.byFaction(PLAYER_ID)[0];
                         if (daimyoProv) b.location = daimyoProv.id;
                     }
@@ -11121,30 +11407,45 @@
                 let vName = clanRepository.byId(vassalFactionId)?.name || '?\u5bb6';
                 clanRepository.delete(vassalFactionId);
                 log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${vName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
-                const panel = document.getElementById('sidebar-action-area');
-                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands(); this.mapView.render();
             }
 
             prepLandGrant() {
-                const panel = document.getElementById('sidebar-action-area');
+                const panel = this.sidebarView.showActionPanel();
                 if (!panel) return;
-                panel.style.display = 'block';
                 if (!this._vassalMgmt || this._vassalMgmt._container !== panel) {
                     this._vassalMgmt = new VassalManagementComponent(panel);
                     this._wireVassalHandlers();
                 }
-                this._vassalMgmt.setState({ action: 'land_grant' });
+                // Build vassal list for land grant
+                const vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
+                const vassalList = vassals.map(vfid => ({
+                    factionId: vfid,
+                    name: new Clan(vfid).name,
+                    daimyoName: Clan.daimyoOf(vfid)?.name || '?',
+                    provCount: provinceRepository.byFaction(vfid).length,
+                }));
+                this._vassalMgmt.setState({ action: 'land_grant', vassalList });
             }
 
             selectLandGrantProvince(vassalFactionId) {
-                const panel = document.getElementById('sidebar-action-area');
+                const panel = this.sidebarView.getActionPanel();
                 if (!panel) return;
                 if (!this._vassalMgmt || this._vassalMgmt._container !== panel) {
                     this._vassalMgmt = new VassalManagementComponent(panel);
                     this._wireVassalHandlers();
                 }
-                this._vassalMgmt.setState({ action: 'land_grant_province', vassalFactionId });
+                // Build province list for land grant
+                const playerProvs = provinceRepository.byFaction(PLAYER_ID);
+                const playerDaimyo = Clan.daimyoOf(PLAYER_ID);
+                const provinceList = playerProvs.map(p => ({
+                    id: p.id, name: p.name, power: p.power,
+                    soldiers: new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0),
+                    hasDaimyo: playerDaimyo && new Province(p.id).commanders.some(c => c.uid === playerDaimyo.uid),
+                }));
+                const vassalName = new Clan(vassalFactionId).name;
+                this._vassalMgmt.setState({ action: 'land_grant_province', vassalFactionId, provinceList, vassalName });
             }
 
             executeLandGrant(vassalFactionId, provinceId) {
@@ -11165,8 +11466,7 @@
                 let vName = new Clan(vassalFactionId).name;
                 if (movedNames.length > 0) { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${movedNames.join('\u3001')}\u306f${nearestOwn.name}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
                 else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
-                const panel = document.getElementById('sidebar-action-area');
-                if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+                this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands(); this.mapView.render();
             }
 
@@ -11187,26 +11487,34 @@
                 const p = this.uiState.currentProvince;
                 const b = this.model.officers.find(bb => bb.uid === this.uiState.activeBushoUid);
                 diploSource = { province: p, agent: b };
-                const panel = document.getElementById('action-execution-panel');
-                panel.innerHTML = '<div class="action-desc">\u76f8\u624b\u52e2\u529b\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044 (\u53f3\u306e\u30ea\u30b9\u30c8\u304b\u3089)<\/div>';
-                this.diplomacyView.showFactionSelector();
+                const panel = this.sidebarView.setExecutionPanelContent('<div class="action-desc">\u76f8\u624b\u52e2\u529b\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044 (\u53f3\u306e\u30ea\u30b9\u30c8\u304b\u3089)<\/div>');
+                const factions = ViewDataBuilder.buildDiplomacyFactions((fid) => this.mapView.getFactionColor(fid));
+                this.diplomacyView.showFactionSelector(factions);
             }
 
             selectFaction(fid) {
                 if (diploType === 'alliance' || diploType === 'vassalize') {
                     let targetDaimyo = Clan.daimyoOf(fid);
                     if (!targetDaimyo) { alert("\u5927\u540d\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093"); return; }
-                    let targetP = this.model.provinces.find(p => new Province(p.id).commanders.some(o => o.uid === targetDaimyo.uid));
+                    let targetP = provinceRepository.byId(new Officer(targetDaimyo.uid).locationId);
                     if (!targetP) targetP = provinceRepository.byFaction(fid)[0];
                     diploTarget = { province: targetP, busho: targetDaimyo };
-                    this.diplomacyView.renderAgentPanel();
-                } else { this.diplomacyView.showTargetBushoList(fid); }
+                    const apd = ViewDataBuilder.buildAgentPanelData();
+                    this.diplomacyView.renderAgentPanel(apd.targetName, apd.playerPower, apd.targetPower);
+                } else {
+                    const tbl = ViewDataBuilder.buildTargetBushoList(fid);
+                    this.diplomacyView.showTargetBushoList(fid, tbl.commanders, tbl.factionName);
+                }
             }
 
             selectTargetBusho(buid) {
                 let targetC = null; let targetP = null;
-                for (let p of this.model.provinces) { let c = new Province(p.id).commanders.find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
-                if (targetC) { diploTarget = { province: targetP, busho: targetC }; this.diplomacyView.renderAgentPanel(); }
+                for (let p of provinceRepository.allRaw) { let c = new Province(p.id).commanders.find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
+                if (targetC) {
+                    diploTarget = { province: targetP, busho: targetC };
+                    const apd = ViewDataBuilder.buildAgentPanelData();
+                    this.diplomacyView.renderAgentPanel(apd.targetName, apd.playerPower, apd.targetPower);
+                }
             }
         }
 
@@ -11219,6 +11527,19 @@
                 this.uiState = uiState;
                 this.mapView = mapView;
                 this.sidebarView = sidebarView;
+            }
+            toggleDelegation() {
+                const c = officerRepository.byId(this.uiState.activeBushoUid);
+                if (!c) return;
+                c.isDelegated = !c.isDelegated;
+                const p = this.uiState.currentProvince;
+                modalView.renderList(ViewDataBuilder.buildModalCommanders(p));
+                // Re-render busho tab to update button text
+                const busho = officerRepository.byId(this.uiState.activeBushoUid);
+                if (busho) {
+                    const switchData = ViewDataBuilder.buildSwitchTabData('generals', busho, p);
+                    modalView.switchTab('generals', busho, switchData);
+                }
             }
             assign(newMasterUid) {
                 const busho = officerRepository.byId(this.uiState.activeBushoUid);
@@ -11244,8 +11565,10 @@
                 busho.masterUid = newMasterUid;
 
                 log(`📋 ${busho.name}を${newMaster.name}の配下に配属しました${oldMaster ? '（旧: ' + oldMaster.name + '）' : ''}`, 'success');
-                this.sidebarView.renderBushoList(this.uiState.currentProvince);
-                modalView.prepCommand('assign'); // Refresh the assign panel
+                const blData = ViewDataBuilder.buildBushoListData(this.uiState.currentProvince);
+                this.sidebarView.renderBushoList(this.uiState.currentProvince, blData.commanders, blData.vassalSummary);
+                const prepData = ViewDataBuilder.buildPrepCommandData('assign', busho, this.uiState.currentProvince);
+                modalView.prepCommand('assign', busho, prepData); // Refresh the assign panel
             }
 
             reduceTroops(c, loss) {
@@ -11298,7 +11621,7 @@
                 let pCommanders = new Province(p.id).commanders;
                 const busho = officerRepository.byId(this.uiState.activeBushoUid);
                 if (!busho) return;
-                const val = parseInt(document.getElementById('amount-slider') ? document.getElementById('amount-slider').value : 0);
+                const val = this.sidebarView.getAmountSliderValue(0);
 
                 // Mark wartime busho as having used their wartime action
                 if (officerRepository.inBattle(busho)) busho.wartimeActed = true;
@@ -11331,7 +11654,7 @@
                     log(`【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
 
                     // Close modal and refresh UI completely
-                    document.getElementById('action-execution-panel').innerHTML = '';
+                    this.sidebarView.clearExecutionPanel();
                 }
                 else if (this.uiState.pendingCommand === 'hire') {
                     const hireCost = busho.war + busho.int + busho.cha;
@@ -11623,31 +11946,33 @@
                 this.mapView.render();
                 if (this.uiState.currentProvince) {
                     // Refresh sidebar
-                    this.sidebarView.updateProvince(this.uiState.currentProvince);
+                    this.sidebarView.updateProvince(this.uiState.currentProvince, ViewDataBuilder.buildProvinceInfo(this.uiState.currentProvince));
                     if (this.uiState.currentProvince.factionId === PLAYER_ID) {
-                        this.sidebarView.renderBushoList(this.uiState.currentProvince);
+                        const blData = ViewDataBuilder.buildBushoListData(this.uiState.currentProvince);
+                        this.sidebarView.renderBushoList(this.uiState.currentProvince, blData.commanders, blData.vassalSummary);
                         this.sidebarView.hideCommands();
                     }
                     renderCommandPanel(this.uiState.currentProvince);
                     // Refresh province dashboard stats in the modal
                     const p = this.uiState.currentProvince;
-                    const el = (id) => document.getElementById(id);
-                    if (el('dash-gold')) el('dash-gold').innerText = strKan(p.gold) + '貫';
-                    if (el('dash-rice')) el('dash-rice').innerText = p.rice + '石';
-                    if (el('dash-soldiers')) el('dash-soldiers').innerText = new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                    if (el('dash-power')) el('dash-power').innerText = p.power;
-                    if (el('dash-commerce')) el('dash-commerce').innerText = p.commerce;
-                    if (el('dash-guns')) el('dash-guns').innerText = p.guns || 0;
-                    if (el('dash-horses')) el('dash-horses').innerText = p.horses || 0;
-                    if (el('dash-bows')) el('dash-bows').innerText = p.bows || 0;
+                    this.sidebarView.updateDashboard({
+                        gold: strKan(p.gold) + '貫',
+                        rice: p.rice + '石',
+                        soldiers: new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0),
+                        power: p.power,
+                        commerce: p.commerce,
+                        guns: p.guns || 0,
+                        horses: p.horses || 0,
+                        bows: p.bows || 0,
+                    });
                 }
             }
 
             move() {
-                const checkboxes = document.querySelectorAll('.move-follower:checked');
-                this.uiState.followers = Array.from(checkboxes).map(cb => cb.value);
-                this.model.valGold = parseInt(document.getElementById('ms-gold').value);
-                this.model.valRice = parseInt(document.getElementById('ms-rice').value);
+                const moveData = this.sidebarView.getMoveFormData();
+                this.uiState.followers = moveData.followers;
+                this.model.valGold = moveData.gold;
+                this.model.valRice = moveData.rice;
 
                 modalView.close();
                 this.uiState.selectingTarget = true;
@@ -11662,7 +11987,7 @@
                 if (this.model.commandType === 'gift') {
                     this.uiState.selectingTarget = false;
                     this.model.commandType = null;
-                    const source = this.model.provinces[this.uiState.sourceProvinceId];
+                    const source = provinceRepository.byId(this.uiState.sourceProvinceId);
 
                     if (target.factionId === source.factionId) { alert("自国へは送れません"); this.mapView.render(); return; }
                     if (target.factionId == null) { alert("中立地帯へは送れません"); this.mapView.render(); return; }
@@ -11685,7 +12010,7 @@
                 }
 
                 this.uiState.selectingTarget = false;
-                const source = this.model.provinces[this.uiState.sourceProvinceId];
+                const source = provinceRepository.byId(this.uiState.sourceProvinceId);
                 let uids = [this.uiState.activeBushoUid, ...this.uiState.followers];
 
                 let movingBushos = [];
@@ -11731,13 +12056,12 @@
             changeTaxRate(provId, type, val) {
                 new Province(provId).changeTaxRate(type, val);
                 let dispId = type === 'rice' ? `tax-rice-disp-${provId}` : `tax-gold-disp-${provId}`;
-                let el = document.getElementById(dispId);
-                if (el) el.innerText = val + '%';
+                this.sidebarView.updateTaxDisplay(dispId, val + '%');
                 this.mapView.render();
             }
 
             changeBushoPolicy(provId, bushoUid, val) {
-                const p = this.model.provinces.find(pr => pr.id === provId);
+                const p = provinceRepository.byId(provId);
                 if (!p) return;
                 const busho = this.model.officers.find(c => c.uid === bushoUid);
                 if (busho) {
@@ -11755,12 +12079,20 @@
         function initStaticHandlers() {
             // Sidebar tab buttons
             document.querySelectorAll('[data-tab]').forEach(btn => {
-                btn.addEventListener('click', () => sidebarView.switchTab(btn.dataset.tab));
+                btn.addEventListener('click', () => {
+                    const busho = uiState.activeBushoUid ? officerRepository.byId(uiState.activeBushoUid) : null;
+                    sidebarView.switchTab(btn.dataset.tab, busho);
+                });
             });
 
             // Modal command buttons
             document.querySelectorAll('[data-cmd]').forEach(btn => {
-                btn.addEventListener('click', () => modalView.prepCommand(btn.dataset.cmd));
+                btn.addEventListener('click', () => {
+                    const busho = officerRepository.byId(uiState.activeBushoUid);
+                    const p = uiState.currentProvince;
+                    const prepData = ViewDataBuilder.buildPrepCommandData(btn.dataset.cmd, busho, p);
+                    modalView.prepCommand(btn.dataset.cmd, busho, prepData);
+                });
             });
 
             // Preset buttons
@@ -11771,7 +12103,12 @@
             // Static action buttons
             const staticActions = {
                 'end-turn': () => turnController.endTurn(),
-                'mailbox-open': () => mailboxView.open(),
+                'mailbox-open': () => {
+                    const readyCount = ViewDataBuilder.buildMailboxReadyCount ? ViewDataBuilder.buildMailboxReadyCount() : undefined;
+                    mailboxView.open(readyCount, () => {
+                        if (world.factions[PLAYER_ID] && !world.factions[PLAYER_ID].inbox) world.factions[PLAYER_ID].inbox = [];
+                    });
+                },
                 'mailbox-close': () => mailboxView.close(),
                 'save': () => world.save(),
                 'load': () => world.load(),
@@ -11955,7 +12292,7 @@
 
                 let winnerName;
                 if (typeof winner === 'number') {
-                    winnerName = new Clan(winner).name;
+                    winnerName = this._state.winnerName;
                 } else if (winner === 'retreat_atk') {
                     winnerName = '防衛軍 (敵退却)';
                 } else if (winner === 'retreat_def') {
@@ -13204,7 +13541,7 @@
                     } else {
                         let neighbors = PROVINCES[this.model.targetProvince.id].adj || [];
                         canRetreat = neighbors.some(nid => {
-                            let p = world.provinces.find(m => m.id === nid);
+                            let p = provinceRepository.byId(nid);
                             return p && !this.model.isEnemy(u.factionId, p.factionId);
                         });
                     }
@@ -13236,7 +13573,8 @@
                     onClose();
                     return;
                 }
-                this.battleResult.setState({ winner, detailLogs, onClose });
+                const winnerName = (typeof winner === 'number') ? (clanRepository.byId(winner)?.name || '?') : null;
+                this.battleResult.setState({ winner, winnerName, detailLogs, onClose });
             }
 
             // Captive UI
@@ -13249,6 +13587,11 @@
                 document.getElementById('captive-name').innerText = captive.name;
                 document.getElementById('captive-stats').innerText = `統率: ${captive.war} / 知略: ${captive.int} / 政治: ${captive.cha}`;
                 document.getElementById('captive-overlay').style.display = 'flex';
+            }
+
+            hideCaptiveOverlay() {
+                const el = document.getElementById('captive-overlay');
+                if (el) el.style.display = 'none';
             }
 
             // Close battle screen (View-only: hide UI elements)
@@ -14015,7 +14358,7 @@
 
             handleCaptiveAction(action) {
                 let captive = this.model.pendingCaptives.shift();
-                document.getElementById('captive-overlay').style.display = 'none';
+                this.view.hideCaptiveOverlay();
 
                 if (action === 'hire') {
                     officerService.changeFaction(captive, PLAYER_ID);
