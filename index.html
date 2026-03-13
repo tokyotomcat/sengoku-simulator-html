@@ -5352,6 +5352,91 @@
                     }
                 });
             }
+
+            /** Promote an officer to vassal clan daimyo */
+            promoteToVassal(bushoUid, playerFactionId, model) {
+                let busho = officerRepository.byId(bushoUid);
+                if (!busho || busho.isDaimyo || busho.factionId !== playerFactionId) return null;
+                let newFactionId = model.addClan(new Officer(busho.uid), busho.name + '\u5bb6').id;
+                clanRepository.byId(newFactionId).data.parentFactionId = playerFactionId;
+                busho.isDaimyo = true;
+                busho.factionId = newFactionId;
+                busho.masterUid = null;
+                let movedSubs = [];
+                function collectDescendants(uid) {
+                    officerRepository.subordinates(uid).filter(b => b.factionId === playerFactionId).forEach(sub => {
+                        officerService.changeFaction(sub, newFactionId);
+                        movedSubs.push(sub.name);
+                        collectDescendants(sub.uid);
+                    });
+                }
+                collectDescendants(bushoUid);
+                model.allianceService.form(newFactionId, playerFactionId, 9999, 99999);
+                let playerDaimyo = Clan.daimyoOf(playerFactionId);
+                if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, CONFIG.DIPLOMACY.REL_REWARD);
+                return { bushoName: busho.name, movedSubs };
+            }
+
+            /** Confiscate a province from a vassal */
+            confiscateProvince(provinceId, vassalFactionId, playerFactionId) {
+                let p = provinceRepository.byId(provinceId);
+                if (!p || p.factionId !== vassalFactionId) return null;
+                let vassalProvs = provinceRepository.byFaction(vassalFactionId).filter(pp => pp.id !== provinceId);
+                let movedNames = [];
+                new Province(provinceId).commanders.forEach(c => {
+                    if (c.factionId === vassalFactionId) {
+                        let dest = vassalProvs.find(vp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(vp.id));
+                        if (!dest) dest = vassalProvs[0];
+                        if (!dest) { let playerProvs = provinceRepository.byFaction(playerFactionId); dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id)); if (!dest) dest = playerProvs[0]; }
+                        if (dest) { officerService.move(c, dest.id); movedNames.push(c.name); }
+                    }
+                });
+                p.factionId = playerFactionId;
+                if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
+                let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(playerFactionId);
+                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_CONFISCATE);
+                return { provName: p.name, vassalName: new Clan(vassalFactionId).name, movedNames };
+            }
+
+            /** Demote (disband) a vassal clan */
+            demoteVassal(vassalFactionId, playerFactionId, allianceService) {
+                let vassalProvs = provinceRepository.byFaction(vassalFactionId);
+                if (vassalProvs.length > 0) return { error: '\u9818\u5730\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002\u5148\u306b\u6ca1\u53ce\u3057\u3066\u4e0b\u3055\u3044\u3002' };
+                let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(playerFactionId);
+                let memberNames = [];
+                officerRepository.byFaction(vassalFactionId).forEach(b => {
+                    b.factionId = playerFactionId; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
+                    if (b.location === null || !provinceRepository.allRaw.some(p => p.id === b.location && p.factionId === playerFactionId)) {
+                        let daimyoProv = playerDaimyo ? provinceRepository.byId(new Officer(playerDaimyo.uid).locationId) : null;
+                        if (!daimyoProv) daimyoProv = provinceRepository.byFaction(playerFactionId)[0];
+                        if (daimyoProv) b.location = daimyoProv.id;
+                    }
+                });
+                allianceService.dissolve(vassalFactionId, playerFactionId);
+                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_DEMOTE);
+                let vName = clanRepository.byId(vassalFactionId)?.name || '?\u5bb6';
+                clanRepository.delete(vassalFactionId);
+                return { vassalName: vName, memberNames };
+            }
+
+            /** Grant a province to a vassal */
+            grantLand(provinceId, vassalFactionId, playerFactionId) {
+                let p = provinceRepository.byId(provinceId);
+                if (!p || p.factionId !== playerFactionId) return null;
+                let playerProvs = provinceRepository.byFaction(playerFactionId);
+                if (playerProvs.length <= 1) return { error: '\u6700\u5f8c\u306e\u9818\u56fd\u306f\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093' };
+                let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
+                if (!nearestOwn) nearestOwn = playerProvs.find(pp => pp.id !== provinceId);
+                if (!nearestOwn) return null;
+                let movedNames = [];
+                new Province(provinceId).commanders.forEach(c => { if (c.factionId === playerFactionId) { officerService.move(c, nearestOwn.id); movedNames.push(c.name); } });
+                let oldFaction = p.factionId; p.factionId = vassalFactionId;
+                p.allies = p.allies.filter(id => id !== oldFaction);
+                if (!p.allies.includes(oldFaction)) p.allies.push(oldFaction);
+                let vassalDaimyo = Clan.daimyoOf(vassalFactionId);
+                if (vassalDaimyo) { let playerDaimyo = Clan.daimyoOf(playerFactionId); if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_LAND_GRANT); }
+                return { provName: p.name, vassalName: new Clan(vassalFactionId).name, movedNames, nearestProvName: nearestOwn.name };
+            }
         }
 
         const militaryService = new MilitaryService();
@@ -11677,28 +11762,10 @@
             }
 
             factionPromote(bushoUid) {
-                let busho = officerRepository.byId(bushoUid);
-                if (!busho || busho.isDaimyo || busho.factionId !== PLAYER_ID) return;
-                let newFactionId = this.model.addClan(new Officer(busho.uid), busho.name + '\u5bb6').id;
-                clanRepository.byId(newFactionId).data.parentFactionId = PLAYER_ID;
-                let oldMasterUid = busho.masterUid;
-                busho.isDaimyo = true;
-                busho.factionId = newFactionId;
-                busho.masterUid = null;
-                let movedSubs = [];
-                function collectDescendants(uid) {
-                    officerRepository.subordinates(uid).filter(b => b.factionId === PLAYER_ID).forEach(sub => {
-                        officerService.changeFaction(sub, newFactionId);
-                        movedSubs.push(sub.name);
-                        collectDescendants(sub.uid);
-                    });
-                }
-                collectDescendants(bushoUid);
-                this.model.allianceService.form(newFactionId, PLAYER_ID, 9999, 99999);
-                let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(busho.uid, CONFIG.DIPLOMACY.REL_REWARD);
-                let subMsg = movedSubs.length > 0 ? ` \u914d\u4e0b${movedSubs.length}\u4eba\uff08${movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
-                log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${busho.name}\u3092\u5f53\u4e3b\u3068\u3059\u308b${busho.name}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
+                let result = diplomacyService.promoteToVassal(bushoUid, PLAYER_ID, this.model);
+                if (!result) return;
+                let subMsg = result.movedSubs.length > 0 ? ` \u914d\u4e0b${result.movedSubs.length}\u4eba\uff08${result.movedSubs.join('\u3001')}\uff09\u3082\u79fb\u308a\u307e\u3057\u305f\u3002` : '';
+                log(`\ud83c\udfe0\u3010\u72ec\u7acb\u3011${result.bushoName}\u3092\u5f53\u4e3b\u3068\u3059\u308b${result.bushoName}\u5bb6\u304c\u72ec\u7acb\u3057\u307e\u3057\u305f\u3002${subMsg}`, 'success');
                 this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands();
                 this.mapView.render();
@@ -11742,25 +11809,10 @@
             }
 
             executeConfiscate(vassalFactionId, provinceId) {
-                let p = provinceRepository.byId(provinceId);
-                if (!p || p.factionId !== vassalFactionId) return;
-                let vassalProvs = provinceRepository.byFaction(vassalFactionId).filter(pp => pp.id !== provinceId);
-                let movedNames = [];
-                new Province(provinceId).commanders.forEach(c => {
-                    if (c.factionId === vassalFactionId) {
-                        let dest = vassalProvs.find(vp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(vp.id));
-                        if (!dest) dest = vassalProvs[0];
-                        if (!dest) { let playerProvs = provinceRepository.byFaction(PLAYER_ID); dest = playerProvs.find(pp => PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id)); if (!dest) dest = playerProvs[0]; }
-                        if (dest) { officerService.move(c, dest.id); movedNames.push(c.name); }
-                    }
-                });
-                p.factionId = PLAYER_ID;
-                if (!p.allies.includes(vassalFactionId)) p.allies.push(vassalFactionId);
-                let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_CONFISCATE);
-                let vName = new Clan(vassalFactionId).name;
-                let moveMsg = movedNames.length > 0 ? ` ${movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
-                log(`\u26a1\u3010\u6ca1\u53ce\u3011${p.name}\u3092${vName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
+                let result = diplomacyService.confiscateProvince(provinceId, vassalFactionId, PLAYER_ID);
+                if (!result) return;
+                let moveMsg = result.movedNames.length > 0 ? ` ${result.movedNames.join('\u3001')}\u306f\u9000\u53bb\u3057\u307e\u3057\u305f\u3002` : '';
+                log(`\u26a1\u3010\u6ca1\u53ce\u3011${result.provName}\u3092${result.vassalName}\u304b\u3089\u6ca1\u53ce\u3057\u307e\u3057\u305f\u3002${moveMsg}`, 'warning');
                 this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands(); this.mapView.render();
             }
@@ -11785,23 +11837,10 @@
             }
 
             executeFactionDemote(vassalFactionId) {
-                let vassalProvs = provinceRepository.byFaction(vassalFactionId);
-                if (vassalProvs.length > 0) { alert("\u9818\u5730\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002\u5148\u306b\u6ca1\u53ce\u3057\u3066\u4e0b\u3055\u3044\u3002"); return; }
-                let vassalDaimyo = Clan.daimyoOf(vassalFactionId); let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                let memberNames = [];
-                officerRepository.byFaction(vassalFactionId).forEach(b => {
-                    b.factionId = PLAYER_ID; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
-                    if (b.location === null || !provinceRepository.allRaw.some(p => p.id === b.location && p.factionId === PLAYER_ID)) {
-                        let daimyoProv = playerDaimyo ? provinceRepository.byId(new Officer(playerDaimyo.uid).locationId) : null;
-                        if (!daimyoProv) daimyoProv = provinceRepository.byFaction(PLAYER_ID)[0];
-                        if (daimyoProv) b.location = daimyoProv.id;
-                    }
-                });
-                this.model.allianceService.dissolve(vassalFactionId, PLAYER_ID);
-                if (vassalDaimyo && playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_DEMOTE);
-                let vName = clanRepository.byId(vassalFactionId)?.name || '?\u5bb6';
-                clanRepository.delete(vassalFactionId);
-                log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${vName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
+                let result = diplomacyService.demoteVassal(vassalFactionId, PLAYER_ID, this.model.allianceService);
+                if (!result) return;
+                if (result.error) { alert(result.error); return; }
+                log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${result.vassalName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${result.memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
                 this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands(); this.mapView.render();
             }
@@ -11844,23 +11883,11 @@
             }
 
             executeLandGrant(vassalFactionId, provinceId) {
-                let p = provinceRepository.byId(provinceId);
-                if (!p || p.factionId !== PLAYER_ID) return;
-                let playerProvs = provinceRepository.byFaction(PLAYER_ID);
-                if (playerProvs.length <= 1) { alert("\u6700\u5f8c\u306e\u9818\u56fd\u306f\u8b72\u6e21\u3067\u304d\u307e\u305b\u3093"); return; }
-                let nearestOwn = playerProvs.find(pp => pp.id !== provinceId && PROVINCES[provinceId].adj && PROVINCES[provinceId].adj.includes(pp.id));
-                if (!nearestOwn) nearestOwn = playerProvs.find(pp => pp.id !== provinceId);
-                if (!nearestOwn) return;
-                let movedNames = [];
-                new Province(provinceId).commanders.forEach(c => { if (c.factionId === PLAYER_ID) { officerService.move(c, nearestOwn.id); movedNames.push(c.name); } });
-                let oldFaction = p.factionId; p.factionId = vassalFactionId;
-                p.allies = p.allies.filter(id => id !== oldFaction);
-                if (!p.allies.includes(oldFaction)) p.allies.push(oldFaction);
-                let vassalDaimyo = Clan.daimyoOf(vassalFactionId);
-                if (vassalDaimyo) { let playerDaimyo = Clan.daimyoOf(PLAYER_ID); if (playerDaimyo) new Officer(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_LAND_GRANT); }
-                let vName = new Clan(vassalFactionId).name;
-                if (movedNames.length > 0) { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${movedNames.join('\u3001')}\u306f${nearestOwn.name}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
-                else { log(`\ud83c\udfef ${p.name}\u3092${vName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
+                let result = diplomacyService.grantLand(provinceId, vassalFactionId, PLAYER_ID);
+                if (!result) return;
+                if (result.error) { alert(result.error); return; }
+                if (result.movedNames.length > 0) { log(`\ud83c\udfef ${result.provName}\u3092${result.vassalName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002${result.movedNames.join('\u3001')}\u306f${result.nearestProvName}\u306b\u79fb\u52d5\u3057\u307e\u3057\u305f\u3002`, 'success'); }
+                else { log(`\ud83c\udfef ${result.provName}\u3092${result.vassalName}\u306b\u77e5\u884c\u3068\u3057\u3066\u8b72\u6e21\u3057\u307e\u3057\u305f\u3002`, 'success'); }
                 this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands(); this.mapView.render();
             }
