@@ -5167,6 +5167,38 @@
                 this.changeFaction(busho, factionId);
                 return { cost: hireCost };
             }
+
+            /** Reset acted flags at start of new turn (skip marching/under-attack) */
+            resetActionFlags(warService) {
+                provinceRepository.allRaw.forEach(p => {
+                    let isUnderAttack = warService.isUnderAttack(p.id);
+                    new Province(p.id).commanders.forEach(c => {
+                        let isMarching = warService.isMarching(c.uid);
+                        if (!isUnderAttack && !isMarching) {
+                            c.acted = false;
+                            c.wartimeActed = false;
+                        }
+                    });
+                });
+            }
+
+            /** Process ronin wandering between provinces */
+            processRoninWandering(officers) {
+                officers.forEach(c => {
+                    if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
+                        if (Math.random() < CONFIG.EVENTS.RONIN_WANDER_CHANCE) {
+                            const adj = PROVINCES[c.location];
+                            if (adj && adj.length > 0) {
+                                const targetProv = adj[Math.floor(Math.random() * adj.length)];
+                                const oldProvName = provinceRepository.byId(c.location)?.name || '何処か';
+                                const newProvName = provinceRepository.byId(targetProv)?.name || '何処か';
+                                c.location = targetProv;
+                                log(`【放浪】浪人・${c.name}が${oldProvName}から${newProvName}へ移動しました。`, 'info');
+                            }
+                        }
+                    }
+                });
+            }
         }
 
         const officerService = new OfficerService();
@@ -10224,32 +10256,10 @@
                 await mailboxController.processAsync();
 
                 // Reset Action Flags
-                provinceRepository.allRaw.forEach(p => {
-                    let isUnderAttack = this.model.warService.isUnderAttack(p.id);
-                    new Province(p.id).commanders.forEach(c => {
-                        let isMarching = this.model.warService.isMarching(c.uid);
-                        if (!isUnderAttack && !isMarching) {
-                            c.acted = false;
-                            c.wartimeActed = false;
-                        }
-                    });
-                });
+                officerService.resetActionFlags(this.model.warService);
 
                 // Ronin Wandering AI
-                this.model.officers.forEach(c => {
-                    if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
-                        if (Math.random() < CONFIG.EVENTS.RONIN_WANDER_CHANCE) {
-                            const adj = PROVINCES[c.location];
-                            if (adj && adj.length > 0) {
-                                const targetProv = adj[Math.floor(Math.random() * adj.length)];
-                                const oldProvName = provinceRepository.byId(c.location)?.name || '何処か';
-                                const newProvName = provinceRepository.byId(targetProv)?.name || '何処か';
-                                c.location = targetProv;
-                                log(`【放浪】浪人・${c.name}が${oldProvName}から${newProvName}へ移動しました。`, 'info');
-                            }
-                        }
-                    }
-                });
+                officerService.processRoninWandering(this.model.officers);
 
                 // Supply Consumption (military upkeep)
                 militaryService.processSupplyConsumption();
