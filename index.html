@@ -7473,6 +7473,55 @@
                 this.repo.deleteEnemy(provinceId);
                 return true;
             }
+
+            /** Process monthly maintenance for player spies */
+            maintainPlayerSpies(playerId) {
+                this.getAll().forEach(spy => {
+                    if (spy.clanId !== playerId) return;
+                    const pid = spy.targetProvinceId;
+                    const targetP = provinceRepository.byId(pid);
+                    const playerProvs = provinceRepository.byFaction(playerId);
+                    let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
+                    if (!payingProv) payingProv = playerProvs[0];
+                    if (!payingProv || payingProv.gold < spy.cost) {
+                        this.recall(pid);
+                        log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
+                        return;
+                    }
+                    payingProv.gold -= spy.cost;
+                    spy.tick();
+                    if (spy.isDiscovered()) {
+                        this.recall(pid);
+                        log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
+                    }
+                });
+            }
+
+            /** Process monthly maintenance for AI enemy spies */
+            maintainEnemySpies(playerId) {
+                this.getAllEnemy().forEach(spy => {
+                    const pid = spy.targetProvinceId;
+                    const targetP = provinceRepository.byId(pid);
+                    const aiProvs = provinceRepository.byFaction(spy.clanId);
+                    let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
+                    if (!payingProv) payingProv = aiProvs[0];
+                    if (!payingProv || payingProv.gold < spy.cost) {
+                        this.removeEnemy(pid);
+                        return;
+                    }
+                    payingProv.gold -= spy.cost;
+                    spy.tick();
+                    if (targetP && targetP.factionId !== spy.clanId) {
+                        targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
+                    }
+                    if (spy.isDiscovered()) {
+                        this.removeEnemy(pid);
+                        if (targetP && targetP.factionId === playerId) {
+                            log(`⚠️ ${targetP.name}で${new Clan(spy.clanId).name}の密偵が発覚！追放しました`, 'warning');
+                        }
+                    }
+                });
+            }
         }
 
         class WarService {
@@ -9996,49 +10045,8 @@
 
                 // Spy Maintenance
                 const spyService = this.model.spyService;
-                spyService.getAll().forEach(spy => {
-                    if (spy.clanId !== PLAYER_ID) return;
-                    const pid = spy.targetProvinceId;
-                    const targetP = provinceRepository.byId(pid);
-                    const playerProvs = provinceRepository.byFaction(PLAYER_ID);
-                    let payingProv = playerProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
-                    if (!payingProv) payingProv = playerProvs[0];
-                    if (!payingProv || payingProv.gold < spy.cost) {
-                        spyService.recall(pid);
-                        log(`📤 ${targetP ? targetP.name : '?'}の密偵が資金不足により撤収しました`, 'warning');
-                        return;
-                    }
-                    payingProv.gold -= spy.cost;
-                    spy.tick();
-                    if (spy.isDiscovered()) {
-                        spyService.recall(pid);
-                        log(`⚠️ ${targetP ? targetP.name : '?'}の密偵が発覚し、追放されました！`, 'warning');
-                    }
-                });
-
-                // AI Enemy Spy Maintenance
-                spyService.getAllEnemy().forEach(spy => {
-                    const pid = spy.targetProvinceId;
-                    const targetP = provinceRepository.byId(pid);
-                    const aiProvs = provinceRepository.byFaction(spy.clanId);
-                    let payingProv = aiProvs.find(pp => PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(parseInt(pid)));
-                    if (!payingProv) payingProv = aiProvs[0];
-                    if (!payingProv || payingProv.gold < spy.cost) {
-                        spyService.removeEnemy(pid);
-                        return;
-                    }
-                    payingProv.gold -= spy.cost;
-                    spy.tick();
-                    if (targetP && targetP.factionId !== spy.clanId) {
-                        targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
-                    }
-                    if (spy.isDiscovered()) {
-                        spyService.removeEnemy(pid);
-                        if (targetP && targetP.factionId === PLAYER_ID) {
-                            log(`⚠️ ${targetP.name}で${new Clan(spy.clanId).name}の密偵が発覚！追放しました`, 'warning');
-                        }
-                    }
-                });
+                spyService.maintainPlayerSpies(PLAYER_ID);
+                spyService.maintainEnemySpies(PLAYER_ID);
 
                 // Troop Loyalty Auto-Variation & Peasant Departure
                 militaryService.processTroopMorale(this.model.month);
