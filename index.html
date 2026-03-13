@@ -5158,6 +5158,15 @@
                     }
                 }
             }
+
+            /** Hire a ronin officer into a faction */
+            hire(busho, province, factionId) {
+                const hireCost = busho.war + busho.int + busho.cha;
+                if (province.gold < hireCost) return { error: `資金不足(必要${hireCost})` };
+                province.gold -= hireCost;
+                this.changeFaction(busho, factionId);
+                return { cost: hireCost };
+            }
         }
 
         const officerService = new OfficerService();
@@ -7050,6 +7059,40 @@
                 this.data.proficiency.cav = Math.min(100, this.data.proficiency.cav + 2);
                 this.data.proficiency.gun = Math.min(100, this.data.proficiency.gun + 2);
                 return { loyaltyBonus };
+            }
+
+            /**
+             * Process coming-of-age (genpuku) for an underage officer reaching 15.
+             * @returns {{ logPrefix: string, assignedFactionId: number|null }|null}
+             */
+            comeOfAge() {
+                let d = this.data;
+                if (d.age >= 15 || d.status !== 'alive') return null;
+                d.age++;
+                if (d.age < 15) return null;
+                let logPrefix = '';
+                let assignedFactionId = null;
+                let parent = d.parentId ? officerRepository.byId(d.parentId) : null;
+                if (parent && parent.status === 'alive') {
+                    d.location = parent.locationId;
+                    d.factionId = parent.factionId;
+                    d.masterUid = parent.uid;
+                    assignedFactionId = d.factionId;
+                    d.isDiscovered = true;
+                    d.soldiers = 0;
+                    d.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
+                    logPrefix = `【元服】${parent.name}の子、${d.name} が元服し、`;
+                } else {
+                    assignedFactionId = null;
+                    d.factionId = null;
+                    d.isDiscovered = false;
+                    d.soldiers = 0;
+                    d.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
+                    logPrefix = `【元服】${d.name} が元服し、`;
+                }
+                let daimyoForLord = Clan.daimyoOf(assignedFactionId);
+                d.lordId = daimyoForLord ? daimyoForLord.uid : null;
+                return { logPrefix, assignedFactionId };
             }
         }
 
@@ -10072,41 +10115,21 @@
                     this.model.officers.forEach(c => {
                         if (c.status === 'alive') {
                             let wasUnderage = c.age < 15;
-                            c.age++;
-                            if (wasUnderage && c.age >= 15) {
-                                let logPrefix = "";
-                                let assignedFactionId = null;
-                                let parent = c.parentId ? officerRepository.byId(c.parentId) : null;
-                                if (parent && parent.status === 'alive') {
-                                    c.location = parent.location;
-                                    c.factionId = parent.factionId;
-                                    c.masterUid = parent.uid;
-                                    assignedFactionId = c.factionId;
-                                    c.isDiscovered = true;
-                                    c.soldiers = 0;
-                                    c.troops = { inf: 0, cav: 0, gun: 0, bow: 0 };
-                                    logPrefix = `【元服】${parent.name}の子、${c.name} が元服し、`;
-                                } else {
-                                    let prov = provinceRepository.byId(c.location);
-                                    assignedFactionId = null;
-                                    c.factionId = null;
-                                    c.isDiscovered = false;
-                                    c.soldiers = 0;
-                                    c.troops.inf = 0;
-                                    c.troops.cav = 0;
-                                    c.troops.gun = 0;
-                                    logPrefix = `【元服】${c.name} が元服し、`;
+                            if (wasUnderage) {
+                                let officer = new Officer(c.uid);
+                                let result = officer.comeOfAge();
+                                if (result) {
+                                    if (result.assignedFactionId === PLAYER_ID) {
+                                        log(`${result.logPrefix}当家に仕官しました！`, 'history');
+                                    } else if (result.assignedFactionId) {
+                                        let dName = new Clan(result.assignedFactionId).name;
+                                        log(`${result.logPrefix}${dName}に仕官しました。`, 'history');
+                                    } else {
+                                        log(`${result.logPrefix}在野に下りました（未発見）。`, 'history');
+                                    }
                                 }
-                                let daimyoForLord = Clan.daimyoOf(assignedFactionId);
-                                c.lordId = daimyoForLord ? daimyoForLord.uid : null;
-                                if (assignedFactionId === PLAYER_ID) {
-                                    log(`${logPrefix}当家に仕官しました！`, 'history');
-                                } else if (assignedFactionId) {
-                                    let dName = new Clan(assignedFactionId).name;
-                                    log(`${logPrefix}${dName}に仕官しました。`, 'history');
-                                } else {
-                                    log(`${logPrefix}在野に下りました（未発見）。`, 'history');
-                                }
+                            } else {
+                                c.age++;
                             }
                         }
                     });
@@ -11967,13 +11990,10 @@
                     this.sidebarView.clearExecutionPanel();
                 }
                 else if (this.uiState.pendingCommand === 'hire') {
-                    const hireCost = busho.war + busho.int + busho.cha;
-                    if (p.gold < hireCost) { alert(`資金不足(必要${hireCost})`); return; }
-
-                    p.gold -= hireCost;
-                    officerService.changeFaction(busho, PLAYER_ID);
+                    let result = officerService.hire(busho, p, PLAYER_ID);
+                    if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}を金 ${strKan(hireCost)}貫で召抱えました！`, 'success');
+                    log(`${busho.name}を金 ${strKan(result.cost)}貫で召抱えました！`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'search') {
                     let prov = new Province(p.id);
