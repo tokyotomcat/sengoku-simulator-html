@@ -5167,7 +5167,12 @@
                 this.changeFaction(busho, factionId);
                 return { cost: hireCost };
             }
+        }
 
+        const officerService = new OfficerService();
+
+        // --- TurnService: Turn lifecycle management ---
+        class TurnService {
             /** Reset acted flags at start of new turn (skip marching/under-attack) */
             resetActionFlags(warService) {
                 provinceRepository.allRaw.forEach(p => {
@@ -5182,26 +5187,14 @@
                 });
             }
 
-            /** Process ronin wandering between provinces */
-            processRoninWandering(officers) {
-                officers.forEach(c => {
-                    if (c.status === 'alive' && c.factionId == null && c.isDiscovered && c.age >= 15) {
-                        if (Math.random() < CONFIG.EVENTS.RONIN_WANDER_CHANCE) {
-                            const adj = PROVINCES[c.location];
-                            if (adj && adj.length > 0) {
-                                const targetProv = adj[Math.floor(Math.random() * adj.length)];
-                                const oldProvName = provinceRepository.byId(c.location)?.name || '何処か';
-                                const newProvName = provinceRepository.byId(targetProv)?.name || '何処か';
-                                c.location = targetProv;
-                                log(`【放浪】浪人・${c.name}が${oldProvName}から${newProvName}へ移動しました。`, 'info');
-                            }
-                        }
-                    }
-                });
+            /** Prepare randomized turn order for AI factions */
+            prepareTurnOrder(model) {
+                let allFactions = [...new Set(provinceRepository.allRaw.map(p => p.factionId))];
+                model.turnOrder = allFactions.sort(() => Math.random() - 0.5);
             }
         }
 
-        const officerService = new OfficerService();
+        const turnService = new TurnService();
 
         // --- Phase 3: MilitaryService ---
         class MilitaryService {
@@ -10216,8 +10209,7 @@
                 diplomacyService.processVassalIndependence(this.model.allianceService);
 
                 // Prepare Turn Order
-                let allFactions = [...new Set(provinceRepository.allRaw.map(p => p.factionId))];
-                this.model.turnOrder = allFactions.sort(() => Math.random() - 0.5);
+                turnService.prepareTurnOrder(this.model);
                 await aiController.aiTurn();
             }
 
@@ -10256,10 +10248,10 @@
                 await mailboxController.processAsync();
 
                 // Reset Action Flags
-                officerService.resetActionFlags(this.model.warService);
+                turnService.resetActionFlags(this.model.warService);
 
-                // Ronin Wandering AI
-                officerService.processRoninWandering(this.model.officers);
+                // Ronin AI
+                roninAI.processTurn(this.model.officers);
 
                 // Supply Consumption (military upkeep)
                 militaryService.processSupplyConsumption();
@@ -10355,6 +10347,39 @@
         }
 
         const spyController = new SpyController(world, uiState, mapView, sidebarView);
+
+        // --- RoninAI: Autonomous behavior for unaffiliated officers ---
+        class RoninAI {
+            /** Execute all ronin actions for this turn */
+            processTurn(officers) {
+                officers.forEach(c => {
+                    if (c.status !== 'alive' || c.factionId != null || c.age < 15) return;
+                    this.decideAction(c);
+                });
+            }
+
+            /** Decide action for a single ronin (extensible for future behaviors) */
+            decideAction(ronin) {
+                // Currently: wander only
+                // Future: 士官志願, 修行, 隠居 etc.
+                if (!ronin.isDiscovered) return;
+                this.tryWander(ronin);
+            }
+
+            /** Attempt to wander to an adjacent province */
+            tryWander(ronin) {
+                if (Math.random() >= CONFIG.EVENTS.RONIN_WANDER_CHANCE) return;
+                const adj = PROVINCES[ronin.location];
+                if (!adj || adj.length === 0) return;
+                const target = adj[Math.floor(Math.random() * adj.length)];
+                const oldName = provinceRepository.byId(ronin.location)?.name || '何処か';
+                const newName = provinceRepository.byId(target)?.name || '何処か';
+                ronin.location = target;
+                log(`【放浪】浪人・${ronin.name}が${oldName}から${newName}へ移動しました。`, 'info');
+            }
+        }
+
+        const roninAI = new RoninAI();
 
         class AIController {
             constructor(model, mapView) {
