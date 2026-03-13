@@ -5349,6 +5349,120 @@
         const economyService = new EconomyService();
         const diplomacyService = new DiplomacyService();
 
+        // --- EventService ---
+        class EventService {
+            /** Typhoon — Summer/Autumn random disaster */
+            processTyphoon(month) {
+                let isSummer = (month >= 6 && month <= 8);
+                let isAutumn = (month >= 9 && month <= 11);
+                if (!isSummer && !isAutumn) return;
+                if (Math.random() >= CONFIG.EVENTS.TYPHOON_CHANCE) return;
+                let allProvs = provinceRepository.allRaw;
+                let target = allProvs[Math.floor(Math.random() * allProvs.length)];
+                let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
+                let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
+                let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
+                target.rice -= lossRice;
+                target.population = Math.max(0, target.population - lossPop);
+                target.power = Math.max(0, target.power - 5);
+                target.commerce = Math.max(0, target.commerce - 5);
+                if (mitigation > 0.3) {
+                    log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${target.kawayoke})により被害を軽減しました。(米 - ${lossRice}, 人 - ${lossPop})`, 'warning');
+                } else {
+                    log(`【天災】台風が${target.name} を直撃！ (米 - ${lossRice}, 人 - ${lossPop})`, 'danger');
+                }
+            }
+
+            /** Epidemic — Winter disease outbreak */
+            processEpidemic(month) {
+                let isWinter = (month === 12 || month === 1 || month === 2);
+                if (!isWinter) return;
+                if (Math.random() >= CONFIG.EVENTS.EPIDEMIC_CHANCE) return;
+                let allProvs = provinceRepository.allRaw;
+                let target = allProvs[Math.floor(Math.random() * allProvs.length)];
+                let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
+                let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
+                if (mitigation > 0.3) {
+                    log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
+                } else {
+                    log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
+                }
+                target.population = Math.max(0, target.population - lossPop);
+                new Province(target.id).clanCommanders(target.factionId).forEach(c => {
+                    let loss = Math.floor(c.soldiers * 0.1);
+                    if (loss > 0) {
+                        c.soldiers -= loss;
+                        let ratio = loss / (c.soldiers + loss);
+                        c.troops.inf = Math.floor(c.troops.inf * (1 - ratio));
+                        c.troops.cav = Math.floor(c.troops.cav * (1 - ratio));
+                        c.troops.gun = Math.floor(c.troops.gun * (1 - ratio));
+                    }
+                });
+            }
+
+            /** Bumper Harvest — Autumn bonus yield */
+            processBumperHarvest(month) {
+                let isAutumn = (month >= 9 && month <= 11);
+                if (!isAutumn) return;
+                if (Math.random() >= CONFIG.EVENTS.HARVEST_CHANCE) return;
+                log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
+                provinceRepository.allRaw.forEach(p => {
+                    p.rice += Math.floor(p.power * 0.5);
+                    let gainPop = Math.floor(p.population * 0.05);
+                    p.population += gainPop;
+                });
+            }
+
+            /** Tea Ceremony — Spring morale boost */
+            processTeaCeremony(month) {
+                let isSpring = (month >= 3 && month <= 5);
+                if (!isSpring) return;
+                if (Math.random() >= CONFIG.EVENTS.TEA_CEREMONY_CHANCE) return;
+                log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
+                provinceRepository.allRaw.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
+                    let d = Clan.daimyoOf(p.factionId);
+                    if (d) new Officer(c.uid).modRelation(d.uid, CONFIG.DIPLOMACY.REL_TRAINING);
+                    c.morale = Math.min(100, (c.morale || 50) + 3);
+                }));
+            }
+
+            /** Riots / Ikki — Autumn/Winter peasant revolt */
+            processRiots(month, battleCtrl) {
+                let isAutumn = (month >= 9 && month <= 11);
+                let isWinter = (month === 12 || month === 1 || month === 2);
+                if (!isAutumn && !isWinter) return;
+                provinceRepository.allRaw.forEach(p => {
+                    if (p.civil_loyalty < 40 && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
+                        let mobCount = Math.floor(p.population * 0.1);
+                        let unitCount = 3 + Math.floor(Math.random() * 3);
+                        let soldiersPerUnit = Math.floor(mobCount / unitCount);
+                        let ikkiUnits = [];
+                        for (let i = 0; i < unitCount; i++) {
+                            ikkiUnits.push({
+                                name: "一揆勢",
+                                war: 30 + Math.floor(Math.random() * 20),
+                                int: 10, cha: 10,
+                                troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
+                                soldiers: soldiersPerUnit,
+                                maxSoldiers: soldiersPerUnit,
+                                factionId: -2,
+                                isDaimyo: false
+                            });
+                        }
+                        let stealRice = Math.floor(p.rice * 0.5);
+                        let stealGold = Math.floor(p.gold * 0.5);
+                        p.rice -= stealRice;
+                        p.gold -= stealGold;
+                        log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
+                        if (!battleCtrl.model.active) {
+                            battleCtrl.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
+                        }
+                    }
+                });
+            }
+        }
+        const eventService = new EventService();
+
 
         // === Game State (serializable data layer) ===
         let _world = {
@@ -9855,112 +9969,11 @@
             }
             processSeasonalEvents() {
                 let m = this.model.month;
-                let isSpring = (m >= 3 && m <= 5);
-                let isSummer = (m >= 6 && m <= 8);
-                let isAutumn = (m >= 9 && m <= 11);
-                let isWinter = (m === 12 || m === 1 || m === 2);
-
-                // 1. Typhoon (Summer/Autumn)
-                if (isSummer || isAutumn) {
-                    if (Math.random() < CONFIG.EVENTS.TYPHOON_CHANCE) {
-                        let allProvs = provinceRepository.allRaw;
-                        let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                        let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
-                        let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
-                        let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
-                        target.rice -= lossRice;
-                        target.population = Math.max(0, target.population - lossPop);
-                        target.power = Math.max(0, target.power - 5);
-                        target.commerce = Math.max(0, target.commerce - 5);
-                        if (mitigation > 0.3) {
-                            log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${target.kawayoke})により被害を軽減しました。(米 - ${lossRice}, 人 - ${lossPop})`, 'warning');
-                        } else {
-                            log(`【天災】台風が${target.name} を直撃！ (米 - ${lossRice}, 人 - ${lossPop})`, 'danger');
-                        }
-                    }
-                }
-
-                // 2. Epidemic (Winter)
-                if (isWinter) {
-                    if (Math.random() < CONFIG.EVENTS.EPIDEMIC_CHANCE) {
-                        let allProvs = provinceRepository.allRaw;
-                        let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                        let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
-                        let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
-                        if (mitigation > 0.3) {
-                            log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
-                        } else {
-                            log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
-                        }
-                        target.population = Math.max(0, target.population - lossPop);
-                        new Province(target.id).clanCommanders(target.factionId).forEach(c => {
-                            let loss = Math.floor(c.soldiers * 0.1);
-                            if (loss > 0) {
-                                c.soldiers -= loss;
-                                let ratio = loss / (c.soldiers + loss);
-                                c.troops.inf = Math.floor(c.troops.inf * (1 - ratio));
-                                c.troops.cav = Math.floor(c.troops.cav * (1 - ratio));
-                                c.troops.gun = Math.floor(c.troops.gun * (1 - ratio));
-                            }
-                        });
-                    }
-                }
-
-                // 3. Bumper Harvest (Autumn)
-                if (isAutumn) {
-                    if (Math.random() < CONFIG.EVENTS.HARVEST_CHANCE) {
-                        log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
-                        provinceRepository.allRaw.forEach(p => {
-                            p.rice += Math.floor(p.power * 0.5);
-                            let gainPop = Math.floor(p.population * 0.05);
-                            p.population += gainPop;
-                        });
-                    }
-                }
-
-                // 4. Tea Ceremony (Spring)
-                if (isSpring) {
-                    if (Math.random() < CONFIG.EVENTS.TEA_CEREMONY_CHANCE) {
-                        log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
-                        provinceRepository.allRaw.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
-                            let d = Clan.daimyoOf(p.factionId);
-                            if (d) new Officer(c.uid).modRelation(d.uid, CONFIG.DIPLOMACY.REL_TRAINING);
-                            c.morale = Math.min(100, (c.morale || 50) + 3);
-                        }));
-                    }
-                }
-
-                // 5. Riots (Autumn/Winter)
-                if (isAutumn || isWinter) {
-                    provinceRepository.allRaw.forEach(p => {
-                        if (p.civil_loyalty < 40 && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
-                            let mobCount = Math.floor(p.population * 0.1);
-                            let unitCount = 3 + Math.floor(Math.random() * 3);
-                            let soldiersPerUnit = Math.floor(mobCount / unitCount);
-                            let ikkiUnits = [];
-                            for (let i = 0; i < unitCount; i++) {
-                                ikkiUnits.push({
-                                    name: "一揆勢",
-                                    war: 30 + Math.floor(Math.random() * 20),
-                                    int: 10, cha: 10,
-                                    troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
-                                    soldiers: soldiersPerUnit,
-                                    maxSoldiers: soldiersPerUnit,
-                                    factionId: -2,
-                                    isDaimyo: false
-                                });
-                            }
-                            let stealRice = Math.floor(p.rice * 0.5);
-                            let stealGold = Math.floor(p.gold * 0.5);
-                            p.rice -= stealRice;
-                            p.gold -= stealGold;
-                            log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
-                            if (!battleController.model.active) {
-                                battleController.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
-                            }
-                        }
-                    });
-                }
+                eventService.processTyphoon(m);
+                eventService.processEpidemic(m);
+                eventService.processBumperHarvest(m);
+                eventService.processTeaCeremony(m);
+                eventService.processRiots(m, battleController);
             }
 
             async runDelegatedActions() {
