@@ -10197,7 +10197,6 @@
                 if (PLAYER_ID !== -1) { await this.runDelegatedActions(); }
 
                 // Spy Maintenance
-                const spyService = this.model.spyService;
                 spyService.maintainPlayerSpies(PLAYER_ID);
                 spyService.maintainEnemySpies(PLAYER_ID);
 
@@ -10206,7 +10205,7 @@
 
                 // Vassal Tribute + Independence
                 diplomacyService.processVassalTributes();
-                diplomacyService.processVassalIndependence(this.model.allianceService);
+                diplomacyService.processVassalIndependence(allianceService);
 
                 // Prepare Turn Order
                 turnService.prepareTurnOrder(this.model);
@@ -10248,7 +10247,7 @@
                 await mailboxController.processAsync();
 
                 // Reset Action Flags
-                turnService.resetActionFlags(this.model.warService);
+                turnService.resetActionFlags(warService);
 
                 // Ronin AI
                 roninAI.processTurn(this.model.officers);
@@ -10286,7 +10285,7 @@
                 this.sidebarView = sidebarView;
             }
             hasSpy(provinceId) {
-                return this.model.spyService ? this.model.spyService.hasSpy(provinceId) : false;
+                return spyService ? spyService.hasSpy(provinceId) : false;
             }
             deploy(targetProvinceId) {
                 const busho = officerRepository.byId(this.uiState.activeBushoUid);
@@ -10295,7 +10294,7 @@
                 if (!sourceP) return;
                 if (sourceP.gold < CONFIG.ACTION_COST.SPY) { alert(`資金が不足しています (必要: 金${CONFIG.ACTION_COST.SPY})`); return; }
                 sourceP.gold -= CONFIG.ACTION_COST.SPY;
-                this.model.spyService.deploy(targetProvinceId, PLAYER_ID);
+                spyService.deploy(targetProvinceId, PLAYER_ID);
                 busho.acted = true;
                 const targetP = provinceRepository.byId(targetProvinceId);
                 log(`🕵️ ${busho.name}が${targetP ? targetP.name : '敵国'}に密偵を派遣しました (金-20)`, 'success');
@@ -10304,8 +10303,8 @@
             }
 
             recall(targetProvinceId) {
-                if (this.model.spyService.hasSpy(targetProvinceId)) {
-                    this.model.spyService.recall(targetProvinceId);
+                if (spyService.hasSpy(targetProvinceId)) {
+                    spyService.recall(targetProvinceId);
                     const targetP = provinceRepository.byId(targetProvinceId);
                     log(`📤 ${targetP ? targetP.name : '敵国'}の密偵を撤収しました`, 'info');
                     this.sidebarView.updateProvince(targetP, ViewDataBuilder.buildProvinceInfo(targetP));
@@ -10323,12 +10322,12 @@
                 busho.acted = true;
                 let detectChance = Math.min(80, 20 + busho.int * 0.5);
                 let detected = Math.random() * 100 < detectChance;
-                if (this.model.spyService.hasEnemySpy(provinceId)) {
+                if (spyService.hasEnemySpy(provinceId)) {
                     if (detected) {
-                        const spy = this.model.spyService.getEnemySpy(provinceId);
+                        const spy = spyService.getEnemySpy(provinceId);
                         const fName = new Clan(spy.clanId).name;
                         const bName = spy.bushoName || '不明';
-                        this.model.spyService.removeEnemy(provinceId);
+                        spyService.removeEnemy(provinceId);
                         log(`🔍 ${busho.name}が${p.name}で${fName}の忍び(${bName}配下)を発見し、追放しました！`, 'success');
                     } else {
                         log(`🔍 ${busho.name}が${p.name}で防諜活動を行いましたが、不審者は見つかりませんでした`, 'info');
@@ -10723,7 +10722,7 @@
                                 let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId);
                                 neighbors.forEach(n => {
                                     // Don't deploy if already have a spy there
-                                    if (this.model.spyService.hasEnemySpy(n.id)) return;
+                                    if (spyService.hasEnemySpy(n.id)) return;
                                     // Higher score for high-INT busho, adjacent player provinces prioritized
                                     let spyScore = 20 + (c.int - 50) * 0.3;
                                     if (n.factionId === PLAYER_ID) spyScore += 15; // Prefer spying on player
@@ -11159,7 +11158,7 @@
                     else if (bestAction.type === 'deploy_spy') {
                         let { targetProvince } = bestAction.data;
                         p.gold -= 20;
-                        this.model.spyService.deployEnemy(targetProvince.id, p.factionId, actor.name);
+                        spyService.deployEnemy(targetProvince.id, p.factionId, actor.name);
                         log(`[AI] ${actor.name}(${new Clan(p.factionId).name})が${targetProvince.name}に密偵を派遣しました`, 'info');
                         actor.acted = true;
                         this.mapView.render();
@@ -11223,7 +11222,7 @@
                 });
 
                 // Check Alliance Expiry
-                const expired = this.model.allianceService.expireAlliances(this.model.year, this.model.month);
+                const expired = allianceService.expireAlliances(this.model.year, this.model.month);
                 expired.forEach(a => {
                     log(`【同盟満了】${new Clan(a.lhs).name}と${new Clan(a.rhs).name} の同盟が期限切れとなりました。`, 'info');
                 });
@@ -11449,7 +11448,7 @@
                     if (mail.data.accepted) {
                         log(`[同盟締結] ${new Clan(fromFaction).name} と ${new Clan(toFaction).name} が同盟を結びました！`, 'success');
                         let duration = 24;
-                        this.model.allianceService.form(fromFaction, toFaction, duration, this.model.year * 12 + this.model.month + duration);
+                        allianceService.form(fromFaction, toFaction, duration, this.model.year * 12 + this.model.month + duration);
                     } else {
                         log(`[同盟拒否] ${new Clan(toFaction).name} は ${new Clan(fromFaction).name} の同盟打診を拒否しました。`, 'warning');
                     }
@@ -11479,7 +11478,7 @@
                         if (vassal) {
                             vassal.parentFactionId = toFaction;
                             log(`[臣従] ${new Clan(fromFaction).name} が ${new Clan(toFaction).name} に臣従しました！`, 'success');
-                            this.model.allianceService.form(fromFaction, toFaction, 9999, 99999);
+                            allianceService.form(fromFaction, toFaction, 9999, 99999);
                         }
                     } else {
                         log(`[臣従拒否] ${new Clan(fromFaction).name} は ${new Clan(toFaction).name} の臣従要求を拒否しました。`, 'warning');
@@ -11583,7 +11582,7 @@
                     if (mail.data.accepted) {
                         log(`[同盟締結] ${new Clan(fromFaction).name} との同盟が成立しました！`, 'success');
                         let duration = 24;
-                        this.model.allianceService.form(fromFaction, toFaction, duration, this.model.year * 12 + this.model.month + duration);
+                        allianceService.form(fromFaction, toFaction, duration, this.model.year * 12 + this.model.month + duration);
                         let myDaimyo = Clan.daimyoOf(toFaction);
                         let theirDaimyo = Clan.daimyoOf(fromFaction);
                         if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_ALLIANCE);
@@ -11608,7 +11607,7 @@
                         if (vassal) {
                             vassal.parentFactionId = toFaction;
                             log(`[臣従] ${new Clan(fromFaction).name} が当家に臣従しました！`, 'success');
-                            this.model.allianceService.form(fromFaction, toFaction, 9999, 99999);
+                            allianceService.form(fromFaction, toFaction, 9999, 99999);
                             let myDaimyo = Clan.daimyoOf(toFaction);
                             let theirDaimyo = Clan.daimyoOf(fromFaction);
                             if (myDaimyo && theirDaimyo) new Officer(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_GIFT);
@@ -11872,7 +11871,7 @@
             }
 
             executeFactionDemote(vassalFactionId) {
-                let result = diplomacyService.demoteVassal(vassalFactionId, PLAYER_ID, this.model.allianceService);
+                let result = diplomacyService.demoteVassal(vassalFactionId, PLAYER_ID, allianceService);
                 if (!result) return;
                 if (result.error) { alert(result.error); return; }
                 log(`\ud83d\udce5\u3010\u53d6\u7acb\u3011${result.vassalName}\u3092\u89e3\u4f53\u3057\u307e\u3057\u305f\u3002${result.memberNames.join('\u3001')}\u304c\u5bb6\u81e3\u306b\u5fa9\u5e30\u3057\u307e\u3057\u305f\u3002`, 'info');
