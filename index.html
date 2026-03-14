@@ -6004,12 +6004,6 @@
                     // Restore state onto world instance
                     Object.assign(world, data.state);
 
-                    // Migration: old saves (version 1) stored world.provinces/world.officers separately
-                    if (data.version < 2) {
-                        world.provinces = data.provinces || [];
-                        world.officers = data.officers || [];
-                    }
-
                     // Restore PLAYER_ID
                     PLAYER_ID = data.PLAYER_ID;
 
@@ -6033,59 +6027,6 @@
                     uiState.selectingTarget = false;
                     uiState.activeBushoUid = null;
                     uiState.followers = [];
-
-                    // Migration: add masterUid if missing
-                    world.officers.forEach(b => {
-                        if (b.masterUid === undefined) {
-                            if (b.isDaimyo) {
-                                b.masterUid = null;
-                            } else {
-                                let daimyo = Clan.daimyoOf(b.factionId);
-                                b.masterUid = daimyo ? daimyo.uid : null;
-                            }
-                        }
-                    });
-
-                    // Migration: add parentFactionId and inbox if missing on factions
-                    for (let fid in world.factions) {
-                        if (world.factions[fid].parentFactionId === undefined) {
-                            world.factions[fid].parentFactionId = null;
-                        }
-                        if (!world.factions[fid].inbox) {
-                            world.factions[fid].inbox = [];
-                        }
-                    }
-
-                    // Migration: move playerInbox to player faction inbox
-                    if (world.playerInbox && world.playerInbox.length > 0) {
-                        if (world.factions[PLAYER_ID]) {
-                            world.factions[PLAYER_ID].inbox.push(...world.playerInbox);
-                        }
-                    }
-                    delete world.playerInbox;
-
-                    // Migration: move old mailbox items to faction/busho inboxes
-                    if (world.mailbox && world.mailbox.length > 0) {
-                        world.mailbox.forEach(mail => {
-                            if (mail.type === 'bribe_req') {
-                                let targetB = world.officers.find(b => b.uid === mail.targetUid);
-                                if (targetB) {
-                                    if (!targetB.inbox) targetB.inbox = [];
-                                    targetB.inbox.push(mail);
-                                }
-                            } else {
-                                let faction = world.factions[mail.toFactionId];
-                                if (faction) {
-                                    if (!faction.inbox) faction.inbox = [];
-                                    faction.inbox.push(mail);
-                                }
-                            }
-                        });
-                    }
-                    delete world.mailbox;
-
-                    // Migration: remove obsolete isEndOfMonth
-                    delete world.isEndOfMonth;
 
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
