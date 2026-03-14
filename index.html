@@ -6741,16 +6741,12 @@
             get age() { return this.data.age; }
             /** @returns {number} Warfare */
             get war() { return this.data.war; }
-            set war(val) { this.data.war = val; }
             /** @returns {number} Charisma */
             get cha() { return this.data.cha; }
-            set cha(val) { this.data.cha = val; }
             /** @returns {number} Intelligence */
             get int() { return this.data.int; }
-            set int(val) { this.data.int = val; }
             /** @returns {number} Ambition */
             get amb() { return this.data.amb; }
-            set amb(val) { this.data.amb = val; }
             /** @returns {number} Soldiers */
             get soldiers() { return this.data.soldiers; }
             /** @param {number} val */
@@ -10952,14 +10948,9 @@
                         }
                     }
                     else if (bestAction.type === 'train') {
-                        p.gold -= CONFIG.ACTION_COST.TRAIN;
-                        actor.war = Math.min(100, actor.war + 2);
-                        actor.morale = Math.min(100, actor.morale + 5);
-                        actor.proficiency.inf = Math.min(100, actor.proficiency.inf + 5);
-                        actor.proficiency.cav = Math.min(100, actor.proficiency.cav + 5);
-                        actor.proficiency.gun = Math.min(100, actor.proficiency.gun + 5);
+                        let result = new Officer(actor.uid).train(p);
                         actor.acted = true;
-                        log(`[AI] ${actor.name} が訓練を実施(兵忠・練度上昇)`, 'info');
+                        log(`[AI] ${actor.name} が訓練を実施(兵忠+${result.loyaltyBonus}・練度上昇)`, 'info');
                         this.mapView.render();
                     }
                     else if (bestAction.type === 'fortify') {
