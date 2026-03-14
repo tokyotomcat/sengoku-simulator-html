@@ -10870,83 +10870,52 @@
                     }
                     else if (bestAction.type === 'recruit') {
                         let amount = bestAction.data;
-                        // AI prefers ashigaru when affordable, peasant when gold is low
                         let usePeasant = p.gold < amount * 3;
-                        let costPerUnit = usePeasant ? 1 : 3;
-                        let cost = amount * costPerUnit;
-                        let popCost = amount * 100;
-
-                        if (p.gold >= cost && p.population >= popCost) {
-                            p.gold -= cost;
-                            p.population -= popCost;
-
-                            // Blend troop loyalty
-                            let newRecMorale = Math.floor((p.civil_loyalty || 50) * 0.5);
-                            let oldMorale = actor.morale || 50;
-                            let oldSoldiers = actor.soldiers;
-
-                            if (usePeasant) {
-                                actor.troops.peasant = (actor.troops.peasant || 0) + amount;
-                            } else {
-                                actor.troops.inf += amount;
-                            }
-                            actor.soldiers += amount;
-                            actor.morale = Math.round((oldSoldiers * oldMorale + amount * newRecMorale) / actor.soldiers);
-
-                            // Loyalty calc
-                            let totalSoldiers = new Province(p.id).clanCommanders(p.factionId).reduce((s, c) => s + c.soldiers, 0);
-                            let milPop = totalSoldiers * 100;
-                            let ratio = milPop / (p.population || 1);
-                            let drop = Math.ceil(ratio * 15);
-                            p.civil_loyalty = Math.max(0, p.civil_loyalty - drop);
-
+                        let result = new Officer(actor.uid).recruit(amount, usePeasant, p, false);
+                        if (!result.error) {
                             let typeLabel = usePeasant ? '農兵' : '足軽';
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${popCost} 民忠-${drop})`, 'info');
+                            log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${result.popCost} 民忠-${result.loyaltyDrop})`, 'info');
                             this.mapView.render();
                         }
                     }
                     else if (bestAction.type === 'charity') {
-                        p.rice -= 100;
-                        p.civil_loyalty = Math.min(100, p.civil_loyalty + 15);
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が施しを実行(民忠回復)`, 'info');
-                        this.mapView.render();
+                        let result = new Province(p.id).charity(actor, 100);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が施しを実行(民忠+${result.gain})`, 'info');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'farm') {
-                        let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                        let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('farm') * hidenBonus);
-                        p.gold -= CONFIG.ACTION_COST.FARM; p.power += gain; actor.acted = true;
-                        log(`[AI] ${actor.name} が開墾を実行(石高 + ${gain})`, 'info');
-                        this.mapView.render(); // LIVE UPDATE
+                        let result = new Province(p.id).developFarm(actor, CONFIG.ACTION_COST.FARM);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が開墾を実行(石高 + ${result.gain})`, 'info');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'commerce') {
-                        let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                        let gain = Math.floor((actor.int / 10) * new Province(p.id).terrainEconomicMod('commerce') * hidenBonus);
-                        p.gold -= CONFIG.ACTION_COST.COMMERCE; p.commerce += gain; actor.acted = true;
-                        log(`[AI] ${actor.name} が商業発展を実行(商値 + ${gain})`, 'info');
-                        this.mapView.render(); // LIVE UPDATE
+                        let result = new Province(p.id).developCommerce(actor, CONFIG.ACTION_COST.COMMERCE);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が商業発展を実行(商値 + ${result.gain})`, 'info');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'kufu') {
-                        let cost = 30;
-                        if (p.gold >= cost) {
-                            p.gold -= cost;
-                            let gain = Math.floor(actor.int * 0.15) + Math.floor(Math.random() * 5);
-                            p.hiden = (p.hiden || 0) + gain;
+                        let result = new Province(p.id).researchKufu(actor);
+                        if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${gain})`, 'info');
+                            log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${result.gain})`, 'info');
                             this.mapView.render();
                         }
                     }
                     else if (bestAction.type === 'suiri') {
-                        let cost = 40;
-                        if (p.gold >= cost) {
-                            p.gold -= cost;
-                            let hidenBonus = 1 + ((p.hiden || 0) / 200);
-                            let gain = Math.floor((Math.floor(actor.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
-                            p.kawayoke = (p.kawayoke || 0) + gain;
+                        let result = new Province(p.id).buildSuiri(actor);
+                        if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が水利工事を実施(川除 + ${gain})`, 'info');
+                            log(`[AI] ${actor.name} が水利工事を実施(川除 + ${result.gain})`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -10957,50 +10926,29 @@
                         this.mapView.render();
                     }
                     else if (bestAction.type === 'fortify') {
-                        p.gold -= CONFIG.ACTION_COST.FORTIFY;
-                        let gain = Math.floor(actor.war / 5) + Math.floor(actor.int / 10);
-                        p.defense = Math.min(999, p.defense + gain);
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が普請を実施(城防御 + ${gain})`, 'info');
-                        this.mapView.render();
+                        let result = new Province(p.id).fortify(actor);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が普請を実施(城防御 + ${result.gain})`, 'info');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'succession') {
-                        const oldDaimyo = actor;
                         const newDaimyo = bestAction.data;
-
-                        if (oldDaimyo && newDaimyo && oldDaimyo.uid !== newDaimyo.uid) {
-                            // 1. Swap Daimyo flags
-                            oldDaimyo.isDaimyo = false;
-                            newDaimyo.isDaimyo = true;
-                            newDaimyo.masterUid = null;
-
-                            // 2. Update faction registry
-                            let clan = clanRepository.byId(p.factionId);
-                            if (clan) {
-                                clan.data.daimyoUid = newDaimyo.uid;
-                                clan.name = newDaimyo.name + "家";
-                            }
-
-                            // 3. Only reassign direct subordinates of old daimyo
-                            oldDaimyo.masterUid = newDaimyo.uid;
-                            officerRepository.byFaction(p.factionId).filter(b => b.masterUid === oldDaimyo.uid && b.uid !== newDaimyo.uid).forEach(b => {
-                                b.masterUid = newDaimyo.uid;
-                            });
-
-                            oldDaimyo.acted = true;
-                            log(`[AI] 【家督譲渡】当主 ${oldDaimyo.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
+                        let clan = clanRepository.byId(p.factionId);
+                        if (clan && newDaimyo && actor.uid !== newDaimyo.uid) {
+                            let clanObj = new Clan(p.factionId);
+                            clanObj.succeedDaimyo(new Officer(newDaimyo.uid));
+                            actor.acted = true;
+                            log(`[AI] 【家督譲渡】当主 ${actor.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
                             this.mapView.render();
                         }
                     }
                     else if (bestAction.type === 'search') {
-                        p.gold -= CONFIG.ACTION_COST.SEARCH;
+                        let result = new Province(p.id).search(actor);
                         actor.acted = true;
-                        const hiddenBushos = officerRepository.byProvince(p.id).filter(hb => hb.age >= 15 && !hb.isDiscovered);
-                        const successRate = CONFIG.EVENTS.SEARCH_BASE_RATE + (actor.int / 100) * CONFIG.EVENTS.SEARCH_INT_BONUS;
-                        if (hiddenBushos.length > 0 && Math.random() < successRate) {
-                            const found = hiddenBushos[Math.floor(Math.random() * hiddenBushos.length)];
-                            found.isDiscovered = true;
-                            log(`[AI] ${actor.name} が未発見の武将【${found.name}】を見出しました`, 'success');
+                        if (result.found) {
+                            log(`[AI] ${actor.name} が未発見の武将【${result.found.name}】を見出しました`, 'success');
                         } else {
                             log(`[AI] ${actor.name} が尋出を行いましたが、未発見の武将は見つかりませんでした`, 'info');
                         }
@@ -11008,76 +10956,74 @@
                     }
                     else if (bestAction.type === 'hire') {
                         let ronin = bestAction.data;
-                        let hireCost = ronin.war + ronin.int + ronin.cha;
-                        p.gold -= hireCost;
-                        officerService.changeFaction(ronin, p.factionId);
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(hireCost)}貫で召抱えました`, 'success');
-                        this.mapView.render();
+                        let result = officerService.hire(ronin, p, p.factionId);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(result.cost)}貫で召抱えました`, 'success');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'market_sell') {
                         let amount = bestAction.data;
                         let rate = modalView.getMarketRate(actor, p, 'sell');
-                        p.rice -= amount;
-                        p.gold += Math.floor(amount * rate);
-                        actor.acted = true;
-                        log(`[AI] ${actor.name}が米${amount} を売却(金 + ${strKan(amount * rate)}貫)`, 'trade');
-                        this.mapView.render(); // LIVE UPDATE
+                        let result = economyService.trade(p, 'sell', amount, rate);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name}が米${amount} を売却(金 + ${strKan(result.gain)}貫)`, 'trade');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'market_buy') {
                         let amount = bestAction.data;
                         let rate = modalView.getMarketRate(actor, p, 'buy');
-                        let cost = Math.ceil(amount * rate);
-                        p.gold -= cost; p.rice += amount;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name}が米${amount} を購入(金 - ${strKan(cost)}貫)`, 'trade');
-                        this.mapView.render(); // LIVE UPDATE
+                        let result = economyService.trade(p, 'buy', amount, rate);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name}が米${amount} を購入(金 - ${strKan(result.cost)}貫)`, 'trade');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'buy_gun') {
-                        let cost = 80;
-                        p.gold -= cost;
-                        p.guns = (p.guns || 0) + 10;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が鉄砲在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
-                        this.mapView.render();
+                        let result = new Province(p.id).buyEquipment('gun', 10);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が鉄砲在庫を購入(在庫 + 10, 金 - ${strKan(result.cost)}貫)`, 'trade');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'buy_horse') {
-                        let cost = 50;
-                        p.gold -= cost;
-                        p.horses = (p.horses || 0) + 10;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が騎馬在庫を購入(在庫 + 10, 金 - ${strKan(cost)}貫)`, 'trade');
-                        this.mapView.render();
+                        let result = new Province(p.id).buyEquipment('horse', 10);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が騎馬在庫を購入(在庫 + 10, 金 - ${strKan(result.cost)}貫)`, 'trade');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'equip_gun') {
                         let num = 10;
-                        p.guns = Math.max(0, (p.guns || 0) - num);
-                        actor.troops.inf = Math.max(0, actor.troops.inf - num);
-                        actor.troops.gun += num;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が鉄砲を装備(在庫 - 10)`, 'info');
-                        this.mapView.render(); // LIVE UPDATE
+                        let result = new Officer(actor.uid).equip('gun', num, p);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が鉄砲を装備(在庫 - ${num})`, 'info');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'equip_horse') {
                         let num = 10;
-                        p.horses = Math.max(0, (p.horses || 0) - num);
-                        actor.troops.inf = Math.max(0, actor.troops.inf - num);
-                        actor.troops.cav += num;
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が騎馬を装備(在庫 - 10)`, 'info');
-                        this.mapView.render(); // LIVE UPDATE
+                        let result = new Officer(actor.uid).equip('horse', num, p);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が騎馬を装備(在庫 - ${num})`, 'info');
+                            this.mapView.render();
+                        }
                     }
                     else if (bestAction.type === 'reward') {
-                        p.gold -= CONFIG.ACTION_COST.REWARD;
-                        let leader = Clan.daimyoOf(p.factionId);
-                        let bonus = 0;
-                        if (leader) {
-                            bonus = 10 + Math.floor(leader.cha / 20);
-                            new Officer(actor.uid).modRelation(leader.uid, bonus);
+                        let result = new Province(p.id).giveReward(actor, CONFIG.ACTION_COST.REWARD);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} への恩賞(忠誠 + ${result.gain})`, 'info');
+                            this.mapView.render();
                         }
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} への恩賞(忠誠 + ${bonus})`, 'info');
-                        this.mapView.render(); // LIVE UPDATE
                     }
                     else if (bestAction.type === 'alliance') {
                         p.gold -= 150;
@@ -11163,34 +11109,12 @@
                     }
                     else if (bestAction.type === 'disband') {
                         let amount = bestAction.data;
-                        let remaining = amount;
-                        let refundGuns = 0; let refundHorses = 0;
-
-                        let peasReduce = Math.min(remaining, actor.troops.peasant || 0);
-                        actor.troops.peasant = (actor.troops.peasant || 0) - peasReduce; remaining -= peasReduce;
-
-                        let infReduce = Math.min(remaining, actor.troops.inf);
-                        actor.troops.inf -= infReduce; remaining -= infReduce;
-
-                        if (remaining > 0) {
-                            let gunReduce = Math.min(remaining, actor.troops.gun);
-                            actor.troops.gun -= gunReduce; refundGuns = gunReduce; remaining -= gunReduce;
+                        let result = new Officer(actor.uid).disband(amount, p);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が帰農を実施(兵 - ${amount}, 食料確保)`, 'info');
+                            this.mapView.render();
                         }
-                        if (remaining > 0) {
-                            let cavReduce = Math.min(remaining, actor.troops.cav);
-                            actor.troops.cav -= cavReduce; refundHorses = cavReduce; remaining -= cavReduce;
-                        }
-
-                        if (refundGuns > 0) p.guns = (p.guns || 0) + refundGuns;
-                        if (refundHorses > 0) p.horses = (p.horses || 0) + refundHorses;
-
-                        actor.soldiers -= amount;
-                        p.population += amount * 100;
-                        p.civil_loyalty = Math.min(100, p.civil_loyalty + 5);
-
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が帰農を実施(兵 - ${amount}, 食料確保)`, 'info');
-                        this.mapView.render();
                     }
                     else if (bestAction.type === 'move') {
                         let targetId = bestAction.data.targetId;
