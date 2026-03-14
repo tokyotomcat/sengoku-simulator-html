@@ -6406,7 +6406,10 @@
         class Clan {
             constructor(factionId) {
                 this._clan = world.factions[factionId];
-                if (!this._clan) throw new Error(`Clan not found: ${factionId}`);
+                if (!this._clan) {
+                    console.warn(`Clan not found: ${factionId}`, new Error().stack);
+                    this._clan = { id: factionId, name: '(不明)', inbox: [] };
+                }
             }
 
             /** @returns {Officer|null} Daimyo of given faction (null-safe) */
