@@ -4004,6 +4004,7 @@
                 TEA_CEREMONY_CHANCE: 0.03,
                 SPY_DISCOVERY_CHANCE: 0.05,
                 RONIN_WANDER_CHANCE: 0.2,
+                RONIN_VOLUNTEER_CHANCE: 0.15,
                 // Typhoon damage
                 TYPHOON_RICE_LOSS: 0.2,
                 TYPHOON_POP_LOSS: 0.05,
@@ -10362,10 +10363,35 @@
 
             /** Decide action for a single ronin (extensible for future behaviors) */
             decideAction(ronin) {
-                // Currently: wander only
-                // Future: 士官志願, 修行, 隠居 etc.
                 if (!ronin.isDiscovered) return;
+                // Try to volunteer for a faction first; if not, wander
+                if (this.tryVolunteer(ronin)) return;
                 this.tryWander(ronin);
+            }
+
+            /**
+             * Attempt to volunteer for the faction controlling the ronin's current province.
+             * Decision based on daimyo charisma vs ronin ambition.
+             * @returns {boolean} true if volunteered
+             */
+            tryVolunteer(ronin) {
+                if (Math.random() >= CONFIG.EVENTS.RONIN_VOLUNTEER_CHANCE) return false;
+                const prov = provinceRepository.byId(ronin.location);
+                if (!prov || prov.factionId == null) return false;
+
+                const daimyo = Clan.daimyoOf(prov.factionId);
+                if (!daimyo) return false;
+
+                // Charismatic lords attract ronin; ambitious ronin are choosier
+                let attractScore = daimyo.cha + Math.floor(Math.random() * 30);
+                let threshold = ronin.amb + 30;
+                if (attractScore < threshold) return false;
+
+                // Join the faction
+                officerService.changeFaction(ronin, prov.factionId);
+                ronin.masterUid = daimyo.uid;
+                log(`【士官】浪人・${ronin.name}が${new Clan(prov.factionId).name}に士官を志願し、登用されました！`, 'success');
+                return true;
             }
 
             /** Attempt to wander to an adjacent province */
