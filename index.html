@@ -9402,6 +9402,7 @@
                     else if (mail.type === 'vassalize_reply') title = "臣従の返書";
                     else if (mail.type === 'gift') title = "贈物の到着";
                     else if (mail.type === 'bribe_reply') title = "調略の報告";
+                    else if (mail.type === 'volunteer_req') title = "士官の志願";
                     let preview = `${factionName}より`;
                     let div = document.createElement('div');
                     div.style.cssText = 'background: #2c3e50; padding: 10px; border: 1px solid #34495e; border-radius: 4px; cursor: pointer; display: flex; flex-direction: column;';
@@ -9474,6 +9475,15 @@
                         bodyElem.innerHTML = `${factionName}より返書が届きました。<br><br>「貴家の臣従要求、誠に遺憾ながらお断り申し上げる。」`;
                     }
                     actionsElem.innerHTML = `<button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true">確認</button>`;
+                } else if (mail.type === 'volunteer_req') {
+                    titleElem.innerText = '士官の志願';
+                    let roninData = mail.data;
+                    bodyElem.innerHTML = `浪人・${senderName}が当家への士官を志願しております。<br><br>` +
+                        `<div style="background:#1a1a2e; padding:10px; border-radius:6px; margin:10px 0;">` +
+                        `<div style="font-weight:bold; color:var(--accent-gold); margin-bottom:5px;">${senderName}</div>` +
+                        `<div>武力: <span style="color:#e74c3c">${roninData.war}</span> 知略: <span style="color:#3498db">${roninData.int}</span> 魅力: <span style="color:#2ecc71">${roninData.cha}</span></div>` +
+                        `</div><br>この浪人を登用しますか？`;
+                    actionsElem.innerHTML = `<button class="modal-menu-btn" data-mail-idx="${index}" data-mail-accept="false">断る</button><button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true" style="background:#2ecc71;">登用する</button>`;
                 }
                 // Bind mail action buttons
                 actionsElem.querySelectorAll('[data-mail-idx]').forEach(btn => {
@@ -10371,8 +10381,8 @@
 
             /**
              * Attempt to volunteer for the faction controlling the ronin's current province.
-             * Decision based on daimyo charisma vs ronin ambition.
-             * @returns {boolean} true if volunteered
+             * Sends a mail request to the faction's inbox for the daimyo to evaluate.
+             * @returns {boolean} true if a volunteer request was sent
              */
             tryVolunteer(ronin) {
                 if (Math.random() >= CONFIG.EVENTS.RONIN_VOLUNTEER_CHANCE) return false;
@@ -10387,10 +10397,18 @@
                 let threshold = ronin.amb + 30;
                 if (attractScore < threshold) return false;
 
-                // Join the faction
-                officerService.changeFaction(ronin, prov.factionId);
-                ronin.masterUid = daimyo.uid;
-                log(`【士官】浪人・${ronin.name}が${new Clan(prov.factionId).name}に士官を志願し、登用されました！`, 'success');
+                // Queue volunteer request to faction's inbox
+                world.queueMail({
+                    type: 'volunteer_req',
+                    fromFactionId: null,
+                    fromProvId: prov.id,
+                    toFactionId: prov.factionId,
+                    toProvId: prov.id,
+                    actorUid: ronin.uid,
+                    targetUid: daimyo.uid,
+                    data: { roninName: ronin.name, war: ronin.war, int: ronin.int, cha: ronin.cha }
+                }, 0);
+                log(`【士官志願】浪人・${ronin.name}が${new Clan(prov.factionId).name}に士官を志願しました。`, 'info');
                 return true;
             }
 
@@ -11478,6 +11496,26 @@
                         if (targetBoss) new Officer(targetBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
                     }
                 }
+                else if (mail.type === 'volunteer_req') {
+                    // AI evaluates ronin volunteer request
+                    let ronin = officerRepository.byId(mail.actorUid);
+                    if (!ronin || ronin.status !== 'alive' || ronin.factionId != null) return; // Already hired or dead
+                    let targetDaimyo = Clan.daimyoOf(toFaction);
+                    if (!targetDaimyo) return;
+                    // Accept if ronin stats are decent or faction needs officers
+                    let totalStats = ronin.war + ronin.int + ronin.cha;
+                    let factionOfficerCount = officerRepository.byFaction(toFaction).length;
+                    let factionProvCount = provinceRepository.byFaction(toFaction).length;
+                    let needsOfficers = factionOfficerCount < factionProvCount * 2;
+                    let accepted = needsOfficers || totalStats > 150 || Math.random() < 0.3;
+                    if (accepted) {
+                        officerService.changeFaction(ronin, toFaction);
+                        ronin.masterUid = targetDaimyo.uid;
+                        log(`[士官登用] ${new Clan(toFaction).name}が浪人・${ronin.name}を登用しました。`, 'success');
+                    } else {
+                        log(`[士官不採用] ${new Clan(toFaction).name}は浪人・${ronin.name}の志願を断りました。`, 'info');
+                    }
+                }
             }
 
             renderList() {
@@ -11485,7 +11523,7 @@
                 let readyMail = playerInbox ? playerInbox.filter(m => this.model.isMailReady(m)) : [];
                 this.mailboxView.detail.setState({ mail: null, index: -1 });
                 const enrichedMails = readyMail.map(m => {
-                    m._factionName = new Clan(m.fromFactionId).name;
+                    m._factionName = (m.fromFactionId != null && world.factions[m.fromFactionId]) ? new Clan(m.fromFactionId).name : '浪人';
                     const sender = officerRepository.byId(m.actorUid);
                     const target = officerRepository.byId(m.targetUid);
                     m._senderName = sender ? sender.name : '不明な使者';
@@ -11599,6 +11637,18 @@
                     } else {
                         let targetBoss = Clan.daimyoOf(fromFaction);
                         if (targetBoss) new Officer(senderBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
+                    }
+                } else if (mail.type === 'volunteer_req') {
+                    let ronin = officerRepository.byId(mail.actorUid);
+                    if (ronin && ronin.status === 'alive' && ronin.factionId == null) {
+                        if (accept) {
+                            officerService.changeFaction(ronin, PLAYER_ID);
+                            let daimyo = Clan.daimyoOf(PLAYER_ID);
+                            if (daimyo) ronin.masterUid = daimyo.uid;
+                            log(`[士官登用] 浪人・${ronin.name}を当家に登用しました！`, 'success');
+                        } else {
+                            log(`[士官不採用] 浪人・${ronin.name}の志願を断りました。`, 'info');
+                        }
                     }
                 }
 
