@@ -4004,6 +4004,29 @@
                 TEA_CEREMONY_CHANCE: 0.03,
                 SPY_DISCOVERY_CHANCE: 0.05,
                 RONIN_WANDER_CHANCE: 0.2,
+                // Typhoon damage
+                TYPHOON_RICE_LOSS: 0.2,
+                TYPHOON_POP_LOSS: 0.05,
+                TYPHOON_POWER_LOSS: 5,
+                TYPHOON_COMMERCE_LOSS: 5,
+                TYPHOON_MITIGATION_MAX: 0.8,
+                TYPHOON_MITIGATION_THRESHOLD: 0.3,
+                // Epidemic
+                EPIDEMIC_POP_LOSS: 0.15,
+                EPIDEMIC_SOLDIER_LOSS: 0.1,
+                // Bumper Harvest
+                BUMPER_RICE_BONUS: 0.5,
+                BUMPER_POP_BONUS: 0.05,
+                // Tea Ceremony
+                TEA_MORALE_BOOST: 3,
+                // Riots/Ikki
+                REVOLT_LOYALTY_THRESHOLD: 40,
+                REVOLT_POP_DRAFT: 0.1,
+                REVOLT_UNIT_MIN: 3,
+                REVOLT_UNIT_RANGE: 3,
+                REVOLT_LOOT_RATE: 0.5,
+                REVOLT_BASE_WAR: 30,
+                REVOLT_WAR_RANGE: 20,
             },
             AI: {
                 LOW_GOLD: 10,
@@ -4012,6 +4035,51 @@
                 LOW_MORALE: 50,
                 GOOD_MORALE: 80,
                 MIN_ATTACK_FORCE: 300,
+            },
+            MILITARY: {
+                UPKEEP_INF_RICE: 3,    UPKEEP_INF_GOLD: 0.25,
+                UPKEEP_GUN_RICE: 4,    UPKEEP_GUN_GOLD: 1.5,
+                UPKEEP_CAV_RICE: 9,    UPKEEP_CAV_GOLD: 0.5,
+                UPKEEP_BOW_RICE: 4,    UPKEEP_BOW_GOLD: 1.0,
+                STARVATION_RATIO: 0.8,
+                MORALE_RECOVERY: 1,
+                MORALE_RECOVERY_CAP: 80,
+                MORALE_STARVATION_LOSS: 3,
+                SAFE_RICE_MARGIN: 1.1,
+                PEASANT_RETENTION_MAX: 0.5,
+                PEASANT_RETENTION_DIVISOR: 200,
+                PEASANT_POP_RETURN: 100,
+            },
+            ECONOMY: {
+                HARVEST_MONTH: 9,
+                SPRING_TAX_MONTH: 3,
+                DEFAULT_TAX_RATE: 40,
+                NEUTRAL_TAX_RATE: 40,
+                TAX_LOYALTY_DIVISOR: 2,
+                LOW_LOYALTY_TAX_MULT: 2,
+                LOW_LOYALTY_THRESHOLD: 30,
+                COMMERCE_TAX_BASE_MULT: 10,
+                COMMERCE_POWER_BONUS: 0.005,
+                FAMINE_POP_LOSS: 0.05,
+                FAMINE_POP_MIN: 1000,
+            },
+            VASSAL: {
+                TRIBUTE_RATE: 0.1,
+                INDEPENDENCE_REL_THRESHOLD: 30,
+                INDEPENDENCE_BASE_FACTOR: 0.1,
+                INDEPENDENCE_POWER_BONUS: 5,
+                INDEPENDENCE_POWER_BONUS2: 10,
+            },
+            POPULATION: {
+                BASE_GROWTH_RATE: 0.02,
+                CAPACITY_POWER_MULT: 100,
+                CAPACITY_COMMERCE_MULT: 50,
+                OVERSATURATED_PENALTY: 0.05,
+                SATURATED_PENALTY: 0.02,
+                UNDERPOP_BONUS: 0.02,
+                TAX_GROWTH_BONUS: 0.0005,
+                TAX_GROWTH_PENALTY: 0.001,
+                MIN_POPULATION: 1000,
             },
         };
 
@@ -5200,24 +5268,25 @@
         class MilitaryService {
             /** Process monthly troop morale variation + peasant departure (seasonal) */
             processTroopMorale(month) {
+                const M = CONFIG.MILITARY;
                 provinceRepository.allRaw.forEach(p => {
                     const pCmdrs = new Province(p.id).clanCommanders(p.factionId);
                     let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
-                    let turnsToHarvest = (month <= 9) ? (9 - month) : (12 - month + 9);
+                    let turnsToHarvest = (month <= CONFIG.ECONOMY.HARVEST_MONTH) ? (CONFIG.ECONOMY.HARVEST_MONTH - month) : (12 - month + CONFIG.ECONOMY.HARVEST_MONTH);
                     if (turnsToHarvest === 0) turnsToHarvest = 12;
-                    let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1);
+                    let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * M.SAFE_RICE_MARGIN);
                     pCmdrs.forEach(c => {
                         if (c.soldiers <= 0) return;
-                        if ((c.morale || 50) < 80) { c.morale = Math.min(80, (c.morale || 50) + 1); }
-                        if (p.rice < safeRice) { c.morale = Math.max(0, (c.morale || 50) - 3); }
-                        if ((month === 9 || month === 10) && (c.troops.peasant || 0) > 0) {
+                        if ((c.morale || 50) < M.MORALE_RECOVERY_CAP) { c.morale = Math.min(M.MORALE_RECOVERY_CAP, (c.morale || 50) + M.MORALE_RECOVERY); }
+                        if (p.rice < safeRice) { c.morale = Math.max(0, (c.morale || 50) - M.MORALE_STARVATION_LOSS); }
+                        if ((month === CONFIG.ECONOMY.HARVEST_MONTH || month === CONFIG.ECONOMY.HARVEST_MONTH + 1) && (c.troops.peasant || 0) > 0) {
                             let loyalty = c.morale || 50;
-                            let retentionRate = Math.min(0.5, loyalty / 200);
+                            let retentionRate = Math.min(M.PEASANT_RETENTION_MAX, loyalty / M.PEASANT_RETENTION_DIVISOR);
                             let departing = Math.floor((c.troops.peasant) * (1 - retentionRate));
                             if (departing > 0) {
                                 c.troops.peasant -= departing;
                                 c.soldiers -= departing;
-                                p.population += departing * 100;
+                                p.population += departing * M.PEASANT_POP_RETURN;
                                 if (p.factionId === PLAYER_ID) {
                                     log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
                                 }
@@ -5229,26 +5298,27 @@
 
             /** Process monthly supply consumption (military upkeep only) */
             processSupplyConsumption() {
+                const M = CONFIG.MILITARY;
                 provinceRepository.allRaw.forEach(p => {
                     let pCommanders = new Province(p.id).clanCommanders(p.factionId);
                     let reqRice = 0, reqGold = 0;
                     pCommanders.forEach(c => {
                         if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
-                        reqRice += (c.troops.inf * 3) / 12;
-                        reqGold += (c.troops.inf * 0.25) / 12;
-                        reqRice += (c.troops.gun * 4) / 12;
-                        reqGold += (c.troops.gun * 1.5) / 12;
-                        reqRice += (c.troops.cav * 9) / 12;
-                        reqGold += (c.troops.cav * 0.5) / 12;
-                        reqRice += ((c.troops.bow || 0) * 4) / 12;
-                        reqGold += ((c.troops.bow || 0) * 1.0) / 12;
+                        reqRice += (c.troops.inf * M.UPKEEP_INF_RICE) / 12;
+                        reqGold += (c.troops.inf * M.UPKEEP_INF_GOLD) / 12;
+                        reqRice += (c.troops.gun * M.UPKEEP_GUN_RICE) / 12;
+                        reqGold += (c.troops.gun * M.UPKEEP_GUN_GOLD) / 12;
+                        reqRice += (c.troops.cav * M.UPKEEP_CAV_RICE) / 12;
+                        reqGold += (c.troops.cav * M.UPKEEP_CAV_GOLD) / 12;
+                        reqRice += ((c.troops.bow || 0) * M.UPKEEP_BOW_RICE) / 12;
+                        reqGold += ((c.troops.bow || 0) * M.UPKEEP_BOW_GOLD) / 12;
                     });
                     let consumedRice = Math.ceil(reqRice);
                     p.rice -= consumedRice;
                     p.gold -= reqGold;
                     if (p.gold < 0) p.gold = 0;
                     if (p.rice < 0) {
-                        pCommanders.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * 0.8)));
+                        pCommanders.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * M.STARVATION_RATIO)));
                         p.rice = 0;
                     }
                 });
@@ -5259,33 +5329,34 @@
         class EconomyService {
             /** Process seasonal tax collection and harvest */
             processSeasonalTax(month) {
+                const E = CONFIG.ECONOMY;
                 provinceRepository.allRaw.forEach(p => {
-                    if (month === 9) {
+                    if (month === E.HARVEST_MONTH) {
                         let baseHarvest = p.power;
-                        let rate = (p.taxRateRice || 40) / 100;
+                        let rate = (p.taxRateRice || E.DEFAULT_TAX_RATE) / 100;
                         let revenue = Math.floor(baseHarvest * rate);
                         p.rice += revenue;
-                        let taxRate = p.taxRateRice || 40;
-                        let loyChange = Math.floor((40 - taxRate) / 2);
-                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
+                        let taxRate = p.taxRateRice || E.DEFAULT_TAX_RATE;
+                        let loyChange = Math.floor((E.NEUTRAL_TAX_RATE - taxRate) / E.TAX_LOYALTY_DIVISOR);
+                        if (p.civil_loyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
                         p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
-                        if (p.factionId === PLAYER_ID) log(`【秋収穫(9月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                        if (p.factionId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
-                    if (month === 3) {
-                        let baseTax = Math.floor(p.commerce * 10 + (p.power * 0.005));
-                        let rate = (p.taxRateGold || 40) / 100;
+                    if (month === E.SPRING_TAX_MONTH) {
+                        let baseTax = Math.floor(p.commerce * E.COMMERCE_TAX_BASE_MULT + (p.power * E.COMMERCE_POWER_BONUS));
+                        let rate = (p.taxRateGold || E.DEFAULT_TAX_RATE) / 100;
                         let revenue = Math.floor(baseTax * rate);
                         p.gold += revenue;
-                        let taxRate = p.taxRateGold || 40;
-                        let loyChange = Math.floor((40 - taxRate) / 2);
-                        if (p.civil_loyalty < 30 && loyChange < 0) loyChange *= 2;
+                        let taxRate = p.taxRateGold || E.DEFAULT_TAX_RATE;
+                        let loyChange = Math.floor((E.NEUTRAL_TAX_RATE - taxRate) / E.TAX_LOYALTY_DIVISOR);
+                        if (p.civil_loyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
                         p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
                         if (p.rice === 0) {
-                            let loss = Math.floor(p.population * 0.05);
-                            p.population = Math.max(1000, p.population - loss);
+                            let loss = Math.floor(p.population * E.FAMINE_POP_LOSS);
+                            p.population = Math.max(E.FAMINE_POP_MIN, p.population - loss);
                             if (p.factionId === PLAYER_ID) log(`【飢饉】${p.name}で飢えが発生...人口 - ${loss} `, 'danger');
                         }
-                        if (p.factionId === PLAYER_ID) log(`【春徴税(3月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                        if (p.factionId === PLAYER_ID) log(`【春徴税(${E.SPRING_TAX_MONTH}月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
                 });
             }
@@ -5320,7 +5391,7 @@
                     let overlordId = faction.parentFactionId;
                     let vassalProvs = provinceRepository.byFaction(fid);
                     let totalGold = vassalProvs.reduce((s, p) => s + p.gold, 0);
-                    let tribute = Math.floor(totalGold * 0.1);
+                    let tribute = Math.floor(totalGold * CONFIG.VASSAL.TRIBUTE_RATE);
                     if (tribute < 1) return;
                     let richest = vassalProvs.sort((a, b) => b.gold - a.gold)[0];
                     if (!richest || richest.gold < tribute) return;
@@ -5358,10 +5429,10 @@
                         if (p.factionId == overlordId) overlordPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
                     });
                     let independenceChance = 0;
-                    if (relation < 30) {
-                        independenceChance = (30 - relation) * 0.1;
-                        if (vassalPower > overlordPower) independenceChance += 5;
-                        if (vassalPower > overlordPower * 2) independenceChance += 10;
+                    if (relation < CONFIG.VASSAL.INDEPENDENCE_REL_THRESHOLD) {
+                        independenceChance = (CONFIG.VASSAL.INDEPENDENCE_REL_THRESHOLD - relation) * CONFIG.VASSAL.INDEPENDENCE_BASE_FACTOR;
+                        if (vassalPower > overlordPower) independenceChance += CONFIG.VASSAL.INDEPENDENCE_POWER_BONUS;
+                        if (vassalPower > overlordPower * 2) independenceChance += CONFIG.VASSAL.INDEPENDENCE_POWER_BONUS2;
                     }
                     if (independenceChance > 0 && Math.random() * 100 < independenceChance) {
                         faction.parentFactionId = null;
@@ -5478,14 +5549,14 @@
                 if (Math.random() >= CONFIG.EVENTS.TYPHOON_CHANCE) return;
                 let allProvs = provinceRepository.allRaw;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
-                let lossRice = Math.floor(target.rice * 0.2 * (1 - mitigation));
-                let lossPop = Math.floor(target.population * 0.05 * (1 - mitigation));
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
+                let lossRice = Math.floor(target.rice * CONFIG.EVENTS.TYPHOON_RICE_LOSS * (1 - mitigation));
+                let lossPop = Math.floor(target.population * CONFIG.EVENTS.TYPHOON_POP_LOSS * (1 - mitigation));
                 target.rice -= lossRice;
                 target.population = Math.max(0, target.population - lossPop);
-                target.power = Math.max(0, target.power - 5);
-                target.commerce = Math.max(0, target.commerce - 5);
-                if (mitigation > 0.3) {
+                target.power = Math.max(0, target.power - CONFIG.EVENTS.TYPHOON_POWER_LOSS);
+                target.commerce = Math.max(0, target.commerce - CONFIG.EVENTS.TYPHOON_COMMERCE_LOSS);
+                if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${target.kawayoke})により被害を軽減しました。(米 - ${lossRice}, 人 - ${lossPop})`, 'warning');
                 } else {
                     log(`【天災】台風が${target.name} を直撃！ (米 - ${lossRice}, 人 - ${lossPop})`, 'danger');
@@ -5499,16 +5570,16 @@
                 if (Math.random() >= CONFIG.EVENTS.EPIDEMIC_CHANCE) return;
                 let allProvs = provinceRepository.allRaw;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(0.8, (target.kawayoke || 0) / 100);
-                let lossPop = Math.floor(target.population * 0.15 * (1 - mitigation));
-                if (mitigation > 0.3) {
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
+                let lossPop = Math.floor(target.population * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
+                if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
                 } else {
                     log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
                 }
                 target.population = Math.max(0, target.population - lossPop);
                 new Province(target.id).clanCommanders(target.factionId).forEach(c => {
-                    let loss = Math.floor(c.soldiers * 0.1);
+                    let loss = Math.floor(c.soldiers * CONFIG.EVENTS.EPIDEMIC_SOLDIER_LOSS);
                     if (loss > 0) {
                         c.soldiers -= loss;
                         let ratio = loss / (c.soldiers + loss);
@@ -5526,8 +5597,8 @@
                 if (Math.random() >= CONFIG.EVENTS.HARVEST_CHANCE) return;
                 log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
                 provinceRepository.allRaw.forEach(p => {
-                    p.rice += Math.floor(p.power * 0.5);
-                    let gainPop = Math.floor(p.population * 0.05);
+                    p.rice += Math.floor(p.power * CONFIG.EVENTS.BUMPER_RICE_BONUS);
+                    let gainPop = Math.floor(p.population * CONFIG.EVENTS.BUMPER_POP_BONUS);
                     p.population += gainPop;
                 });
             }
@@ -5541,7 +5612,7 @@
                 provinceRepository.allRaw.forEach(p => new Province(p.id).clanCommanders(p.factionId).forEach(c => {
                     let d = Clan.daimyoOf(p.factionId);
                     if (d) new Officer(c.uid).modRelation(d.uid, CONFIG.DIPLOMACY.REL_TRAINING);
-                    c.morale = Math.min(100, (c.morale || 50) + 3);
+                    c.morale = Math.min(100, (c.morale || 50) + CONFIG.EVENTS.TEA_MORALE_BOOST);
                 }));
             }
 
@@ -5551,15 +5622,15 @@
                 let isWinter = (month === 12 || month === 1 || month === 2);
                 if (!isAutumn && !isWinter) return;
                 provinceRepository.allRaw.forEach(p => {
-                    if (p.civil_loyalty < 40 && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
-                        let mobCount = Math.floor(p.population * 0.1);
-                        let unitCount = 3 + Math.floor(Math.random() * 3);
+                    if (p.civil_loyalty < CONFIG.EVENTS.REVOLT_LOYALTY_THRESHOLD && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
+                        let mobCount = Math.floor(p.population * CONFIG.EVENTS.REVOLT_POP_DRAFT);
+                        let unitCount = CONFIG.EVENTS.REVOLT_UNIT_MIN + Math.floor(Math.random() * CONFIG.EVENTS.REVOLT_UNIT_RANGE);
                         let soldiersPerUnit = Math.floor(mobCount / unitCount);
                         let ikkiUnits = [];
                         for (let i = 0; i < unitCount; i++) {
                             ikkiUnits.push({
                                 name: "一揆勢",
-                                war: 30 + Math.floor(Math.random() * 20),
+                                war: CONFIG.EVENTS.REVOLT_BASE_WAR + Math.floor(Math.random() * CONFIG.EVENTS.REVOLT_WAR_RANGE),
                                 int: 10, cha: 10,
                                 troops: { inf: soldiersPerUnit, cav: 0, gun: 0, bow: 0 },
                                 soldiers: soldiersPerUnit,
@@ -5568,8 +5639,8 @@
                                 isDaimyo: false
                             });
                         }
-                        let stealRice = Math.floor(p.rice * 0.5);
-                        let stealGold = Math.floor(p.gold * 0.5);
+                        let stealRice = Math.floor(p.rice * CONFIG.EVENTS.REVOLT_LOOT_RATE);
+                        let stealGold = Math.floor(p.gold * CONFIG.EVENTS.REVOLT_LOOT_RATE);
                         p.rice -= stealRice;
                         p.gold -= stealGold;
                         log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
@@ -6199,20 +6270,21 @@
 
             /** Calculate and apply population growth */
             calculatePopulationGrowth() {
+                const P = CONFIG.POPULATION;
                 let d = this.data;
-                let capacity = (d.power * 100) + (d.commerce * 50);
+                let capacity = (d.power * P.CAPACITY_POWER_MULT) + (d.commerce * P.CAPACITY_COMMERCE_MULT);
                 let avgTax = (d.taxRateRice + d.taxRateGold) / 2;
                 let taxFactor = 0;
-                if (avgTax <= 40) taxFactor = (40 - avgTax) * 0.0005;
-                if (avgTax >= 60) taxFactor = -(avgTax - 60) * 0.001;
-                let growthRate = 0.02;
+                if (avgTax <= CONFIG.ECONOMY.NEUTRAL_TAX_RATE) taxFactor = (CONFIG.ECONOMY.NEUTRAL_TAX_RATE - avgTax) * P.TAX_GROWTH_BONUS;
+                if (avgTax >= 60) taxFactor = -(avgTax - 60) * P.TAX_GROWTH_PENALTY;
+                let growthRate = P.BASE_GROWTH_RATE;
                 let saturation = d.population / Math.max(1, capacity);
-                if (saturation > 1.2) growthRate -= 0.05;
-                else if (saturation > 1.0) growthRate -= 0.02;
-                else if (saturation < 0.5) growthRate += 0.02;
+                if (saturation > 1.2) growthRate -= P.OVERSATURATED_PENALTY;
+                else if (saturation > 1.0) growthRate -= P.SATURATED_PENALTY;
+                else if (saturation < 0.5) growthRate += P.UNDERPOP_BONUS;
                 let totalRate = growthRate + taxFactor;
                 let change = Math.floor(d.population * totalRate);
-                d.population = Math.max(1000, d.population + change);
+                d.population = Math.max(P.MIN_POPULATION, d.population + change);
             }
 
             /** Apply hierarchy morale bonuses to commanders in this province */
