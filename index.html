@@ -1063,6 +1063,7 @@
                         <button class="modal-menu-btn" data-cmd="equip">🔫 兵装購入</button>
                         <button class="modal-menu-btn" data-cmd="market">⚖️ 売買 (米)</button>
                         <button class="modal-menu-btn" data-cmd="farm">🌾 開墾 (石高)</button>
+                        <button class="modal-menu-btn" data-cmd="kenchi">📏 検地 (表高率)</button>
                         <button class="modal-menu-btn" data-cmd="commerce">💰 商業 (商値)</button>
                         <button class="modal-menu-btn" data-cmd="fortify">🏳 普請 (防御)</button>
                         <button class="modal-menu-btn" style="background:#e67e22;" data-cmd="charity">🍙
@@ -4059,6 +4060,11 @@
                 TAX_LOYALTY_DIVISOR: 2,
                 LOW_LOYALTY_TAX_MULT: 2,
                 LOW_LOYALTY_THRESHOLD: 30,
+                DEFAULT_OMOTEDAKA_RITSU: 0.75,
+                NEUTRAL_EFFECTIVE_BURDEN: 30,
+                BURDEN_PENALTY_EXPONENT: 1.5,
+                KENCHI_INCREMENT: 0.05,
+                KENCHI_LOYALTY_DROP: 10,
                 COMMERCE_TAX_BASE_MULT: 10,
                 COMMERCE_POWER_BONUS: 0.005,
                 FAMINE_POP_LOSS: 0.05,
@@ -5338,10 +5344,17 @@
                         let revenue = Math.floor(baseHarvest * rate);
                         p.rice += revenue;
                         let taxRate = p.taxRateRice || E.DEFAULT_TAX_RATE;
-                        let loyChange = Math.floor((E.NEUTRAL_TAX_RATE - taxRate) / E.TAX_LOYALTY_DIVISOR);
+                        let omotedaka = p.omotedakaRitsu || E.DEFAULT_OMOTEDAKA_RITSU;
+                        let effectiveBurden = taxRate * omotedaka;
+                        let loyChange;
+                        if (effectiveBurden <= E.NEUTRAL_EFFECTIVE_BURDEN) {
+                            loyChange = Math.floor((E.NEUTRAL_EFFECTIVE_BURDEN - effectiveBurden) / E.TAX_LOYALTY_DIVISOR);
+                        } else {
+                            loyChange = -Math.floor(Math.pow(effectiveBurden - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT));
+                        }
                         if (p.civil_loyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
                         p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
-                        if (p.factionId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                        if (p.factionId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%×表高率${(omotedaka*100).toFixed(0)}%=実効${effectiveBurden.toFixed(1)}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
                     if (month === E.SPRING_TAX_MONTH) {
                         let baseTax = Math.floor(p.commerce * E.COMMERCE_TAX_BASE_MULT + (p.power * E.COMMERCE_POWER_BONUS));
@@ -5349,7 +5362,14 @@
                         let revenue = Math.floor(baseTax * rate);
                         p.gold += revenue;
                         let taxRate = p.taxRateGold || E.DEFAULT_TAX_RATE;
-                        let loyChange = Math.floor((E.NEUTRAL_TAX_RATE - taxRate) / E.TAX_LOYALTY_DIVISOR);
+                        let omotedakaG = p.omotedakaRitsu || E.DEFAULT_OMOTEDAKA_RITSU;
+                        let effectiveBurdenG = taxRate * omotedakaG;
+                        let loyChange;
+                        if (effectiveBurdenG <= E.NEUTRAL_EFFECTIVE_BURDEN) {
+                            loyChange = Math.floor((E.NEUTRAL_EFFECTIVE_BURDEN - effectiveBurdenG) / E.TAX_LOYALTY_DIVISOR);
+                        } else {
+                            loyChange = -Math.floor(Math.pow(effectiveBurdenG - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT));
+                        }
                         if (p.civil_loyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
                         p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
                         if (p.rice === 0) {
@@ -5791,7 +5811,8 @@
                         isRebel: false, terrain: hist.terrain,
                         defense: rand(100, 50),
                         allies: [],
-                        hiden: hist.hiden, kawayoke: hist.kawayoke
+                        hiden: hist.hiden, kawayoke: hist.kawayoke,
+                        omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU
                     });
 
                     this._assignTroops(prov.id, hist.population);
@@ -6188,6 +6209,9 @@
             /** @returns {number} Civil loyalty */
             get civilLoyalty() { return this.data.civil_loyalty; }
 
+            /** @returns {number} 表高率 (ratio of official to real yield) */
+            get omotedakaRitsu() { return this.data.omotedakaRitsu || CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU; }
+
             /** @returns {Array<number>} Allied faction IDs */
             get allies() { return this.data.allies; }
             /** @param {Array<number>} val */
@@ -6297,6 +6321,18 @@
                 d.gold -= investment;
                 d.power += gain;
                 return { gain, hidenBonus };
+            }
+
+            /** Execute kenchi (land survey) — increase omotedakaRitsu */
+            executeKenchi(busho) {
+                const E = CONFIG.ECONOMY;
+                let d = this.data;
+                if (d.omotedakaRitsu >= 1.0) return { error: '既に表高率100%です' };
+                let oldRate = d.omotedakaRitsu;
+                d.omotedakaRitsu = Math.min(1.0, Math.round((d.omotedakaRitsu + E.KENCHI_INCREMENT) * 100) / 100);
+                let loyDrop = E.KENCHI_LOYALTY_DROP;
+                d.civil_loyalty = Math.max(0, d.civil_loyalty - loyDrop);
+                return { oldRate, newRate: d.omotedakaRitsu, loyaltyDrop: loyDrop };
             }
 
             /** Develop commerce — increase commerce value */
@@ -7809,6 +7845,7 @@
                 <span>👥民 <b style="color:#3498db">${p.population}</b></span>
                 <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
                 <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
+                <span>📏表高 <b style="color:#c0a0ff">${((p.omotedakaRitsu || 0.75)*100).toFixed(0)}%</b></span>
                 <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
                 <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
                 <span>🔫砲 <b>${p.guns || 0}</b></span>
@@ -7964,6 +8001,7 @@
         class CommandGridComponent extends Component {
             static DOMESTIC = [
                 { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
+                { id: 'kenchi', label: '検地', icon: '📏', cost: '民忠-' },
                 { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
                 { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
                 { id: 'reward', label: '恩賞', icon: '🏆', cost: `金${CONFIG.ACTION_COST.REWARD}` },
@@ -7982,7 +8020,7 @@
                 { id: 'fortify', label: '普請', icon: '🧱', cost: `金${CONFIG.ACTION_COST.FORTIFY}` },
                 { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
             ];
-            static WARTIME_BLOCKED = ['farm', 'commerce', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
+            static WARTIME_BLOCKED = ['farm', 'commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
 
             render() {
                 const { tabId, busho, province, bushoInBattle, hasVassals } = this._state;
@@ -8342,6 +8380,17 @@
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-fm">20</span></span>
                                     <button class="confirm-btn" data-action="execute">開墾</button>
                                 </div>`;
+                    }
+                }
+                else if (cmd === 'kenchi') {
+                    let curRate = ((p.omotedakaRitsu || 0.75) * 100).toFixed(0);
+                    if (p.omotedakaRitsu >= 1.0) { html = '<span style="color:#e74c3c">既に表高率100%です</span>'; }
+                    else {
+                        let newRate = Math.min(100, Math.round((p.omotedakaRitsu || 0.75) * 100 + 5));
+                        let effBurden = ((p.taxRateRice || 40) * newRate / 100).toFixed(1);
+                        html = `<div class="action-desc">検地: 表高率 ${curRate}% → ${newRate}% (実効税負担${effBurden}%)</div>
+                                <div style="color:#e67e22;font-size:0.85em;">⚠ 民忠 -${CONFIG.ECONOMY.KENCHI_LOYALTY_DROP}</div>
+                                <button class="confirm-btn" data-action="execute">検地実行</button>`;
                     }
                 }
                 else if (cmd === 'commerce') {
@@ -10560,6 +10609,12 @@
                             fScore += getPolicyBonus('farm');
                             submitAction('farm', fScore, c);
 
+                            // Kenchi (land survey)
+                            if ((p.omotedakaRitsu || 0.75) < 0.90 && p.civil_loyalty > 60) {
+                                let kScore = 40 + Math.floor((p.civil_loyalty - 60) * 1.5);
+                                submitAction('kenchi', kScore, c);
+                            }
+
                             // Commerce
                             let cScore = 60 + (p.power > p.commerce * 1.5 ? 30 : 0);
                             if (p.gold < 100) cScore += 50;
@@ -10936,6 +10991,14 @@
                         if (!result.error) {
                             actor.acted = true;
                             log(`[AI] ${actor.name} が開墾を実行(石高 + ${result.gain})`, 'info');
+                            this.mapView.render();
+                        }
+                    }
+                    else if (bestAction.type === 'kenchi') {
+                        let result = new Province(p.id).executeKenchi(actor);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が検地を実行(表高率 ${(result.oldRate*100).toFixed(0)}% → ${(result.newRate*100).toFixed(0)}%)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -12143,6 +12206,13 @@
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 開墾(投資${val}) 石高 + ${result.gain} (秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
+                }
+                else if (this.uiState.pendingCommand === 'kenchi') {
+                    let prov = new Province(p.id);
+                    let result = prov.executeKenchi(busho);
+                    if (result.error) { alert(result.error); return; }
+                    busho.acted = true;
+                    log(`${busho.name}: 検地実施 表高率 ${(result.oldRate*100).toFixed(0)}% → ${(result.newRate*100).toFixed(0)}% (民忠 -${result.loyaltyDrop})`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'train') {
                     let officer = new Officer(busho.uid);
