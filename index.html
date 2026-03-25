@@ -8094,6 +8094,7 @@
                 { id: 'kenchi', label: '検地', icon: '📏' },
                 { id: 'commerce', label: '商業', icon: '💰' },
                 { id: 'charity', label: '施し', icon: '🍲' },
+                { id: 'suiri', label: '川除', icon: '🌊' },
                 { id: 'fortify', label: '普請', icon: '🧱' },
             ];
             static MILITARY = [
@@ -8107,7 +8108,7 @@
                 { id: 'market', label: '売買', icon: '⚖️' },
                 { id: 'buy_bow', label: '弓矢', icon: '🏹' },
             ];
-            static WARTIME_BLOCKED = ['farm', 'commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
+            static WARTIME_BLOCKED = ['farm', 'commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'suiri', 'succession', 'move'];
 
             render() {
                 const { tabId, busho, province, bushoInBattle, hasVassals } = this._state;
@@ -8500,6 +8501,20 @@
                                     <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-cm').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">${minCost}</span></span>
                                     <button class="confirm-btn" data-action="execute">発展</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'suiri') {
+                    let max = p.gold;
+                    let minCost = CONFIG.ACTION_COST.SUIRI;
+                    if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
+                    else {
+                        html = `<div class="action-desc">川除 (水利工事) 現在Lv${p.kawayoke || 0} 最小${minCost} 最大${max}</div>
+                                <div style="color:#3498db;font-size:0.85em;">🌊 台風・疎疫の被害を軽減します</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-sr').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-sr">${minCost}</span></span>
+                                    <button class="confirm-btn" data-action="execute">工事</button>
                                 </div>`;
                     }
                 }
