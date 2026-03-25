@@ -8403,9 +8403,19 @@
                     html = `
                         <div class="action-desc">出陣設定</div>
                         <div style="font-size:0.8em; margin-bottom:5px;">同行武将: ${followersHtml}</div>
-                        <div style="display:flex; gap:10px; align-items:center; margin-bottom:5px;">
-                             <span>持参金:</span><input type="number" id="ms-gold" value="0" max="${Math.floor(p.gold)}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
-                             <span>持参米:</span><input type="number" id="ms-rice" value="0" max="${p.rice}" style="width:60px; background:#333; color:#fff; border:1px solid #555;">
+                        <div style="margin-bottom:5px;">
+                            <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+                                <span style="width:50px;">持参金:</span>
+                                <input type="range" id="ms-gold" min="0" max="${Math.floor(p.gold)}" value="0" style="flex:1;"
+                                    oninput="document.getElementById('ms-gold-val').innerText = this.value">
+                                <span style="font-weight:bold; color:var(--accent-gold); min-width:60px; text-align:right;"><span id="ms-gold-val">0</span></span>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span style="width:50px;">持参米:</span>
+                                <input type="range" id="ms-rice" min="0" max="${p.rice}" value="0" style="flex:1;"
+                                    oninput="document.getElementById('ms-rice-val').innerText = this.value">
+                                <span style="font-weight:bold; color:var(--accent-gold); min-width:60px; text-align:right;"><span id="ms-rice-val">0</span></span>
+                            </div>
                         </div>
                         <div style="text-align:right;"><button class="confirm-btn" data-action="move">出陣先選択</button></div>
                      `;
