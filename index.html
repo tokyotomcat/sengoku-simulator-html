@@ -3943,18 +3943,20 @@
                 FARM: 20,
                 COMMERCE: 20,
                 TRAIN: 15,
-                FORTIFY: 40,
-                SPY: 20,
+                FORTIFY: 30,
+                SPY: 15,
                 SEARCH: 10,
                 COUNTER_SPY: 10,
-                REWARD: 50,
+                REWARD: 10,
                 RECRUIT_ASHIGARU: 3,
                 RECRUIT_PEASANT: 1,
                 RECRUIT_POP: 100,
-                SABOTAGE: 500,
-                ALLIANCE: 150,
-                VASSALIZE: 200,
+                SABOTAGE: 100,
+                ALLIANCE: 50,
+                VASSALIZE: 100,
                 BRIBE_BATTLE: 20,
+                KUFU: 20,
+                SUIRI: 30,
             },
             EQUIP_COST: {
                 GUN: 8,
@@ -6354,13 +6356,16 @@
             }
 
             /** Fortify castle defense */
-            fortify(busho) {
+            fortify(busho, investment) {
                 let d = this.data;
-                if (d.gold < CONFIG.ACTION_COST.FORTIFY) return { error: '金不足' };
-                let gain = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
-                d.gold -= CONFIG.ACTION_COST.FORTIFY;
+                let cost = investment || CONFIG.ACTION_COST.FORTIFY;
+                if (d.gold < cost) return { error: '金不足' };
+                let base = Math.floor(busho.war / 5) + Math.floor(busho.int / 10);
+                let gain = Math.floor(base * (cost / CONFIG.ACTION_COST.FORTIFY));
+                if (gain < 1) gain = 1;
+                d.gold -= cost;
                 d.defense = Math.min(999, d.defense + gain);
-                return { gain };
+                return { gain, cost };
             }
 
             /** Give charity (rice) to raise civil loyalty */
@@ -6391,24 +6396,28 @@
             }
 
             /** Research kufu (tech/hiden) */
-            researchKufu(busho) {
+            researchKufu(busho, investment) {
                 let d = this.data;
-                const cost = 30;
+                let cost = investment || CONFIG.ACTION_COST.KUFU;
                 if (d.gold < cost) return { error: `金不足(必要${cost})` };
                 d.gold -= cost;
-                let gain = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
+                let base = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
+                let gain = Math.floor(base * (cost / CONFIG.ACTION_COST.KUFU));
+                if (gain < 1) gain = 1;
                 d.hiden = (d.hiden || 0) + gain;
                 return { gain, cost };
             }
 
             /** Build suiri (flood control / kawayoke) */
-            buildSuiri(busho) {
+            buildSuiri(busho, investment) {
                 let d = this.data;
-                const cost = 40;
+                let cost = investment || CONFIG.ACTION_COST.SUIRI;
                 if (d.gold < cost) return { error: `金不足(必要${cost})` };
                 d.gold -= cost;
                 let hidenBonus = 1 + ((d.hiden || 0) / 200);
-                let gain = Math.floor((Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5)) * hidenBonus);
+                let base = Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5);
+                let gain = Math.floor(base * (cost / CONFIG.ACTION_COST.SUIRI) * hidenBonus);
+                if (gain < 1) gain = 1;
                 d.kawayoke = (d.kawayoke || 0) + gain;
                 return { gain, cost, hidenBonus };
             }
@@ -8376,12 +8385,13 @@
                 }
                 else if (cmd === 'farm') {
                     let max = p.gold;
-                    if (max < 10) { html = '<span style="color:#e74c3c">金不足(最小10)</span>'; }
+                    let minCost = CONFIG.ACTION_COST.FARM;
+                    if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
                     else {
-                        html = `<div class="action-desc">開墾 (金投資) 最大${max}</div>
+                        html = `<div class="action-desc">開墾 (金投資) 最小${minCost} 最大${max}</div>
                                 <div class="action-controls">
-                                    <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-fm').innerText = this.value">
-                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-fm">20</span></span>
+                                    <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-fm').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-fm">${minCost}</span></span>
                                     <button class="confirm-btn" data-action="execute">開墾</button>
                                 </div>`;
                     }
@@ -8396,23 +8406,37 @@
                 }
                 else if (cmd === 'commerce') {
                     let max = p.gold;
-                    if (max < 10) { html = '<span style="color:#e74c3c">金不足(最小10)</span>'; }
+                    let minCost = CONFIG.ACTION_COST.COMMERCE;
+                    if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
                     else {
-                        html = `<div class="action-desc">商業発展 (金投資) 最大${max}</div>
+                        html = `<div class="action-desc">商業発展 (金投資) 最小${minCost} 最大${max}</div>
                                 <div class="action-controls">
-                                    <input type="range" id="amount-slider" min="10" max="${max}" step="1" value="20" oninput="document.getElementById('slider-val-cm').innerText = this.value">
-                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">20</span></span>
+                                    <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-cm').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">${minCost}</span></span>
                                     <button class="confirm-btn" data-action="execute">発展</button>
                                 </div>`;
                     }
                 }
                 else if (cmd === 'train') {
-                    html = `<div class="action-desc">訓練 (金${CONFIG.ACTION_COST.TRAIN}) 兵忠・練度向上</div><button class="confirm-btn" data-action="execute">実行</button>`;
-                    html += '<input type="hidden" id="amount-slider" value="1">';
+                    let minCost = CONFIG.ACTION_COST.TRAIN;
+                    if (p.gold < minCost) { html = `<span style="color:#e74c3c">金不足(必要${minCost})</span>`; }
+                    else {
+                        html = `<div class="action-desc">訓練 (金${minCost}) 兵忠・練度向上</div><button class="confirm-btn" data-action="execute">実行</button>`;
+                        html += `<input type="hidden" id="amount-slider" value="${minCost}">`;
+                    }
                 }
                 else if (cmd === 'fortify') {
-                    html = `<div class="action-desc">普請 (金${CONFIG.ACTION_COST.FORTIFY}) 防御強化</div><button class="confirm-btn" data-action="execute">実行</button>`;
-                    html += '<input type="hidden" id="amount-slider" value="1">';
+                    let max = p.gold;
+                    let minCost = CONFIG.ACTION_COST.FORTIFY;
+                    if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
+                    else {
+                        html = `<div class="action-desc">普請 (金投資) 最小${minCost} 防御強化</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-ft').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-ft">${minCost}</span></span>
+                                    <button class="confirm-btn" data-action="execute">普請</button>
+                                </div>`;
+                    }
                 }
                 else if (cmd === 'equip') {
                     html = `
@@ -8526,13 +8550,18 @@
                             </div>`;
                 }
                 else if (cmd === 'reward') {
-                    html = `
+                    let max = p.gold;
+                    let minCost = CONFIG.ACTION_COST.REWARD;
+                    if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
+                    else {
+                        html = `
                                 <div class="action-desc">恩賞: 金を与え忠誠を上げます(1金 = 忠誠0.2)</div>
                                     <div class="action-controls">
-                                        <input type="range" id="amount-slider" min="1" max="${Math.floor(p.gold)}" step="1" value="10" oninput="document.getElementById('slider-val-r').innerText = this.value">
-                                            <span style="font-weight:bold; width:50px;"><span id="slider-val-r">10</span></span>
+                                        <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-r').innerText = this.value">
+                                            <span style="font-weight:bold; width:50px;"><span id="slider-val-r">${minCost}</span></span>
                                             <button class="confirm-btn" data-action="execute">実行</button>
                                     </div>`;
+                    }
                 }
                 else if (cmd === 'hire') {
                     const hireCost = busho.war + busho.int + busho.cha;
@@ -8547,7 +8576,7 @@
                     }
                 }
                 else if (cmd === 'search') {
-                    if (p.gold < 10) {
+                    if (p.gold < CONFIG.ACTION_COST.SEARCH) {
                         html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金${CONFIG.ACTION_COST.SEARCH})</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
                     } else {
                         html = `
@@ -10560,6 +10589,23 @@
                         // Saving Penalty
                         let spendingPenalty = (p.rice < safeRice) ? 20 : 0;
 
+                        // AI Budget Management
+                        // Monthly expense: soldier maintenance + spy upkeep
+                        let monthlyExpense = Math.ceil(totalSoldiers * 2);
+                        // 2-month defense reserve: gold needed for 2 months of wartime operations
+                        let defenseReserveGold = totalSoldiers * 5 + pCommanders.length * 100;
+                        // Available budget for discretionary spending
+                        let aiBudget = Math.max(0, p.gold - monthlyExpense - defenseReserveGold);
+
+                        // Helper: calculate AI investment amount for slider-based actions
+                        // Low INT officers may overspend (intFactor < 1 → effectiveBudget > aiBudget)
+                        const getAiInvestment = (actor, minCost) => {
+                            let intFactor = Math.max(0.5, actor.int / 100); // int=100→1.0, int=50→0.5
+                            let effectiveBudget = Math.floor(aiBudget / intFactor);
+                            let investment = Math.min(effectiveBudget, p.gold);
+                            return Math.max(minCost, Math.min(investment, p.gold));
+                        };
+
                         // 1. Recruit
                         if (currentS < cap && p.gold >= 30) {
                             let score = 50 + ((1 - currentS / cap) * 100);
@@ -10602,7 +10648,7 @@
                         }
 
                         // 2. Economy
-                        if (p.gold >= 20) {
+                        if (aiBudget >= CONFIG.ACTION_COST.FARM || aiBudget >= CONFIG.ACTION_COST.COMMERCE) {
                             // Farm
                             let fScore = 60 + (p.commerce > p.power * 1.5 ? 30 : 0);
                             if (currentS > cap * 0.8) fScore += 40;
@@ -10629,7 +10675,7 @@
                             }
 
                             // Kufu
-                            if (p.gold >= 60) {
+                            if (aiBudget >= CONFIG.ACTION_COST.KUFU) {
                                 let kScore = 50 - ((p.hiden || 0) / 2);
                                 if (c.int > 80) kScore += 20;
                                 if ((p.hiden || 0) < 50) kScore += 20;
@@ -10638,7 +10684,7 @@
                             }
 
                             // Suiri
-                            if (p.gold >= 70) {
+                            if (aiBudget >= CONFIG.ACTION_COST.SUIRI) {
                                 let sScore = 50 - ((p.kawayoke || 0) / 2);
                                 // Summer (6-8) or Autumn (9-11)
                                 if (this.model.month >= 6 && this.model.month <= 11) sScore += 40;
@@ -10649,7 +10695,7 @@
                         }
 
                         // Train
-                        if (p.gold >= 15 && (c.morale < 80 || c.proficiency.inf < 80 || c.proficiency.cav < 80 || c.proficiency.gun < 80)) {
+                        if (p.gold >= CONFIG.ACTION_COST.TRAIN && (c.morale < 80 || c.proficiency.inf < 80 || c.proficiency.cav < 80 || c.proficiency.gun < 80)) {
                             let tScore = 40;
                             if (c.morale < 50) tScore += 30;
                             tScore -= spendingPenalty;
@@ -10696,7 +10742,7 @@
                         }
 
                         // Fortify
-                        if (p.gold >= 40 && p.defense < 300) {
+                        if (aiBudget >= CONFIG.ACTION_COST.FORTIFY && p.defense < 300) {
                             let defScore = 40;
                             let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.factionId !== p.factionId);
                             if (neighbors.length > 0) defScore += 40; // Frontline
@@ -10705,7 +10751,7 @@
                         }
 
                         // Search
-                        if (p.gold >= 50 && c.int > 60) {
+                        if (p.gold >= CONFIG.ACTION_COST.SEARCH && c.int > 60) {
                             const hiddenBushos = officerRepository.byProvince(p.id).filter(hb => hb.age >= 15 && !hb.isDiscovered);
                             if (hiddenBushos.length > 0) {
                                 let sScore = 70; // High value to find bushos
@@ -10988,10 +11034,11 @@
                         }
                     }
                     else if (bestAction.type === 'farm') {
-                        let result = new Province(p.id).developFarm(actor, CONFIG.ACTION_COST.FARM);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FARM);
+                        let result = new Province(p.id).developFarm(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が開墾を実行(石高 + ${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} が開墾を実行(石高 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -11004,26 +11051,29 @@
                         }
                     }
                     else if (bestAction.type === 'commerce') {
-                        let result = new Province(p.id).developCommerce(actor, CONFIG.ACTION_COST.COMMERCE);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.COMMERCE);
+                        let result = new Province(p.id).developCommerce(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が商業発展を実行(商値 + ${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} が商業発展を実行(商値 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
                     else if (bestAction.type === 'kufu') {
-                        let result = new Province(p.id).researchKufu(actor);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.KUFU);
+                        let result = new Province(p.id).researchKufu(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
                     else if (bestAction.type === 'suiri') {
-                        let result = new Province(p.id).buildSuiri(actor);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.SUIRI);
+                        let result = new Province(p.id).buildSuiri(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が水利工事を実施(川除 + ${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} が水利工事を実施(川除 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -11034,10 +11084,11 @@
                         this.mapView.render();
                     }
                     else if (bestAction.type === 'fortify') {
-                        let result = new Province(p.id).fortify(actor);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FORTIFY);
+                        let result = new Province(p.id).fortify(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が普請を実施(城防御 + ${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} が普請を実施(城防御 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -11126,10 +11177,11 @@
                         }
                     }
                     else if (bestAction.type === 'reward') {
-                        let result = new Province(p.id).giveReward(actor, CONFIG.ACTION_COST.REWARD);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.REWARD);
+                        let result = new Province(p.id).giveReward(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} への恩賞(忠誠 + ${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} への恩賞(忠誠 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -12182,21 +12234,21 @@
                 }
                 else if (this.uiState.pendingCommand === 'fortify') {
                     let prov = new Province(p.id);
-                    let result = prov.fortify(busho);
+                    let result = prov.fortify(busho, val);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 普請実施 (城防御 + ${result.gain}, 金 - 40)`, 'success');
+                    log(`${busho.name}: 普請実施 (城防御 + ${result.gain}, 金 - ${strKan(result.cost)}貫)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'kufu') {
                     let prov = new Province(p.id);
-                    let result = prov.researchKufu(busho);
+                    let result = prov.researchKufu(busho, val);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 工夫を実施 (秘伝 + ${result.gain}, 金 - ${strKan(result.cost)}貫)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'suiri') {
                     let prov = new Province(p.id);
-                    let result = prov.buildSuiri(busho);
+                    let result = prov.buildSuiri(busho, val);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 水利工事を実施 (川除 + ${result.gain}, 金 - ${strKan(result.cost)}貫, 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
