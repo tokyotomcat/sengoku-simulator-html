@@ -955,7 +955,7 @@
             <span id="total-soldiers">0</span>
         </div>
 
-        <div style="display:flex; flex:1; min-height:0; gap:0;">
+        <div style="display:flex; flex:1; min-height:0; gap:0; position:relative;">
             <!-- Left Panel: Map + Log -->
             <div id="left-panel" style="flex:1; min-width:0; display:flex; flex-direction:column;">
                 <!-- Map (takes all remaining space) -->
@@ -967,8 +967,25 @@
                 <div id="log-area" style="height:150px; margin:0; flex-shrink:0; border-top:1px solid #333;">
                     <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
                     <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
-                </div>
+            </div>
             </div> <!-- /left-panel -->
+
+            <!-- Busho Detail Popup (left of sidebar) -->
+            <div id="busho-popup-panel"
+                style="display:none; position:absolute; right:282px; top:0; bottom:0; width:260px;
+                       background:rgba(20,20,40,0.97); border-left:1px solid #444; border-right:1px solid #555;
+                       z-index:50; overflow-y:auto; padding:8px 10px; font-size:0.75em; color:#ccc;
+                       box-shadow:-4px 0 15px rgba(0,0,0,0.5);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <span style="font-weight:bold; color:#d4af37; font-size:1.1em;" id="popup-busho-name"></span>
+                    <span id="popup-close-btn" style="cursor:pointer; color:#888; font-size:1.2em;" title="閉じる">✕</span>
+                </div>
+                <div id="popup-busho-stats" style="margin-bottom:8px;"></div>
+                <hr style="border:none; border-top:1px solid #444; margin:6px 0;">
+                <div id="popup-busho-troops"></div>
+                <hr style="border:none; border-top:1px solid #444; margin:6px 0;">
+                <div id="popup-busho-extra"></div>
+            </div>
 
             <!-- Right Sidebar -->
             <div id="sidebar"
@@ -7988,26 +8005,77 @@
         class BushoDetailComponent extends Component {
             render() {
                 const busho = this._state.busho;
-                if (!busho) { this._container.style.display = 'none'; return; }
-                this._container.style.display = 'block';
+                const popup = document.getElementById('busho-popup-panel');
+                if (!busho) { if (popup) popup.style.display = 'none'; return; }
+                if (popup) popup.style.display = 'block';
 
-                const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
-                const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
+                // Name
+                const nameEl = document.getElementById('popup-busho-name');
+                if (nameEl) {
+                    let badges = '';
+                    if (busho.isDaimyo) badges += ' 👑';
+                    nameEl.innerHTML = `${busho.name}${badges}`;
+                }
 
-                this._container.innerHTML = `
-                    <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-                        <span>💂兵 <b style="color:#e74c3c">${busho.soldiers}</b></span>
-                        <span>❤兵忠 <b style="color:${(busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c'}">${busho.morale || 0}</b></span>
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1px 4px; color:#aaa;">
-                        ${(busho.troops.peasant || 0) > 0 ? `<span>👨‍🌾農 ${busho.troops.peasant}</span>` : ''}
-                        <span>🦶足 ${troops.inf}<small style="color:#666"> 練${prof.inf}</small></span>
-                        <span>🏹弓 ${troops.bow || 0}<small style="color:#666"> 練${prof.bow || 0}</small></span>
-                        <span>🐴騎 ${troops.cav}<small style="color:#666"> 練${prof.cav}</small></span>
-                        <span>🔫砲 ${troops.gun}<small style="color:#666"> 練${prof.gun}</small></span>
-                    </div>
-                    ${busho.tactic ? `<div style="margin-top:2px; color:#9b59b6;">⚡戦術: ${busho.tactic}</div>` : ''}
-                `;
+                // Stats
+                const statsEl = document.getElementById('popup-busho-stats');
+                if (statsEl) {
+                    const statColor = (v) => v >= 80 ? '#2ecc71' : v >= 50 ? '#f39c12' : '#e74c3c';
+                    statsEl.innerHTML = `
+                        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:4px 8px;">
+                            <span>武 <b style="color:${statColor(busho.war)}">${busho.war}</b></span>
+                            <span>知 <b style="color:${statColor(busho.int)}">${busho.int}</b></span>
+                            <span>魅 <b style="color:${statColor(busho.cha)}">${busho.cha}</b></span>
+                            <span>野 <b style="color:#aaa">${busho.ambition || 0}</b></span>
+                            <span>齢 <b style="color:#aaa">${busho.age || '?'}</b></span>
+                            <span>忠 <b style="color:${statColor(busho.loyalty || 0)}">${busho.loyalty || 0}</b></span>
+                        </div>
+                    `;
+                }
+
+                // Troops
+                const troopsEl = document.getElementById('popup-busho-troops');
+                if (troopsEl) {
+                    const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
+                    const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
+                    const moraleColor = (busho.morale || 0) >= 80 ? '#2ecc71' : (busho.morale || 0) >= 50 ? '#f39c12' : '#e74c3c';
+
+                    const troopRow = (icon, label, count, profVal) =>
+                        `<div style="display:flex; justify-content:space-between; padding:2px 0;">
+                            <span>${icon} ${label}</span>
+                            <span><b>${count}</b> <small style="color:#888">練${profVal}</small></span>
+                        </div>`;
+
+                    troopsEl.innerHTML = `
+                        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                            <span>💂 総兵力 <b style="color:#e74c3c; font-size:1.1em;">${busho.soldiers}</b></span>
+                            <span>❤兵忠 <b style="color:${moraleColor}">${busho.morale || 0}</b></span>
+                        </div>
+                        <div style="border:1px solid #333; border-radius:4px; padding:4px 6px; background:rgba(0,0,0,0.3);">
+                            ${(troops.peasant || 0) > 0 ? troopRow('👨‍🌾', '農兵', troops.peasant, '-') : ''}
+                            ${troopRow('🦶', '足軽', troops.inf, prof.inf)}
+                            ${troopRow('🏹', '弓兵', troops.bow || 0, prof.bow || 0)}
+                            ${troopRow('🐴', '騎馬', troops.cav, prof.cav)}
+                            ${troopRow('🔫', '鉄砲', troops.gun, prof.gun)}
+                        </div>
+                    `;
+                }
+
+                // Extra info
+                const extraEl = document.getElementById('popup-busho-extra');
+                if (extraEl) {
+                    let extra = '';
+                    if (busho.tactic) extra += `<div style="color:#9b59b6;">⚡ 戦術: <b>${busho.tactic}</b></div>`;
+                    if (busho.policy && busho.policy !== 'neutral') {
+                        const policies = { agri: '🌾農本', comm: '💰商業', military: '⚔️軍事', attack: '🔥攻撃' };
+                        extra += `<div style="color:#3498db; margin-top:2px;">📋 方針: <b>${policies[busho.policy] || busho.policy}</b></div>`;
+                    }
+                    if (busho.acted) extra += `<div style="color:#777; margin-top:2px;">⏳ 行動済み</div>`;
+                    extraEl.innerHTML = extra;
+                }
+
+                // Hide old sidebar detail
+                this._container.style.display = 'none';
             }
         }
 
@@ -9310,6 +9378,8 @@
                 if (this.cmdSection) this.cmdSection.style.display = 'none';
                 if (this.actionArea) this.actionArea.style.display = 'none';
                 if (this.detailSection) this.detailSection.style.display = 'none';
+                const popup = document.getElementById('busho-popup-panel');
+                if (popup) popup.style.display = 'none';
             }
 
             /** Show sidebar action area panel */
@@ -12484,6 +12554,15 @@
             document.querySelectorAll('[data-battle-action]').forEach(btn => {
                 btn.addEventListener('click', () => battleController.battleAction(btn.dataset.battleAction));
             });
+
+            // Busho popup close button
+            const popupClose = document.getElementById('popup-close-btn');
+            if (popupClose) {
+                popupClose.addEventListener('click', () => {
+                    const popup = document.getElementById('busho-popup-panel');
+                    if (popup) popup.style.display = 'none';
+                });
+            }
         }
 
         document.addEventListener('DOMContentLoaded', () => {
