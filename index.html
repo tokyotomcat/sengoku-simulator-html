@@ -10598,11 +10598,18 @@
                         let aiBudget = Math.max(0, p.gold - monthlyExpense - defenseReserveGold);
 
                         // Helper: calculate AI investment amount for slider-based actions
-                        // Low INT officers may overspend (intFactor < 1 → effectiveBudget > aiBudget)
-                        const getAiInvestment = (actor, minCost) => {
-                            let intFactor = Math.max(0.5, actor.int / 100); // int=100→1.0, int=50→0.5
-                            let effectiveBudget = Math.floor(aiBudget / intFactor);
-                            let investment = Math.min(effectiveBudget, p.gold);
+                        // Investment scales with action score (urgency) and available gold
+                        // High INT → precise allocation. Low INT → random variance (may over/underspend)
+                        const getAiInvestment = (actor, minCost, score) => {
+                            // Score maps to urgency fraction (score 40→0.10, 80→0.20, 120→0.30, 150+→0.40)
+                            let urgency = Math.max(0.05, Math.min(0.5, score / 400));
+                            // Base investment: fraction of available gold proportional to urgency
+                            let idealInvestment = Math.floor(p.gold * urgency);
+                            // INT precision: high INT → invest close to ideal, low INT → random variance
+                            let intPrecision = actor.int / 100; // 0.0-1.0
+                            let variance = (1 - intPrecision) * (Math.random() * 0.6 - 0.2); // bias towards overspending
+                            let investment = Math.floor(idealInvestment * (1 + variance));
+                            // Clamp to [minCost, p.gold]
                             return Math.max(minCost, Math.min(investment, p.gold));
                         };
 
@@ -11034,7 +11041,7 @@
                         }
                     }
                     else if (bestAction.type === 'farm') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FARM);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FARM, bestAction.score);
                         let result = new Province(p.id).developFarm(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
@@ -11051,7 +11058,7 @@
                         }
                     }
                     else if (bestAction.type === 'commerce') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.COMMERCE);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.COMMERCE, bestAction.score);
                         let result = new Province(p.id).developCommerce(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
@@ -11060,7 +11067,7 @@
                         }
                     }
                     else if (bestAction.type === 'kufu') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.KUFU);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.KUFU, bestAction.score);
                         let result = new Province(p.id).researchKufu(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
@@ -11069,7 +11076,7 @@
                         }
                     }
                     else if (bestAction.type === 'suiri') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.SUIRI);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.SUIRI, bestAction.score);
                         let result = new Province(p.id).buildSuiri(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
@@ -11084,7 +11091,7 @@
                         this.mapView.render();
                     }
                     else if (bestAction.type === 'fortify') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FORTIFY);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FORTIFY, bestAction.score);
                         let result = new Province(p.id).fortify(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
@@ -11177,7 +11184,7 @@
                         }
                     }
                     else if (bestAction.type === 'reward') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.REWARD);
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.REWARD, bestAction.score);
                         let result = new Province(p.id).giveReward(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
