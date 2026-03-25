@@ -1024,8 +1024,6 @@
                             style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
                         <button class="tab-btn" data-tab="military" id="stab-btn-military"
                             style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
-                        <button class="tab-btn" data-tab="diplomacy" id="stab-btn-diplomacy"
-                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">外交</button>
                         <button class="tab-btn" data-tab="merchant" id="stab-btn-merchant"
                             style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">商人</button>
                     </div>
@@ -8094,6 +8092,7 @@
             static DOMESTIC = [
                 { id: 'farm', label: '開墾', icon: '🌾' },
                 { id: 'kenchi', label: '検地', icon: '📏' },
+                { id: 'commerce', label: '商業', icon: '💰' },
                 { id: 'charity', label: '施し', icon: '🍲' },
                 { id: 'fortify', label: '普請', icon: '🧱' },
             ];
@@ -8105,7 +8104,6 @@
                 { id: 'move', label: '出陣', icon: '🚩' },
             ];
             static MERCHANT = [
-                { id: 'commerce', label: '商業', icon: '💰' },
                 { id: 'market', label: '売買', icon: '⚖️' },
                 { id: 'buy_bow', label: '弓矢', icon: '🏹' },
             ];
@@ -8135,12 +8133,15 @@
                     return;
                 }
 
-                if (tabId === 'diplomacy') {
-                    this._renderDiplomacy();
-                    return;
-                }
-
                 let cmds = { personnel: CommandGridComponent.PERSONNEL, domestic: CommandGridComponent.DOMESTIC, military: CommandGridComponent.MILITARY, merchant: CommandGridComponent.MERCHANT }[tabId] || CommandGridComponent.PERSONNEL;
+                // Add vassal management commands dynamically to personnel tab
+                if (tabId === 'personnel' && hasVassals) {
+                    cmds = [...cmds,
+                        { id: 'land_grant', label: '知行', icon: '🏯' },
+                        { id: 'confiscate', label: '没収', icon: '⚡' },
+                        { id: 'faction_demote', label: '取立', icon: '📥' },
+                    ];
+                }
                 let html = '<div class="cmd-grid">';
                 cmds.forEach(c => {
                     let blocked = bushoInBattle && CommandGridComponent.WARTIME_BLOCKED.includes(c.id);
@@ -9357,6 +9358,13 @@
                     const comp = new CommandGridComponent(document.getElementById('sidebar-cmd-area'));
                     // Handler endpoint: domestic/military commands
                     comp.onCommand = (cmdId) => {
+                        // Vassal management commands route to diplomacy controller
+                        const vassalDispatch = {
+                            land_grant: () => diplomacyController.prepLandGrant(),
+                            confiscate: () => diplomacyController.prepConfiscate(),
+                            faction_demote: () => diplomacyController.prepFactionDemote(),
+                        };
+                        if (vassalDispatch[cmdId]) { vassalDispatch[cmdId](); return; }
                         const busho = officerRepository.byId(uiState.activeBushoUid);
                         const p = uiState.currentProvince;
                         const prepData = ViewDataBuilder.buildPrepCommandData(cmdId, busho, p);
@@ -9525,7 +9533,7 @@
                 const p = uiState.currentProvince;
 
                 // Update tab buttons
-                ['personnel', 'domestic', 'military', 'diplomacy', 'merchant'].forEach(t => {
+                ['personnel', 'domestic', 'military', 'merchant'].forEach(t => {
                     const btn = document.getElementById(`stab-btn-${t}`);
                     if (!btn) return;
                     const isActive = t === tabId;
