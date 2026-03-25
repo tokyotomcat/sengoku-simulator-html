@@ -8081,25 +8081,25 @@
 
         class CommandGridComponent extends Component {
             static DOMESTIC = [
-                { id: 'farm', label: '開墾', icon: '🌾', cost: '金投資' },
-                { id: 'kenchi', label: '検地', icon: '📏', cost: '民忠-' },
-                { id: 'commerce', label: '商業', icon: '💰', cost: '金投資' },
-                { id: 'charity', label: '施し', icon: '🍲', cost: '米50' },
-                { id: 'reward', label: '恩賞', icon: '🏆', cost: `金${CONFIG.ACTION_COST.REWARD}` },
-                { id: 'search', label: '尋出', icon: '🔍', cost: `金${CONFIG.ACTION_COST.SEARCH}` },
-                { id: 'counter_spy', label: '防諜', icon: '🛡️', cost: `金${CONFIG.ACTION_COST.COUNTER_SPY}` },
-                { id: 'assign', label: '配属', icon: '📋', cost: '-' },
-                { id: 'promote_faction', label: '独立', icon: '🏠', cost: '-' },
+                { id: 'farm', label: '開墾', icon: '🌾' },
+                { id: 'kenchi', label: '検地', icon: '📏' },
+                { id: 'commerce', label: '商業', icon: '💰' },
+                { id: 'charity', label: '施し', icon: '🍲' },
+                { id: 'reward', label: '恩賞', icon: '🏆' },
+                { id: 'search', label: '尋出', icon: '🔍' },
+                { id: 'counter_spy', label: '防諜', icon: '🛡️' },
+                { id: 'assign', label: '配属', icon: '📋' },
+                { id: 'promote_faction', label: '独立', icon: '🏠' },
             ];
             static MILITARY = [
-                { id: 'recruit', label: '徴兵', icon: '💂', costFn: (inBattle) => inBattle ? `金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU * 20 * CONFIG.BATTLE.WARTIME_COST_MULT}` : `金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU * 20}` },
-                { id: 'disband', label: '帰農', icon: '🌱', cost: '-' },
-                { id: 'train', label: '訓練', icon: '⚔️', cost: `金${CONFIG.ACTION_COST.TRAIN}` },
-                { id: 'equip', label: '軍備', icon: '🔫', cost: '在庫' },
-                { id: 'market', label: '売買', icon: '⚖️', cost: '-' },
-                { id: 'buy_bow', label: '弓矢', icon: '🏹', cost: `金${CONFIG.EQUIP_COST.BOW}` },
-                { id: 'fortify', label: '普請', icon: '🧱', cost: `金${CONFIG.ACTION_COST.FORTIFY}` },
-                { id: 'move', label: '出陣', icon: '🚩', cost: '兵糧' },
+                { id: 'recruit', label: '徴兵', icon: '💂' },
+                { id: 'disband', label: '帰農', icon: '🌱' },
+                { id: 'train', label: '訓練', icon: '⚔️' },
+                { id: 'equip', label: '軍備', icon: '🔫' },
+                { id: 'market', label: '売買', icon: '⚖️' },
+                { id: 'buy_bow', label: '弓矢', icon: '🏹' },
+                { id: 'fortify', label: '普請', icon: '🧱' },
+                { id: 'move', label: '出陣', icon: '🚩' },
             ];
             static WARTIME_BLOCKED = ['farm', 'commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
 
@@ -8137,11 +8137,10 @@
                 cmds.forEach(c => {
                     let blocked = bushoInBattle && CommandGridComponent.WARTIME_BLOCKED.includes(c.id);
                     let isDisabled = blocked || (busho.acted && !bushoInBattle) || (bushoInBattle && busho.wartimeActed);
-                    let cost = c.costFn ? c.costFn(bushoInBattle) : c.cost;
+                    let cost = c.costFn ? c.costFn(bushoInBattle) : (c.cost || '');
                     html += `<div class="cmd-btn${isDisabled ? ' disabled' : ''}" data-cmd="${c.id}" ${blocked ? 'title="戦時不可"' : ''}>
                         <span class="cmd-icon">${c.icon}</span>
                         <span class="cmd-label">${c.label}${blocked ? '🔒' : ''}</span>
-                        <span class="cmd-cost">${cost}</span>
                     </div>`;
                 });
                 html += '</div>';
