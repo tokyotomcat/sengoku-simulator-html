@@ -1018,12 +1018,16 @@
                 <!-- Command Area (appears when busho selected) -->
                 <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
                     <div style="display:flex; background:#222;">
-                        <button class="tab-btn active" data-tab="domestic" id="stab-btn-domestic"
-                            style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
+                        <button class="tab-btn active" data-tab="personnel" id="stab-btn-personnel"
+                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">人事</button>
+                        <button class="tab-btn" data-tab="domestic" id="stab-btn-domestic"
+                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
                         <button class="tab-btn" data-tab="military" id="stab-btn-military"
-                            style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
+                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
                         <button class="tab-btn" data-tab="diplomacy" id="stab-btn-diplomacy"
-                            style="flex:1; padding:4px; font-size:0.7em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">外交</button>
+                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">外交</button>
+                        <button class="tab-btn" data-tab="merchant" id="stab-btn-merchant"
+                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">商人</button>
                     </div>
                     <div id="sidebar-cmd-area" style="padding:4px;"></div>
                 </div>
@@ -8080,26 +8084,30 @@
         }
 
         class CommandGridComponent extends Component {
-            static DOMESTIC = [
-                { id: 'farm', label: '開墾', icon: '🌾' },
-                { id: 'kenchi', label: '検地', icon: '📏' },
-                { id: 'commerce', label: '商業', icon: '💰' },
-                { id: 'charity', label: '施し', icon: '🍲' },
+            static PERSONNEL = [
+                { id: 'assign', label: '配属', icon: '📋' },
                 { id: 'reward', label: '恩賞', icon: '🏆' },
                 { id: 'search', label: '尋出', icon: '🔍' },
                 { id: 'counter_spy', label: '防諜', icon: '🛡️' },
-                { id: 'assign', label: '配属', icon: '📋' },
                 { id: 'promote_faction', label: '独立', icon: '🏠' },
+            ];
+            static DOMESTIC = [
+                { id: 'farm', label: '開墾', icon: '🌾' },
+                { id: 'kenchi', label: '検地', icon: '📏' },
+                { id: 'charity', label: '施し', icon: '🍲' },
+                { id: 'fortify', label: '普請', icon: '🧱' },
             ];
             static MILITARY = [
                 { id: 'recruit', label: '徴兵', icon: '💂' },
                 { id: 'disband', label: '帰農', icon: '🌱' },
                 { id: 'train', label: '訓練', icon: '⚔️' },
                 { id: 'equip', label: '軍備', icon: '🔫' },
+                { id: 'move', label: '出陣', icon: '🚩' },
+            ];
+            static MERCHANT = [
+                { id: 'commerce', label: '商業', icon: '💰' },
                 { id: 'market', label: '売買', icon: '⚖️' },
                 { id: 'buy_bow', label: '弓矢', icon: '🏹' },
-                { id: 'fortify', label: '普請', icon: '🧱' },
-                { id: 'move', label: '出陣', icon: '🚩' },
             ];
             static WARTIME_BLOCKED = ['farm', 'commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'succession', 'move'];
 
@@ -8132,7 +8140,7 @@
                     return;
                 }
 
-                let cmds = tabId === 'domestic' ? CommandGridComponent.DOMESTIC : CommandGridComponent.MILITARY;
+                let cmds = { personnel: CommandGridComponent.PERSONNEL, domestic: CommandGridComponent.DOMESTIC, military: CommandGridComponent.MILITARY, merchant: CommandGridComponent.MERCHANT }[tabId] || CommandGridComponent.PERSONNEL;
                 let html = '<div class="cmd-grid">';
                 cmds.forEach(c => {
                     let blocked = bushoInBattle && CommandGridComponent.WARTIME_BLOCKED.includes(c.id);
@@ -9505,7 +9513,7 @@
                 actArea.innerHTML = '';
 
                 // Default to domestic tab
-                this.switchTab('domestic', busho);
+                this.switchTab('personnel', busho);
             }
 
             renderBushoDetail(busho) {
@@ -9517,12 +9525,10 @@
                 const p = uiState.currentProvince;
 
                 // Update tab buttons
-                const domBtn = document.getElementById('stab-btn-domestic');
-                const milBtn = document.getElementById('stab-btn-military');
-                const dipBtn = document.getElementById('stab-btn-diplomacy');
-                [domBtn, milBtn, dipBtn].forEach(btn => {
+                ['personnel', 'domestic', 'military', 'diplomacy', 'merchant'].forEach(t => {
+                    const btn = document.getElementById(`stab-btn-${t}`);
                     if (!btn) return;
-                    const isActive = btn.id === `stab-btn-${tabId}`;
+                    const isActive = t === tabId;
                     btn.style.color = isActive ? '#d4af37' : '#888';
                     btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
                 });
@@ -12633,7 +12639,7 @@
         // モーダル
         // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
         // Render spy overview in sidebar header
-        let sidebarCurrentTab = 'domestic';
+        let sidebarCurrentTab = 'personnel';
 
 
         // Action Panel Controller
