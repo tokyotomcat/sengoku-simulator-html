@@ -8052,7 +8052,7 @@
                             <span>❤兵忠 <b style="color:${moraleColor}">${busho.morale || 0}</b></span>
                         </div>
                         <div style="border:1px solid #333; border-radius:4px; padding:4px 6px; background:rgba(0,0,0,0.3);">
-                            ${(troops.peasant || 0) > 0 ? troopRow('👨‍🌾', '農兵', troops.peasant, '-') : ''}
+                            ${troopRow('👨‍🌾', '農兵', troops.peasant || 0, '-')}
                             ${troopRow('🦶', '足軽', troops.inf, prof.inf)}
                             ${troopRow('🏹', '弓兵', troops.bow || 0, prof.bow || 0)}
                             ${troopRow('🐴', '騎馬', troops.cav, prof.cav)}
