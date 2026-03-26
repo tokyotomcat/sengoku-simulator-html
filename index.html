@@ -866,8 +866,6 @@
         }
 
         /* --- 32 Terrain Icons --- Removed Emojis, now using SVG Backgrounds above --- */
-
-
         @keyframes pulse {
             0% {
                 box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.7);
@@ -4219,14 +4217,10 @@
             66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 8500, population: 6162, bushi: 493, chomin: 431, nomin: 5238, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 10, cho: 806, maxCho: 2194, terrain: "山地" },
             67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地" }
         };
-
-
         const MAJOR_FACTIONS = {
             0: "羽柴", 8: "織田", 9: "徳川", 13: "武田", 14: "北条",
             26: "伊達", 33: "上杉", 48: "毛利", 65: "島津"
         };
-
-
         const CLANS = [
             // --- 畿内 ---
             { name: '足利家', leaderName: '足利義輝', location: 0 },
@@ -4252,21 +4246,20 @@
             { name: '村上家', leaderName: '村上義清', location: 23 },
             { name: '諏訪家', leaderName: '諏訪頼重', location: 23 },
             { name: '若狭武田家', leaderName: '武田元明', location: 28 },
-            { name: '甲斐武田家', leaderName: '武田信豊', location: 17 },
+            { name: '上総武田家', leaderName: '真里谷信政', location: 17 },
             // --- 北陸 ---
-            { name: '上杉家', leaderName: '上杉謙信', location: 33 },
-            { name: '本間家', leaderName: '本間高統', location: 34, parentClanName: '上杉家' },
+            { name: '長尾家', leaderName: '上杉謙信', location: 33 },
+            { name: '本間家', leaderName: '本間高統', location: 34, parentClanName: '長尾家' },
             { name: '朝倉家', leaderName: '朝倉義景', location: 29 },
             { name: '富樫家', leaderName: '富樫晴泰', location: 30 },
             { name: '畠山家', leaderName: '畠山義宣', location: 31 },
             { name: '神保家', leaderName: '神保長職', location: 32 },
-            { name: '椎名家', leaderName: '椎名康胤', location: 32, parentClanName: '上杉家' },
+            { name: '椎名家', leaderName: '椎名康胤', location: 32, parentClanName: '長尾家' },
             // --- 関東 ---
             { name: '北条家', leaderName: '北条氏康', location: 14 },
-            { name: '北条氏規家', leaderName: '北条氏規', location: 12, parentClanName: '北条家' },
             { name: '太田家', leaderName: '太田資正', location: 15 },
             { name: '成田家', leaderName: '成田長泰', location: 15, parentClanName: '北条家' },
-            { name: '長野家', leaderName: '長野業正', location: 24 },
+            { name: '山内上杉家', leaderName: '上杉憲政', location: 24 },
             { name: '結城家', leaderName: '結城政勝', location: 18 },
             { name: '千葉家', leaderName: '千葉胤富', location: 18, parentClanName: '北条家' },
             { name: '里見家', leaderName: '里見義堯', location: 16 },
@@ -4286,7 +4279,7 @@
             // --- 山陰山陽 ---
             { name: '毛利家', leaderName: '毛利元就', location: 48 },
             { name: '三村家', leaderName: '三村家親', location: 46 },
-            { name: '村上水軍', leaderName: '村上武吉', location: 47, parentClanName: '毛利家' },
+            { name: '村上水軍', leaderName: '村上武吉', location: 47 },
             { name: '宇喜多家', leaderName: '宇喜多直家', location: 45, parentClanName: '浦上家' },
             { name: '浦上家', leaderName: '浦上宗景', location: 45 },
             { name: '尼子家', leaderName: '尼子晴久', location: 40 },
@@ -4309,7 +4302,7 @@
             { name: '安芸家', leaderName: '安芸国虎', location: 56 },
             { name: '一条家', leaderName: '一条兼定', location: 56 },
             { name: '三好実休家', leaderName: '三好実休', location: 53, parentClanName: '三好家' },
-            { name: '十河家', leaderName: '十河存保', location: 54, parentClanName: '三好家' },
+            { name: '十河家', leaderName: '十河一存', location: 54, parentClanName: '三好家' },
             { name: '河野家', leaderName: '河野通宣', location: 55 },
             { name: '西園寺家', leaderName: '西園寺公広', location: 55 },
             { name: '伊予宇都宮家', leaderName: '宇都宮豊綱', location: 55 },
@@ -4319,11 +4312,10 @@
             { name: '大友家', leaderName: '大友宗麟', location: 58 },
             { name: '宗像家', leaderName: '宗像氏貞', location: 59, parentClanName: '大友家' },
             { name: '秋月家', leaderName: '秋月種実', location: 59 },
-            { name: '陶家', leaderName: '大内義弘', location: 57 },
+            { name: '陶家', leaderName: '陶晴賢', location: 49 },
             { name: '城井家', leaderName: '城井鎮房', location: 57, parentClanName: '大友家' },
             { name: '龍造寺家', leaderName: '龍造寺隆信', location: 60 },
-            { name: '有馬晴信家', leaderName: '有馬晴信', location: 61 },
-            { name: '有馬義貞家', leaderName: '有馬義貞', location: 61 },
+            { name: '有馬家', leaderName: '有馬義貞', location: 61 },
             { name: '大村家', leaderName: '大村純忠', location: 61 },
             { name: '松浦家', leaderName: '松浦隆信', location: 61 },
             { name: '相良義陽家', leaderName: '相良義陽', location: 62 },
@@ -4341,7 +4333,7 @@ const OFFICERS = [
             { name: '足利義晴', location: 0, war: 50, int: 60, cha: 70, age: 39, amb: 59, clanName: '足利家', parentName: null , roles: ['武将'] },
             { name: '足利義昭', location: 0, war: 20, int: 75, cha: 60, age: 13, amb: 70, clanName: '足利家', parentName: '足利義晴' , roles: ['武将', '僧侶'] },
             { name: '細川藤孝', location: 0, war: 70, int: 85, cha: 90, age: 16, amb: 64, clanName: '足利家', parentName: null , roles: ['武将'] },
-            { name: '明智光秀', location: 0, war: 85, int: 95, cha: 80, age: 22, amb: 80, clanName: '足利家', parentName: null , roles: ['武将', '連歌師'] },
+            { name: '明智光秀', location: 21, war: 85, int: 95, cha: 80, age: 22, amb: 80, clanName: '斎藤家', parentName: null , roles: ['武将', '連歌師'] },
             { name: '松井康之', location: 0, war: 75, int: 75, cha: 75, age: 0, amb: 37, clanName: '足利家', parentName: null , roles: ['武将'] },
             { name: '細川忠興', location: 0, war: 80, int: 75, cha: 80, age: -13, amb: 43, clanName: '足利家', parentName: '細川藤孝' , roles: ['武将', '茶人'] },
             { name: '筒井順慶', location: 1, war: 65, int: 75, cha: 70, age: 1, amb: 96, clanName: '筒井家', parentName: null , roles: ['武将', '僧侶'] },
@@ -4352,10 +4344,10 @@ const OFFICERS = [
             { name: '高山右近', location: 4, war: 70, int: 75, cha: 85, age: -2, amb: 56, clanName: '三好家', parentName: null , roles: ['武将', '茶人'] },
             { name: '荒木村重', location: 4, war: 75, int: 75, cha: 60, age: 15, amb: 52, clanName: '三好家', parentName: null , roles: ['武将', '茶人'] },
             { name: '中川清秀', location: 4, war: 80, int: 65, cha: 70, age: 8, amb: 49, clanName: '三好家', parentName: null , roles: ['武将'] },
-            { name: '池田恒興', location: 4, war: 80, int: 70, cha: 75, age: 14, amb: 61, clanName: '三好家', parentName: null , roles: ['武将'] },
+            { name: '池田恒興', location: 8, war: 80, int: 70, cha: 75, age: 14, amb: 61, clanName: '織田家', parentName: null , roles: ['武将'] },
             { name: '三好長慶', location: 4, war: 70, int: 90, cha: 85, age: 28, amb: 73, clanName: '三好家', parentName: null , roles: ['武将'] },
             { name: '三好義賢', location: 53, war: 80, int: 85, cha: 80, age: 23, amb: 33, clanName: '三好実休家', parentName: null , roles: ['武将'] },
-            { name: '十河一存', location: 54, war: 88, int: 60, cha: 70, age: 18, amb: 45, clanName: '三好家', parentName: null , roles: ['武将'] },
+            { name: '十河一存', location: 54, war: 88, int: 60, cha: 70, age: 18, amb: 45, clanName: '十河家', parentName: null , roles: ['武将'] },
             { name: '安宅冬康', location: 52, war: 65, int: 80, cha: 85, age: 22, amb: 32, clanName: '三好家', parentName: null , roles: ['武将'] },
             { name: '三好義継', location: 2, war: 60, int: 50, cha: 60, age: 1, amb: 69, clanName: '三好家', parentName: '十河一存' , roles: ['武将'] },
             { name: '三好政康', location: 2, war: 80, int: 60, cha: 70, age: 22, amb: 68, clanName: '三好家', parentName: null , roles: ['武将'] },
@@ -4413,7 +4405,7 @@ const OFFICERS = [
             { name: '石川数正', location: 9, war: 70, int: 88, cha: 75, age: 17, amb: 66, clanName: '徳川家', parentName: null , roles: ['武将'] },
             { name: '本多正信', location: 9, war: 40, int: 95, cha: 60, age: 12, amb: 72, clanName: '徳川家', parentName: null , roles: ['武将'] },
             { name: '大久保忠世', location: 9, war: 75, int: 70, cha: 80, age: 18, amb: 61, clanName: '徳川家', parentName: null , roles: ['武将'] },
-            { name: '水野信元', location: 9, war: 70, int: 80, cha: 75, age: 25, amb: 50, clanName: '今川家', parentName: null , roles: ['武将'] },
+            { name: '水野信元', location: 9, war: 70, int: 80, cha: 75, age: 25, amb: 50, clanName: '織田家', parentName: null , roles: ['武将'] },
             { name: '渡辺守綱', location: 9, war: 85, int: 40, cha: 60, age: 8, amb: 54, clanName: '徳川家', parentName: null , roles: ['武将'] },
             { name: '平岩親吉', location: 9, war: 65, int: 75, cha: 80, age: 8, amb: 48, clanName: '今川家', parentName: null , roles: ['武将'] },
             { name: '今川義元', location: 11, war: 70, int: 88, cha: 90, age: 31, amb: 77, clanName: '今川家', parentName: null , roles: ['武将'] },
@@ -4457,18 +4449,18 @@ const OFFICERS = [
             { name: '小笠原長時', location: 23, war: 65, int: 50, cha: 70, age: 36, amb: 96, clanName: '小笠原家', parentName: null , roles: ['武将'] },
             { name: '村上義清', location: 23, war: 88, int: 65, cha: 75, age: 49, amb: 87, clanName: '村上家', parentName: null , roles: ['武将'] },
             { name: '諏訪頼重', location: 23, war: 60, int: 60, cha: 75, age: 34, amb: 89, clanName: '諏訪家', parentName: null , roles: ['武将'] },
-            { name: '上杉謙信', location: 33, war: 100, int: 80, cha: 85, age: 20, amb: 98, clanName: '上杉家', parentName: '長尾為景' , roles: ['武将', '僧侶'] },
-            { name: '上杉景勝', location: 33, war: 75, int: 70, cha: 80, age: -5, amb: 57, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '直江兼続', location: 33, war: 80, int: 92, cha: 85, age: -10, amb: 60, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '柿崎景家', location: 33, war: 95, int: 40, cha: 65, age: 37, amb: 34, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '本庄繁長', location: 33, war: 92, int: 60, cha: 70, age: 10, amb: 42, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '宇佐美定満', location: 33, war: 70, int: 92, cha: 75, age: 61, amb: 66, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '甘粕景持', location: 33, war: 88, int: 65, cha: 70, age: 10, amb: 56, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '斎藤朝信', location: 33, war: 80, int: 85, cha: 80, age: 23, amb: 44, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '直江景綱', location: 33, war: 70, int: 88, cha: 85, age: 41, amb: 80, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '新発田重家', location: 33, war: 85, int: 70, cha: 75, age: 4, amb: 68, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '色部勝長', location: 33, war: 80, int: 75, cha: 80, age: 57, amb: 38, clanName: '上杉家', parentName: null , roles: ['武将'] },
-            { name: '北条高広', location: 33, war: 85, int: 60, cha: 70, age: 33, amb: 39, clanName: '上杉家', parentName: null , roles: ['武将'] },
+            { name: '上杉謙信', location: 33, war: 100, int: 80, cha: 85, age: 20, amb: 98, clanName: '長尾家', parentName: '長尾為景' , roles: ['武将', '僧侶'] },
+            { name: '上杉景勝', location: 33, war: 75, int: 70, cha: 80, age: -5, amb: 57, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '直江兼続', location: 33, war: 80, int: 92, cha: 85, age: -10, amb: 60, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '柿崎景家', location: 33, war: 95, int: 40, cha: 65, age: 37, amb: 34, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '本庄繁長', location: 33, war: 92, int: 60, cha: 70, age: 10, amb: 42, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '宇佐美定満', location: 33, war: 70, int: 92, cha: 75, age: 61, amb: 66, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '甘粕景持', location: 33, war: 88, int: 65, cha: 70, age: 10, amb: 56, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '斎藤朝信', location: 33, war: 80, int: 85, cha: 80, age: 23, amb: 44, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '直江景綱', location: 33, war: 70, int: 88, cha: 85, age: 41, amb: 80, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '新発田重家', location: 33, war: 85, int: 70, cha: 75, age: 4, amb: 68, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '色部勝長', location: 33, war: 80, int: 75, cha: 80, age: 57, amb: 38, clanName: '長尾家', parentName: null , roles: ['武将'] },
+            { name: '北条高広', location: 33, war: 85, int: 60, cha: 70, age: 33, amb: 39, clanName: '長尾家', parentName: null , roles: ['武将'] },
             { name: '本間高統', location: 34, war: 60, int: 60, cha: 70, age: 30, amb: 84, clanName: '本間家', parentName: null , roles: ['武将'] },
             { name: '本間照宣', location: 34, war: 50, int: 50, cha: 60, age: 10, amb: 48, clanName: '本間家', parentName: '本間高統' , roles: ['武将'] },
             { name: '朝倉義景', location: 29, war: 40, int: 50, cha: 65, age: 17, amb: 73, clanName: '朝倉家', parentName: null , roles: ['武将'] },
@@ -4510,10 +4502,10 @@ const OFFICERS = [
             { name: '上杉朝定', location: 15, war: 45, int: 55, cha: 60, age: 25, amb: 36, clanName: '太田家', parentName: null , roles: ['武将'] },
             { name: '成田長泰', location: 15, war: 75, int: 70, cha: 75, age: 35, amb: 84, clanName: '成田家', parentName: null , roles: ['武将'] },
             { name: '成田甲斐', location: 15, war: 70, int: 80, cha: 85, age: -15, amb: 39, clanName: '成田家', parentName: '成田長泰' , roles: ['武将'] },
-            { name: '長野業正', location: 24, war: 88, int: 90, cha: 85, age: 59, amb: 93, clanName: '長野家', parentName: null , roles: ['武将'] },
-            { name: '上泉信綱', location: 24, war: 100, int: 60, cha: 75, age: 42, amb: 32, clanName: '長野家', parentName: null , roles: ['武将'] },
-            { name: '上杉憲政', location: 24, war: 40, int: 50, cha: 65, age: 27, amb: 65, clanName: '長野家', parentName: null , roles: ['武将'] },
-            { name: '剣豪将軍', location: 24, war: 95, int: 40, cha: 50, age: 35, amb: 53, clanName: '長野家', parentName: null , roles: ['武将'] },
+            { name: '長野業正', location: 24, war: 88, int: 90, cha: 85, age: 59, amb: 93, clanName: '山内上杉家', parentName: null , roles: ['武将'] },
+            { name: '上泉信綱', location: 24, war: 100, int: 60, cha: 75, age: 42, amb: 32, clanName: '山内上杉家', parentName: null , roles: ['武将'] },
+            { name: '上杉憲政', location: 24, war: 40, int: 50, cha: 65, age: 27, amb: 65, clanName: '山内上杉家', parentName: null , roles: ['武将'] },
+            { name: '剣豪将軍', location: 24, war: 95, int: 40, cha: 50, age: 35, amb: 53, clanName: '山内上杉家', parentName: null , roles: ['武将'] },
             { name: '結城政勝', location: 18, war: 75, int: 80, cha: 85, age: 47, amb: 99, clanName: '結城家', parentName: null , roles: ['武将'] },
             { name: '結城晴朝', location: 18, war: 75, int: 75, cha: 80, age: 16, amb: 36, clanName: '結城家', parentName: '結城政勝' , roles: ['武将'] },
             { name: '千葉胤富', location: 18, war: 65, int: 70, cha: 75, age: 23, amb: 96, clanName: '千葉家', parentName: null , roles: ['武将'] },
@@ -4526,12 +4518,12 @@ const OFFICERS = [
             { name: '宇都宮広綱', location: 25, war: 60, int: 60, cha: 70, age: 5, amb: 88, clanName: '宇都宮家', parentName: null , roles: ['武将'] },
             { name: '皆川広照', location: 25, war: 70, int: 75, cha: 75, age: 2, amb: 33, clanName: '宇都宮家', parentName: null , roles: ['武将'] },
             { name: '那須資胤', location: 25, war: 75, int: 65, cha: 70, age: 23, amb: 86, clanName: '那須家', parentName: null , roles: ['武将'] },
-            { name: '武田信豊', location: 17, war: 60, int: 60, cha: 65, age: 20, amb: 91, clanName: '甲斐武田家', parentName: null , roles: ['武将'] },
-            { name: '真里谷信政', location: 17, war: 50, int: 50, cha: 60, age: 35, amb: 34, clanName: '甲斐武田家', parentName: null , roles: ['武将'] },
-            { name: '足利義氏', location: 17, war: 40, int: 60, cha: 60, age: 9, amb: 70, clanName: '甲斐武田家', parentName: null , roles: ['武将'] },
-            { name: '北条氏規', location: 12, war: 75, int: 80, cha: 85, age: 5, amb: 77, clanName: '北条氏規家', parentName: '北条氏康' , roles: ['武将'] },
-            { name: '笠原康勝', location: 12, war: 70, int: 70, cha: 75, age: 30, amb: 55, clanName: '北条氏規家', parentName: null , roles: ['武将'] },
-            { name: '清水康英', location: 12, war: 80, int: 70, cha: 75, age: 18, amb: 46, clanName: '北条氏規家', parentName: null , roles: ['武将'] },
+            { name: '武田信豊', location: 13, war: 60, int: 60, cha: 65, age: 20, amb: 91, clanName: '武田家', parentName: null , roles: ['武将'] },
+            { name: '真里谷信政', location: 17, war: 50, int: 50, cha: 60, age: 35, amb: 34, clanName: '上総武田家', parentName: null , roles: ['武将'] },
+            { name: '足利義氏', location: 17, war: 40, int: 60, cha: 60, age: 9, amb: 70, clanName: '上総武田家', parentName: null , roles: ['武将'] },
+            { name: '北条氏規', location: 12, war: 75, int: 80, cha: 85, age: 5, amb: 77, clanName: '北条家', parentName: '北条氏康' , roles: ['武将'] },
+            { name: '笠原康勝', location: 12, war: 70, int: 70, cha: 75, age: 30, amb: 55, clanName: '北条家', parentName: null , roles: ['武将'] },
+            { name: '清水康英', location: 12, war: 80, int: 70, cha: 75, age: 18, amb: 46, clanName: '北条家', parentName: null , roles: ['武将'] },
             { name: '伊達政宗', location: 26, war: 88, int: 85, cha: 82, age: -17, amb: 47, clanName: '伊達家', parentName: '伊達輝宗' , roles: ['武将'] },
             { name: '伊達晴宗', location: 26, war: 70, int: 75, cha: 80, age: 31, amb: 87, clanName: '伊達家', parentName: '伊達稙宗' , roles: ['武将'] },
             { name: '伊達輝宗', location: 26, war: 65, int: 70, cha: 85, age: 6, amb: 32, clanName: '伊達家', parentName: '伊達晴宗' , roles: ['武将'] },
@@ -4599,7 +4591,7 @@ const OFFICERS = [
             { name: '山田重直', location: 39, war: 60, int: 65, cha: 70, age: 20, amb: 32, clanName: '南条家', parentName: null , roles: ['武将'] },
             { name: '大内義隆', location: 49, war: 50, int: 75, cha: 80, age: 43, amb: 79, clanName: '大内家', parentName: null , roles: ['武将'] },
             { name: '大内義長', location: 49, war: 50, int: 50, cha: 65, age: 18, amb: 45, clanName: '大内家', parentName: '大内義隆' , roles: ['武将'] },
-            { name: '陶晴賢', location: 49, war: 85, int: 80, cha: 75, age: 29, amb: 95, clanName: '大内家', parentName: null , roles: ['武将'] },
+            { name: '陶晴賢', location: 49, war: 85, int: 80, cha: 75, age: 29, amb: 95, clanName: '陶家', parentName: null , roles: ['武将'] },
             { name: '弘中隆包', location: 49, war: 85, int: 85, cha: 80, age: 35, amb: 49, clanName: '大内家', parentName: null , roles: ['武将'] },
             { name: '杉重矩', location: 49, war: 70, int: 75, cha: 70, age: 45, amb: 64, clanName: '大内家', parentName: null , roles: ['武将'] },
             { name: '吉見正頼', location: 41, war: 70, int: 85, cha: 85, age: 37, amb: 98, clanName: '吉見家', parentName: null , roles: ['武将'] },
@@ -4667,7 +4659,7 @@ const OFFICERS = [
             { name: '立花誾千代', location: 59, war: 88, int: 70, cha: 80, age: -19, amb: 77, clanName: '大友家', parentName: '立花道雪' , roles: ['武将'] },
             { name: '宗像氏貞', location: 59, war: 75, int: 70, cha: 75, age: 5, amb: 77, clanName: '宗像家', parentName: null , roles: ['武将'] },
             { name: '秋月種実', location: 59, war: 80, int: 80, cha: 75, age: 10, amb: 96, clanName: '秋月家', parentName: null , roles: ['武将'] },
-            { name: '大内義弘', location: 57, war: 60, int: 60, cha: 70, age: 40, amb: 82, clanName: '陶家', parentName: null , roles: ['武将'] },
+
             { name: '城井鎮房', location: 57, war: 80, int: 60, cha: 75, age: 14, amb: 75, clanName: '城井家', parentName: null , roles: ['武将'] },
             { name: '龍造寺隆信', location: 60, war: 90, int: 80, cha: 70, age: 21, amb: 79, clanName: '龍造寺家', parentName: null , roles: ['武将'] },
             { name: '鍋島直茂', location: 60, war: 85, int: 95, cha: 88, age: 12, amb: 60, clanName: '龍造寺家', parentName: null , roles: ['武将'] },
@@ -4678,8 +4670,8 @@ const OFFICERS = [
             { name: '江里口信常', location: 60, war: 88, int: 50, cha: 70, age: 15, amb: 38, clanName: '龍造寺家', parentName: null , roles: ['武将'] },
             { name: '木下昌直', location: 60, war: 82, int: 70, cha: 75, age: 25, amb: 40, clanName: '龍造寺家', parentName: null , roles: ['武将'] },
             { name: '竜造寺政家', location: 60, war: 50, int: 50, cha: 60, age: -6, amb: 30, clanName: '龍造寺家', parentName: '龍造寺隆信' , roles: ['武将'] },
-            { name: '有馬晴信', location: 61, war: 65, int: 60, cha: 75, age: -17, amb: 98, clanName: '有馬晴信家', parentName: '有馬義貞' , roles: ['武将'] },
-            { name: '有馬義貞', location: 61, war: 60, int: 60, cha: 70, age: 29, amb: 86, clanName: '有馬義貞家', parentName: null , roles: ['武将'] },
+            { name: '有馬晴信', location: 61, war: 65, int: 60, cha: 75, age: -17, amb: 98, clanName: '有馬家', parentName: '有馬義貞' , roles: ['武将'] },
+            { name: '有馬義貞', location: 61, war: 60, int: 60, cha: 70, age: 29, amb: 86, clanName: '有馬家', parentName: null , roles: ['武将'] },
             { name: '大村純忠', location: 61, war: 60, int: 65, cha: 75, age: 17, amb: 80, clanName: '大村家', parentName: null , roles: ['武将'] },
             { name: '松浦隆信', location: 61, war: 75, int: 75, cha: 80, age: 21, amb: 97, clanName: '松浦家', parentName: null , roles: ['武将'] },
             { name: '相良義陽', location: 62, war: 75, int: 70, cha: 80, age: 6, amb: 81, clanName: '相良義陽家', parentName: '相良晴広' , roles: ['武将'] },
@@ -4771,7 +4763,7 @@ const OFFICERS = [
             { name: '小松姫', location: 9, war: 75, int: 70, cha: 85, age: -23, amb: 50, clanName: null, parentName: '本多忠勝', roles: ['姫', '武将'] },
             { name: '義姫', location: 27, war: 50, int: 85, cha: 80, age: 2, amb: 80, clanName: null, parentName: '最上義守', roles: ['姫'] },
             { name: '愛姫', location: 26, war: 20, int: 75, cha: 88, age: -18, amb: 40, clanName: null, parentName: null, roles: ['姫'] },
-            { name: '仙桃院', location: 33, war: 20, int: 80, cha: 85, age: 26, amb: 30, clanName: '上杉家', parentName: null, roles: ['姫'] },
+            { name: '仙桃院', location: 33, war: 20, int: 80, cha: 85, age: 26, amb: 30, clanName: '長尾家', parentName: null, roles: ['姫'] },
             { name: 'お船の方', location: 33, war: 30, int: 88, cha: 85, age: -7, amb: 40, clanName: null, parentName: null, roles: ['姫'] },
             { name: '黄梅院', location: 13, war: 10, int: 65, cha: 85, age: 7, amb: 30, clanName: null, parentName: '武田信玄', roles: ['姫'] },
             { name: '早川殿', location: 14, war: 10, int: 70, cha: 85, age: 10, amb: 30, clanName: null, parentName: '北条氏康', roles: ['姫'] },
@@ -4849,8 +4841,8 @@ const OFFICERS = [
             { name: '木村重成', location: 4, war: 75, int: 70, cha: 90, age: -43, amb: 40, clanName: null, parentName: null, roles: ['武将'] },
             { name: '明石全登', location: 45, war: 80, int: 85, cha: 75, age: -16, amb: 50, clanName: null, parentName: null, roles: ['武将', 'キリシタン'] },
             { name: '長宗我部盛親', location: 56, war: 75, int: 60, cha: 65, age: -25, amb: 60, clanName: null, parentName: '長宗我部元親', roles: ['武将'] },
-            { name: '上杉景虎', location: 14, war: 75, int: 70, cha: 85, age: -4, amb: 60, clanName: '上杉家', parentName: '北条氏康', roles: ['武将'] },
-            { name: '小島弥太郎', location: 33, war: 90, int: 30, cha: 60, age: 28, amb: 30, clanName: '上杉家', parentName: null, roles: ['武将'] },
+            { name: '上杉景虎', location: 14, war: 75, int: 70, cha: 85, age: -4, amb: 60, clanName: '長尾家', parentName: '北条氏康', roles: ['武将'] },
+            { name: '小島弥太郎', location: 33, war: 90, int: 30, cha: 60, age: 28, amb: 30, clanName: '長尾家', parentName: null, roles: ['武将'] },
             { name: '真壁氏幹', location: 19, war: 90, int: 40, cha: 50, age: 0, amb: 50, clanName: '佐竹家', parentName: null, roles: ['武将'] },
             { name: '蜂須賀正勝', location: 8, war: 75, int: 85, cha: 80, age: 24, amb: 65, clanName: null, parentName: null, roles: ['武将'] },
             { name: '蜂須賀家政', location: 8, war: 70, int: 75, cha: 75, age: -8, amb: 50, clanName: null, parentName: '蜂須賀正勝', roles: ['武将'] },
@@ -4875,15 +4867,9 @@ const OFFICERS = [
             { name: '成田氏長', location: 15, war: 60, int: 65, cha: 70, age: 8, amb: 50, clanName: '北条家', parentName: '成田長泰', roles: ['武将'] },
             { name: '前野長康', location: 8, war: 70, int: 75, cha: 80, age: 22, amb: 50, clanName: null, parentName: null, roles: ['武将'] },
         ];
-
-
         // --- Legacy POJO Wrappers (delegate to Entity/World methods) ---
         // These accept raw busho POJOs for backward compatibility.
         // Callers should migrate to Entity methods directly over time.
-
-
-
-
 
 
 
@@ -5640,8 +5626,6 @@ const OFFICERS = [
             }
         }
         const eventService = new EventService();
-
-
         // === Game State (serializable data layer) ===
         let _world = {
             year: 1550, month: 1, gameOver: false,
@@ -7259,8 +7243,6 @@ const OFFICERS = [
                 return { logPrefix, assignedFactionId };
             }
         }
-
-
         // Safe daimyo data accessor (returns null if faction/daimyo missing)
         const world = new World();
 
@@ -7270,18 +7252,12 @@ const OFFICERS = [
 
         // Game Init Logic moved to world.initGame()
 
-
-
-
-
         let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell', recruitType: 'ashigaru', giftType: 'gold' };
         // provinces are accessed via world.provinces
         // officers are accessed via world.officers
         let reportLog = [];
 
         // --- Save / Load ---
-
-
         // ===== Component Base =====
 
         class Component {
@@ -7488,8 +7464,6 @@ const OFFICERS = [
             /** Check if this mail is a specific type */
             isType(type) { return this._data.type === type; }
         }
-
-
 
         // ====================== Domain Repositories ======================
 
@@ -8197,8 +8171,6 @@ const OFFICERS = [
                     if (depth > 0) div.style.marginLeft = (depth * 12) + 'px';
 
                     let nameDisplay = `<span>${depth > 0 ? '└ ' : ''}${c.name} ${c.isDaimyo ? '👑' : ''}</span>`;
-
-
                     if (c.factionId == null) {
                         nameDisplay += `<span style="color:#9e9e9e; font-size:0.8em; margin-left:5px;">[浪人]</span>`;
                     } else if (c._isMarching) {
@@ -9013,8 +8985,6 @@ const OFFICERS = [
             }
         }
 
-
-
         // ===== View Layer =====
 
         class DiplomacyCommandComponent extends Component {
@@ -9549,8 +9519,6 @@ const OFFICERS = [
                 if (!p) { this.provinceInfo.setState({ province: null }); return; }
                 this.provinceInfo.setState(enrichedData);
             }
-
-
         }
 
         const sidebarView = new SidebarView();
@@ -10312,8 +10280,6 @@ const OFFICERS = [
                 };
                 this._cmdPanel.setState(stateData);
             }
-
-
             setMarketMode(mode, cost, busho) {
                 uiState.marketMode = mode;
                 const container = document.getElementById('equip-slider-area');
@@ -10663,8 +10629,6 @@ const OFFICERS = [
                             }
                             return 0;
                         };
-
-
                         let currentS = new Province(p.id).clanCommanders(p.factionId).reduce((s, cm) => s + cm.soldiers, 0);
                         let cap = p.power * 2;
                         let totalSoldiers = currentS;
@@ -12189,8 +12153,6 @@ const OFFICERS = [
         }
 
         const diplomacyController = new DiplomacyController(world, uiState, mapView, sidebarView, diplomacyView);
-
-
         class ActionController {
             constructor(model, uiState, mapView, sidebarView) {
                 this.model = model;
@@ -12497,8 +12459,6 @@ const OFFICERS = [
                     this.mapView.render();
                 }
             }
-
-
             changeTaxRate(provId, type, val) {
                 new Province(provId).changeTaxRate(type, val);
                 let dispId = type === 'rice' ? `tax-rice-disp-${provId}` : `tax-gold-disp-${provId}`;
@@ -12517,8 +12477,6 @@ const OFFICERS = [
         }
 
         const actionController = new ActionController(world, uiState, mapView, sidebarView);
-
-
 
         // UI更新
         // --- Drag to Scroll Map ---
@@ -12625,8 +12583,6 @@ const OFFICERS = [
                 container.scrollTop = scrollTop - walkY;
             });
         });
-
-
         function log(msg, type = '') {
             const area = document.getElementById('log-area');
             const div = document.createElement('div');
@@ -12648,12 +12604,8 @@ const OFFICERS = [
         // Sidebar diplomacy action: set target and call prepAgentDiplomacy flow
         // Render spy overview in sidebar header
         let sidebarCurrentTab = 'personnel';
-
-
         // Action Panel Controller
         // Helper for Equip/Market to inject slider dynamically
-
-
 
         // 移動実行
         // 戦闘処理 & レポート (Async)
@@ -12662,23 +12614,15 @@ const OFFICERS = [
 
         // Mailbox Overlay Functions
         let mailboxResolve = null;
-
-
         // Rebellion Battle Trigger
         // 委任・AIターン
         // AI Turn Logic (Async)
         // Shared AI Logic for Factions and Delegated Commanders
 
-
-
         // --- Diplomacy Helpers (Personal) ---
         // --- Legacy Wrappers (delegate to Entity methods) ---
         // These accept raw POJOs/IDs for backward compatibility.
         // Callers should migrate to Entity methods directly over time.
-
-
-
-
 
         // Vassal hierarchy helpers (delegate to Clan)
         // Combat Hierarchy Bonus: subordinates fighting with their master get morale boost
@@ -13646,8 +13590,6 @@ const OFFICERS = [
                 this.isIkki = false;
                 this.logStartIndex = 0;
             }
-
-
             initState({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn, weather }) {
                 this.explicitDefenders = explicitDefenders || null;
                 this.active = true;
@@ -13779,8 +13721,6 @@ const OFFICERS = [
             getNeighbors(r, c, nextDist) { return BattleLogic.getNeighbors(r, c).map(([nr, nc]) => [nr, nc, nextDist]); }
             getHexDistance(r1, c1, r2, c2) { return BattleLogic.getHexDistance(r1, c1, r2, c2); }
             getValidMoves(unit) { return BattleLogic.getValidMoves(unit, this.grid, this.weather, this.timePhase); }
-
-
             // --- Time ---
             updateTimePhase() {
                 let oldPhase = this.timePhase;
@@ -14057,15 +13997,11 @@ const OFFICERS = [
             }
         }
 
-
-
         class BattleController {
             constructor() {
                 this.model = new BattleModel();
                 this.view = new BattleView(this.model);
             }
-
-
             delayCall(fn, ms) {
                 if (this.model.fastForward) {
                     Promise.resolve().then(fn);
@@ -14274,8 +14210,6 @@ const OFFICERS = [
                     this.model.phase = 'select';
                 }
             }
-
-
             onHexClick(r, c) {
                 if (!this.model.active) return;
                 if (this.model.currentUnitIdx < 0) return;
@@ -14423,8 +14357,6 @@ const OFFICERS = [
                 }
             }
 
-
-
             executeAttack(atk, def) {
                 // Pure combat calculation
                 const result = BattleLogic.calculateCombat(atk, def, this.model.weather, this.model.timePhase, this.model.grid);
@@ -14458,8 +14390,6 @@ const OFFICERS = [
                 this.view.enableControls(false);
                 this.delayCall(() => this.checkVictory(), CONFIG.BATTLE.DELAY_VICTORY);
             }
-
-
             endBattle(winner, retreatDest = null) {
                 this.model.active = false;
 
@@ -14483,8 +14413,6 @@ const OFFICERS = [
                 // Remove background click listener if any
                 this.view.overlayEl.onclick = null;
             }
-
-
             resolveBattle(winner, retreatDest = null) {
                 // Stalemate: serialize and defer
                 if (winner === 'stalemate') {
@@ -14841,8 +14769,6 @@ const OFFICERS = [
                 this.view.closeBattle();
                 if (this.model.onComplete) this.model.onComplete();
             }
-
-
             // Castle advisor performs scheme (bribery)
             advisorScheme(advisorUid) {
                 let advisor = this.model.castleAdvisors.find(a => a.uid === advisorUid);
@@ -14896,8 +14822,6 @@ const OFFICERS = [
                     return false;
                 }
             }
-
-
 
             aiAction(unit) {
                 const action = BattleLogic.decideAction(unit, {
@@ -15197,13 +15121,9 @@ const OFFICERS = [
         // world.initGame() is called via body onload — do not call directly here
         // mapView.render(); // Called in startGame
 
-
-
         // DIRECT DIPLOMACY LOGIC (Global Scope)
         let diploSource = null; // { province: p, agent: c }
         let diploTarget = null; // { province: p, busho: c }
-
-
 
         // AGENT-CENTRIC DIPLOMACY LOGIC (IN-MODAL)
         let diploType = null; // 'gift' or 'bribe'
