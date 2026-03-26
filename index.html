@@ -4227,7 +4227,7 @@
         };
 
 
-        const BUSHOS = [
+        const OFFICERS = [
             { name: '足利義輝', isDaimyo: true, location: 0, war: 85, int: 60, cha: 75, age: 14, amb: 85, lordName: null, parentName: '足利義晴' , roles: ['武将'] },
             { name: '足利義晴', isDaimyo: false, location: 0, war: 50, int: 60, cha: 70, age: 39, amb: 59, lordName: '足利義輝', parentName: null , roles: ['武将'] },
             { name: '足利義昭', isDaimyo: false, location: 0, war: 20, int: 75, cha: 60, age: 13, amb: 70, lordName: '足利義輝', parentName: '足利義晴' , roles: ['武将'] },
@@ -5826,7 +5826,7 @@
                 const rand = (base, range) => base + Math.floor(Math.random() * range);
 
                 // Pass 1: Create officers from historical data
-                BUSHOS.forEach(hb => {
+                OFFICERS.forEach(hb => {
                     this.addOfficer({
                         name: hb.name, war: hb.war, int: hb.int, cha: hb.cha, amb: hb.amb,
                         age: hb.age, isDaimyo: hb.isDaimyo,
@@ -5840,6 +5840,7 @@
                         originalLocation: hb.location, location: hb.location,
                         status: 'alive', isDiscovered: false,
                         lordName: hb.lordName, parentName: hb.parentName,
+                        roles: hb.roles || ['武将'],
                         relations: {}
                     });
                 });
