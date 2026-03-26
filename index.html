@@ -5704,6 +5704,7 @@
             factions: {}, activeWars: [], spies: {},
             alliances: [],
             enemySpies: {},
+            mapOverrides: {},
             provinces: [], officers: []
         };
 
@@ -5741,7 +5742,31 @@
             set provinces(v) { _world.provinces = v; }
             get officers() { return _world.officers; }
             set officers(v) { _world.officers = v; }
+            get mapOverrides() { return _world.mapOverrides || {}; }
+            set mapOverrides(v) { _world.mapOverrides = v; }
 
+            /** Set a terrain override for a specific hex on a province's tactical map */
+            setMapTerrain(provinceId, r, c, terrainChar) {
+                if (!_world.mapOverrides) _world.mapOverrides = {};
+                const key = String(provinceId);
+                if (!_world.mapOverrides[key]) _world.mapOverrides[key] = {};
+                _world.mapOverrides[key][`${r},${c}`] = terrainChar;
+            }
+
+            /** Get the effective map layout for a province (base + overrides) */
+            getMapLayout(provinceId) {
+                const base = TACTICAL_MAPS[provinceId];
+                if (!base || base.length === 0) return null;
+                const overrides = (_world.mapOverrides || {})[String(provinceId)];
+                if (!overrides || Object.keys(overrides).length === 0) return base;
+                // Apply overrides to create a mutable copy
+                const layout = base.map(row => row.split(''));
+                for (const [rc, ch] of Object.entries(overrides)) {
+                    const [r, c] = rc.split(',').map(Number);
+                    if (layout[r] && c < layout[r].length) layout[r][c] = ch;
+                }
+                return layout.map(row => row.join(''));
+            }
             // --- Methods ---
 
             /** Initialize world from historical data */
@@ -13506,7 +13531,7 @@
                 this.cells.clear();
                 this._highlighted.clear();
 
-                let mapLayout = TACTICAL_MAPS[provinceId];
+                let mapLayout = world.getMapLayout(provinceId) || TACTICAL_MAPS[provinceId];
                 if (!mapLayout || mapLayout.length === 0) {
                     console.warn("Map layout not found for province " + provinceId + ", falling back to plain.");
                     mapLayout = Array(18).fill('P'.repeat(28));
