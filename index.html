@@ -4327,6 +4327,16 @@
             { name: '波多家', leaderName: '波多草茂', location: 66 },
             { name: '宗家', leaderName: '宗義調', location: 67 },
         ];
+        // 1550年時点の初期同盟関係
+        const INITIAL_ALLIANCES = [
+            { clan1: '武田家', clan2: '今川家' },         // 1537年〜 婚姻同盟
+            { clan1: '今川家', clan2: '北条家' },         // 1545年〜 河東の乱終結後の和睦
+            { clan1: '大内家', clan2: '毛利家' },         // 大内の有力同盟者
+            { clan1: '伊達家', clan2: '蘆名家' },        // 天文の乱後の同盟
+            { clan1: '大友家', clan2: '大内家' },         // 北九州の勢力均衡
+            { clan1: '足利家', clan2: '三好家' },         // 将軍と管領代的関係
+        ];
+
 
 const OFFICERS = [
             { name: '足利義輝', location: 0, war: 85, int: 60, cha: 75, age: 14, amb: 85, clanName: '足利家', parentName: '足利義晴' , roles: ['武将'] },
@@ -5815,7 +5825,24 @@ const OFFICERS = [
                     this._assignTroops(prov.id, hist.population);
                 });
 
-                // Initialize relations between officers and their faction daimyos
+                // Pass 5: Set up initial alliances (directly, as allianceService not yet instantiated)
+                INITIAL_ALLIANCES.forEach(allianceDef => {
+                    let id1 = clanNameToId[allianceDef.clan1];
+                    let id2 = clanNameToId[allianceDef.clan2];
+                    if (id1 !== undefined && id2 !== undefined) {
+                        // Add to alliances repository data
+                        world.alliances.push({ f1: id1, f2: id2 });
+                        // Update province allies arrays
+                        world.provinces.forEach(p => {
+                            if (p.factionId === id1 && !p.allies.includes(id2)) p.allies.push(id2);
+                            if (p.factionId === id2 && !p.allies.includes(id1)) p.allies.push(id1);
+                        });
+                    } else {
+                        console.warn(`Alliance partner not found: ${allianceDef.clan1} or ${allianceDef.clan2}`);
+                    }
+                });
+
+// Initialize relations between officers and their faction daimyos
                 this.initializeRelations();
             }
 
