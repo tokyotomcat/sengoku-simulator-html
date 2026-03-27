@@ -4223,25 +4223,25 @@
         };
         const CLANS = [
             // --- 畿内 ---
-            { name: '足利家', leaderName: '足利義輝', location: 0 },
+            { name: '足利家', leaderName: '足利義輝', location: 0, relations: [{ target: '三好家', type: 'alliance' }] },
             { name: '筒井家', leaderName: '筒井順慶', location: 1 },
-            { name: '松永家', leaderName: '松永久秀', location: 1, parentClanName: '三好家' },
-            { name: '三好家', leaderName: '三好長慶', location: 4 },
+            { name: '松永家', leaderName: '松永久秀', location: 1, relations: [{ target: '三好家', type: 'vassal' }] },
+            { name: '三好家', leaderName: '三好長慶', location: 4, relations: [{ target: '足利家', type: 'alliance' }] },
             { name: '雑賀衆', leaderName: '鈴木重秀', location: 51 },
             { name: '本願寺', leaderName: '顕如', location: 51 },
             { name: '百地家', leaderName: '百地三太夫', location: 5 },
             { name: '北畠家', leaderName: '北畠具教', location: 6 },
-            { name: '九鬼家', leaderName: '九鬼嘉隆', location: 7, parentClanName: '北畠家' },
-            { name: '浅井家', leaderName: '浅井久政', location: 20, parentClanName: '六角家' },
+            { name: '九鬼家', leaderName: '九鬼嘉隆', location: 7, relations: [{ target: '北畠家', type: 'vassal' }] },
+            { name: '浅井家', leaderName: '浅井久政', location: 20, relations: [{ target: '六角家', type: 'vassal' }] },
             { name: '六角家', leaderName: '六角義賢', location: 20 },
             // --- 東海 ---
             { name: '織田家', leaderName: '織田信秀', location: 8 },
-            { name: '徳川家', leaderName: '徳川家康', location: 9, parentClanName: '今川家' },
-            { name: '今川家', leaderName: '今川義元', location: 11 },
+            { name: '徳川家', leaderName: '徳川家康', location: 9, relations: [{ target: '今川家', type: 'vassal' }] },
+            { name: '今川家', leaderName: '今川義元', location: 11, relations: [{ target: '武田家', type: 'alliance' }, { target: '北条家', type: 'alliance' }] },
             { name: '斎藤家', leaderName: '斎藤道三', location: 21 },
             { name: '姉小路家', leaderName: '姉小路頼綱', location: 22 },
             // --- 甲信 ---
-            { name: '武田家', leaderName: '武田信玄', location: 13 },
+            { name: '武田家', leaderName: '武田信玄', location: 13, relations: [{ target: '今川家', type: 'alliance' }] },
             { name: '小笠原家', leaderName: '小笠原長時', location: 23 },
             { name: '村上家', leaderName: '村上義清', location: 23 },
             { name: '諏訪家', leaderName: '諏訪頼重', location: 23 },
@@ -4249,47 +4249,47 @@
             { name: '上総武田家', leaderName: '真里谷信政', location: 17 },
             // --- 北陸 ---
             { name: '長尾家', leaderName: '上杉謙信', location: 33 },
-            { name: '本間家', leaderName: '本間高統', location: 34, parentClanName: '長尾家' },
+            { name: '本間家', leaderName: '本間高統', location: 34, relations: [{ target: '長尾家', type: 'vassal' }] },
             { name: '朝倉家', leaderName: '朝倉義景', location: 29 },
             { name: '富樫家', leaderName: '富樫晴泰', location: 30 },
             { name: '畠山家', leaderName: '畠山義宣', location: 31 },
             { name: '神保家', leaderName: '神保長職', location: 32 },
-            { name: '椎名家', leaderName: '椎名康胤', location: 32, parentClanName: '長尾家' },
+            { name: '椎名家', leaderName: '椎名康胤', location: 32, relations: [{ target: '長尾家', type: 'vassal' }] },
             // --- 関東 ---
-            { name: '北条家', leaderName: '北条氏康', location: 14 },
+            { name: '北条家', leaderName: '北条氏康', location: 14, relations: [{ target: '今川家', type: 'alliance' }] },
             { name: '太田家', leaderName: '太田資正', location: 15 },
-            { name: '成田家', leaderName: '成田長泰', location: 15, parentClanName: '北条家' },
+            { name: '成田家', leaderName: '成田長泰', location: 15, relations: [{ target: '北条家', type: 'vassal' }] },
             { name: '山内上杉家', leaderName: '上杉憲政', location: 24 },
             { name: '結城家', leaderName: '結城政勝', location: 18 },
-            { name: '千葉家', leaderName: '千葉胤富', location: 18, parentClanName: '北条家' },
+            { name: '千葉家', leaderName: '千葉胤富', location: 18, relations: [{ target: '北条家', type: 'vassal' }] },
             { name: '里見家', leaderName: '里見義堯', location: 16 },
             { name: '佐竹家', leaderName: '佐竹義昭', location: 19 },
             { name: '宇都宮家', leaderName: '宇都宮広綱', location: 25 },
             { name: '那須家', leaderName: '那須資胤', location: 25 },
             // --- 奥羽 ---
-            { name: '伊達家', leaderName: '伊達晴宗', location: 26 },
+            { name: '伊達家', leaderName: '伊達晴宗', location: 26, relations: [{ target: '蘆名家', type: 'alliance' }] },
             { name: '南部家', leaderName: '南部晴政', location: 26 },
-            { name: '津軽家', leaderName: '大浦為則', location: 26, parentClanName: '南部家' },
-            { name: '蘆名家', leaderName: '蘆名盛氏', location: 26 },
+            { name: '津軽家', leaderName: '大浦為則', location: 26, relations: [{ target: '南部家', type: 'vassal' }] },
+            { name: '蘆名家', leaderName: '蘆名盛氏', location: 26, relations: [{ target: '伊達家', type: 'alliance' }] },
             { name: '相馬家', leaderName: '相馬盛胤', location: 26 },
             { name: '最上家', leaderName: '最上義光', location: 27 },
             { name: '安東家', leaderName: '安東愛季', location: 27 },
             { name: '戸沢家', leaderName: '戸沢盛安', location: 27 },
             { name: '小野寺家', leaderName: '小野寺輝道', location: 27 },
             // --- 山陰山陽 ---
-            { name: '毛利家', leaderName: '毛利元就', location: 48 },
+            { name: '毛利家', leaderName: '毛利元就', location: 48, relations: [{ target: '大内家', type: 'alliance' }] },
             { name: '三村家', leaderName: '三村家親', location: 46 },
             { name: '村上水軍', leaderName: '村上武吉', location: 47 },
-            { name: '宇喜多家', leaderName: '宇喜多直家', location: 45, parentClanName: '浦上家' },
+            { name: '宇喜多家', leaderName: '宇喜多直家', location: 45, relations: [{ target: '浦上家', type: 'vassal' }] },
             { name: '浦上家', leaderName: '浦上宗景', location: 45 },
             { name: '尼子家', leaderName: '尼子晴久', location: 40 },
             { name: '山名家', leaderName: '山名豊国', location: 38 },
-            { name: '南条家', leaderName: '南条宗勝', location: 39, parentClanName: '尼子家' },
-            { name: '大内家', leaderName: '大内義隆', location: 49 },
-            { name: '吉見家', leaderName: '吉見正頼', location: 41, parentClanName: '大内家' },
-            { name: '隠岐家', leaderName: '隠岐為清', location: 42, parentClanName: '尼子家' },
+            { name: '南条家', leaderName: '南条宗勝', location: 39, relations: [{ target: '尼子家', type: 'vassal' }] },
+            { name: '大内家', leaderName: '大内義隆', location: 49, relations: [{ target: '毛利家', type: 'alliance' }, { target: '大友家', type: 'alliance' }] },
+            { name: '吉見家', leaderName: '吉見正頼', location: 41, relations: [{ target: '大内家', type: 'vassal' }] },
+            { name: '隠岐家', leaderName: '隠岐為清', location: 42, relations: [{ target: '尼子家', type: 'vassal' }] },
             { name: '赤松家', leaderName: '赤松政秀', location: 43 },
-            { name: '別所家', leaderName: '別所長治', location: 43, parentClanName: '赤松家' },
+            { name: '別所家', leaderName: '別所長治', location: 43, relations: [{ target: '赤松家', type: 'vassal' }] },
             { name: '三浦家', leaderName: '三浦貞勝', location: 44 },
             { name: '但馬山名家', leaderName: '山名祐豊', location: 37 },
             // --- 丹波丹後 ---
@@ -4301,19 +4301,19 @@
             { name: '本山家', leaderName: '本山茂宗', location: 56 },
             { name: '安芸家', leaderName: '安芸国虎', location: 56 },
             { name: '一条家', leaderName: '一条兼定', location: 56 },
-            { name: '三好実休家', leaderName: '三好実休', location: 53, parentClanName: '三好家' },
-            { name: '十河家', leaderName: '十河一存', location: 54, parentClanName: '三好家' },
+            { name: '三好実休家', leaderName: '三好実休', location: 53, relations: [{ target: '三好家', type: 'vassal' }] },
+            { name: '十河家', leaderName: '十河一存', location: 54, relations: [{ target: '三好家', type: 'vassal' }] },
             { name: '河野家', leaderName: '河野通宣', location: 55 },
             { name: '西園寺家', leaderName: '西園寺公広', location: 55 },
             { name: '伊予宇都宮家', leaderName: '宇都宮豊綱', location: 55 },
             // --- 九州 ---
             { name: '島津家', leaderName: '島津貴久', location: 65 },
             { name: '肝付家', leaderName: '肝付兼続', location: 64 },
-            { name: '大友家', leaderName: '大友宗麟', location: 58 },
-            { name: '宗像家', leaderName: '宗像氏貞', location: 59, parentClanName: '大友家' },
+            { name: '大友家', leaderName: '大友宗麟', location: 58, relations: [{ target: '大内家', type: 'alliance' }] },
+            { name: '宗像家', leaderName: '宗像氏貞', location: 59, relations: [{ target: '大友家', type: 'vassal' }] },
             { name: '秋月家', leaderName: '秋月種実', location: 59 },
-            { name: '陶家', leaderName: '陶晴賢', location: 49, parentClanName: '大内家' },
-            { name: '城井家', leaderName: '城井鎮房', location: 57, parentClanName: '大友家' },
+            { name: '陶家', leaderName: '陶晴賢', location: 49, relations: [{ target: '大内家', type: 'vassal' }] },
+            { name: '城井家', leaderName: '城井鎮房', location: 57, relations: [{ target: '大友家', type: 'vassal' }] },
             { name: '龍造寺家', leaderName: '龍造寺隆信', location: 60 },
             { name: '有馬家', leaderName: '有馬義貞', location: 61 },
             { name: '大村家', leaderName: '大村純忠', location: 61 },
@@ -4327,16 +4327,6 @@
             { name: '波多家', leaderName: '波多草茂', location: 66 },
             { name: '宗家', leaderName: '宗義調', location: 67 },
         ];
-        // 1550年時点の初期同盟関係
-        const INITIAL_ALLIANCES = [
-            { clan1: '武田家', clan2: '今川家' },         // 1537年〜 婚姻同盟
-            { clan1: '今川家', clan2: '北条家' },         // 1545年〜 河東の乱終結後の和睦
-            { clan1: '大内家', clan2: '毛利家' },         // 大内の有力同盟者
-            { clan1: '伊達家', clan2: '蘆名家' },        // 天文の乱後の同盟
-            { clan1: '大友家', clan2: '大内家' },         // 北九州の勢力均衡
-            { clan1: '足利家', clan2: '三好家' },         // 将軍と管領代的関係
-        ];
-
 
 const OFFICERS = [
             { name: '足利義輝', location: 0, war: 85, int: 60, cha: 75, age: 14, amb: 85, clanName: '足利家', parentName: '足利義晴' , roles: ['武将'] },
@@ -5776,12 +5766,23 @@ const OFFICERS = [
                     if (leaderData) leaderData.isDaimyo = true;
                 });
 
-                // Set up vassal relationships from parentClanName
+                // Set up inter-clan relationships from relations array
                 CLANS.forEach(clanDef => {
-                    if (clanDef.parentClanName && clanNameToId[clanDef.name] !== undefined && clanNameToId[clanDef.parentClanName] !== undefined) {
-                        let clan = new Clan(clanNameToId[clanDef.name]);
-                        clan.data.parentFactionId = clanNameToId[clanDef.parentClanName];
-                    }
+                    if (!clanDef.relations || !clanDef.relations.length) return;
+                    let myId = clanNameToId[clanDef.name];
+                    if (myId === undefined) return;
+                    clanDef.relations.forEach(rel => {
+                        let targetId = clanNameToId[rel.target];
+                        if (targetId === undefined) {
+                            console.warn(`Relation target not found: ${rel.target} for ${clanDef.name}`);
+                            return;
+                        }
+                        if (rel.type === 'vassal') {
+                            let clan = new Clan(myId);
+                            clan.data.parentFactionId = targetId;
+                        }
+                        // alliance type is handled in Pass 5
+                    });
                 });
 
                 // Assign factionId to all officers based on clanName
@@ -5825,21 +5826,25 @@ const OFFICERS = [
                     this._assignTroops(prov.id, hist.population);
                 });
 
-                // Pass 5: Set up initial alliances (directly, as allianceService not yet instantiated)
-                INITIAL_ALLIANCES.forEach(allianceDef => {
-                    let id1 = clanNameToId[allianceDef.clan1];
-                    let id2 = clanNameToId[allianceDef.clan2];
-                    if (id1 !== undefined && id2 !== undefined) {
-                        // Add to alliances repository data
-                        world.alliances.push({ f1: id1, f2: id2 });
-                        // Update province allies arrays
+                // Pass 5: Set up initial alliances from CLANS relations
+                const alliancePairs = new Set();
+                CLANS.forEach(clanDef => {
+                    if (!clanDef.relations) return;
+                    let myId = clanNameToId[clanDef.name];
+                    if (myId === undefined) return;
+                    clanDef.relations.forEach(rel => {
+                        if (rel.type !== 'alliance') return;
+                        let targetId = clanNameToId[rel.target];
+                        if (targetId === undefined) return;
+                        let key = Math.min(myId, targetId) + ',' + Math.max(myId, targetId);
+                        if (alliancePairs.has(key)) return;
+                        alliancePairs.add(key);
+                        world.alliances.push({ f1: myId, f2: targetId });
                         world.provinces.forEach(p => {
-                            if (p.factionId === id1 && !p.allies.includes(id2)) p.allies.push(id2);
-                            if (p.factionId === id2 && !p.allies.includes(id1)) p.allies.push(id1);
+                            if (p.factionId === myId && !p.allies.includes(targetId)) p.allies.push(targetId);
+                            if (p.factionId === targetId && !p.allies.includes(myId)) p.allies.push(myId);
                         });
-                    } else {
-                        console.warn(`Alliance partner not found: ${allianceDef.clan1} or ${allianceDef.clan2}`);
-                    }
+                    });
                 });
 
 // Initialize relations between officers and their faction daimyos
