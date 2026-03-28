@@ -6128,8 +6128,9 @@ const OFFICERS = [
                         cho: hist.cho,
                         maxCho: hist.maxCho,
                         tanshu: hist.tanshu,
-                        gold: Math.floor(hist.chomin * 5 + (hist.cho * hist.tanshu) * 0.001),
-                        rice: Math.floor((hist.cho * hist.tanshu) * 0.4),
+                        coeff: hist.coeff,
+                        gold: Math.floor(hist.chomin * 5 + (hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.001),
+                        rice: Math.floor((hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.4),
                         civil_loyalty: rand(50, 20),
                         population: hist.population,
                         commerce: hist.chomin,
@@ -6534,8 +6535,12 @@ const OFFICERS = [
             /** @param {number} val */
             set commerce(val) { this.data.commerce = val; }
 
-            /** @returns {number} Stone yield (kokudaka) — computed from cho × tanshu */
-            get power() { return Math.floor((this.data.cho || 0) * (this.data.tanshu || 10)); }
+            /** @returns {number} Stone yield (kokudaka) — computed from cho × tanshu + commerce × coeff */
+            get power() {
+                let agri = (this.data.cho || 0) * (this.data.tanshu || 10);
+                let comm = (this.data.commerce || 0) * (this.data.coeff || 0.65);
+                return Math.floor(agri + comm);
+            }
 
             /** @returns {number} Cultivated area (町) */
             get cho() { return this.data.cho || 0; }
