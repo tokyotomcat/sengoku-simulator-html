@@ -10342,8 +10342,14 @@ const OFFICERS = [
                                 uiState.currentProvince = p;
                                 sidebarView.updateProvince(p, ViewDataBuilder.buildProvinceInfo(p));
                                 sidebarView.hideCommands();
-                                const bushoSec = document.getElementById('sidebar-busho-section');
-                                if (bushoSec) bushoSec.style.display = 'none';
+                                const intel = world.getIntelLevel(p.id);
+                                if (intel >= 3) {
+                                    const blData = ViewDataBuilder.buildBushoListData(p);
+                                    sidebarView.renderBushoList(p, blData.commanders, blData.vassalSummary);
+                                } else {
+                                    const bushoSec = document.getElementById('sidebar-busho-section');
+                                    if (bushoSec) bushoSec.style.display = 'none';
+                                }
                                 if (uiState.activeBushoUid) {
                                     const busho = officerRepository.byId(uiState.activeBushoUid);
                                     const factionName = clanRepository.byId(p.factionId)?.name || '?';
