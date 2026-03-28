@@ -5491,7 +5491,18 @@ const OFFICERS = [
                 if (status === 'alive') { busho.status = 'alive'; return; }
                 let officer = new Officer(busho.uid);
                 if (status === 'dead' && busho.isDaimyo) {
-                    officer.die();
+                    let result = officer.die();
+                    if (result) {
+                        if (result.successor) {
+                            log(`${busho.name}の死後、${result.successor.name}が家督を継ぎました`, 'warning');
+                        }
+                        result.rebels.forEach(r => {
+                            log(`⚔️ ${r.officer.name}が反旗を翻し、${r.newClan.name}を旗揚げしました！`, 'danger');
+                        });
+                        result.independents.forEach(v => {
+                            log(`🏴 ${v.name}が独立を宣言しました！`, 'warning');
+                        });
+                    }
                 } else {
                     busho.status = status;
                     if (status === 'dead' || status === 'captured') {
@@ -9756,6 +9767,10 @@ const OFFICERS = [
             hideActionPanel() {
                 const p = document.getElementById('sidebar-action-area');
                 if (p) { p.style.display = 'none'; p.innerHTML = ''; }
+                // Clean up diplomacy state on any panel close
+                diploSource = null;
+                diploTarget = null;
+                diploType = null;
             }
             /** Get sidebar action area panel reference */
             getActionPanel() {
