@@ -5532,9 +5532,9 @@ const OFFICERS = [
         class TurnService {
             /** Reset acted flags at start of new turn (skip marching/under-attack) */
             resetActionFlags(warService) {
-                provinceRepository.allRaw.forEach(p => {
+                provinceRepository.all.forEach(p => {
                     let isUnderAttack = warService.isUnderAttack(p.id);
-                    new Province(p.id).commanders.forEach(c => {
+                    p.commanders.forEach(c => {
                         let isMarching = warService.isMarching(c.uid);
                         if (!isUnderAttack && !isMarching) {
                             c.acted = false;
@@ -5546,7 +5546,7 @@ const OFFICERS = [
 
             /** Prepare randomized turn order for AI clans */
             prepareTurnOrder(model) {
-                let allClans = [...new Set(provinceRepository.allRaw.map(p => p.clanId))];
+                let allClans = [...new Set(provinceRepository.all.map(p => p.clanId))];
                 model.turnOrder = allClans.sort(() => Math.random() - 0.5);
             }
         }
@@ -5558,8 +5558,8 @@ const OFFICERS = [
             /** Process monthly troop morale variation + peasant departure (seasonal) */
             processTroopMorale(month) {
                 const M = CONFIG.MILITARY;
-                provinceRepository.allRaw.forEach(p => {
-                    const pCmdrs = new Province(p.id).clanCommanders(p.clanId);
+                provinceRepository.all.forEach(p => {
+                    const pCmdrs = p.clanCommanders(p.clanId);
                     let totalSoldiers = pCmdrs.reduce((s, c) => s + c.soldiers, 0);
                     let turnsToHarvest = (month <= CONFIG.ECONOMY.HARVEST_MONTH) ? (CONFIG.ECONOMY.HARVEST_MONTH - month) : (12 - month + CONFIG.ECONOMY.HARVEST_MONTH);
                     if (turnsToHarvest === 0) turnsToHarvest = 12;
@@ -5588,8 +5588,8 @@ const OFFICERS = [
             /** Process monthly supply consumption (military upkeep only) */
             processSupplyConsumption() {
                 const M = CONFIG.MILITARY;
-                provinceRepository.allRaw.forEach(p => {
-                    let pCommanders = new Province(p.id).clanCommanders(p.clanId);
+                provinceRepository.all.forEach(p => {
+                    let pCommanders = p.clanCommanders(p.clanId);
                     let reqRice = 0, reqGold = 0;
                     pCommanders.forEach(c => {
                         if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
@@ -5616,12 +5616,11 @@ const OFFICERS = [
 
         // --- Phase 4: EconomyService ---
         class EconomyService {
-            /** Process seasonal tax collection and harvest */
             processSeasonalTax(month) {
                 const E = CONFIG.ECONOMY;
-                provinceRepository.all.forEach(prov => { const p = prov.data;
+                provinceRepository.all.forEach(p => {
                     if (month === E.HARVEST_MONTH) {
-                        let baseHarvest = prov.power;
+                        let baseHarvest = p.power;
                         let rate = (p.taxRateRice || E.DEFAULT_TAX_RATE) / 100;
                         let revenue = Math.floor(baseHarvest * rate);
                         p.rice += revenue;
@@ -5634,12 +5633,12 @@ const OFFICERS = [
                         } else {
                             loyChange = -Math.floor(Math.pow(effectiveBurden - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT));
                         }
-                        if (p.civil_loyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
-                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
+                        if (p.civilLoyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
                         if (p.clanId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
                     if (month === E.SPRING_TAX_MONTH) {
-                        let baseTax = Math.floor(prov.commerce * E.COMMERCE_TAX_BASE_MULT + (prov.power * E.COMMERCE_POWER_BONUS));
+                        let baseTax = Math.floor(p.commerce * E.COMMERCE_TAX_BASE_MULT + (p.power * E.COMMERCE_POWER_BONUS));
                         let rate = (p.taxRateGold || E.DEFAULT_TAX_RATE) / 100;
                         let revenue = Math.floor(baseTax * rate);
                         p.gold += revenue;
@@ -5652,8 +5651,8 @@ const OFFICERS = [
                         } else {
                             loyChange = -Math.floor(Math.pow(effectiveBurdenG - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT));
                         }
-                        if (p.civil_loyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
-                        p.civil_loyalty = Math.max(0, Math.min(100, p.civil_loyalty + loyChange));
+                        if (p.civilLoyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
                         if (p.rice === 0) {
                             let loss = Math.floor(p.population * E.FAMINE_POP_LOSS);
                             p.population = Math.max(E.FAMINE_POP_MIN, p.population - loss);
@@ -5727,9 +5726,9 @@ const OFFICERS = [
                     if (!vassalDaimyo || !overlordDaimyo) return;
                     let relation = new Officer(vassalDaimyo.uid).getRelation(overlordDaimyo.uid);
                     let vassalPower = 0, overlordPower = 0;
-                    provinceRepository.allRaw.forEach(p => {
-                        if (p.clanId == fid) vassalPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
-                        if (p.clanId == overlordId) overlordPower += new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0);
+                    provinceRepository.all.forEach(p => {
+                        if (p.clanId == fid) vassalPower += p.commanders.reduce((s, c) => s + c.soldiers, 0);
+                        if (p.clanId == overlordId) overlordPower += p.commanders.reduce((s, c) => s + c.soldiers, 0);
                     });
                     let independenceChance = 0;
                     if (relation < CONFIG.VASSAL.INDEPENDENCE_REL_THRESHOLD) {
@@ -5805,7 +5804,7 @@ const OFFICERS = [
                 let memberNames = [];
                 officerRepository.byClan(vassalClanId).forEach(b => {
                     b.clanId = playerClanId; b.isDaimyo = false; b.masterUid = playerDaimyo ? playerDaimyo.uid : null; memberNames.push(b.name);
-                    if (b.location === null || !provinceRepository.allRaw.some(p => p.id === b.location && p.clanId === playerClanId)) {
+                    if (b.location === null || !provinceRepository.all.some(p => p.id === b.location && p.clanId === playerClanId)) {
                         let daimyoProv = playerDaimyo ? provinceRepository.byId(new Officer(playerDaimyo.uid).locationId) : null;
                         if (!daimyoProv) daimyoProv = provinceRepository.byClan(playerClanId)[0];
                         if (daimyoProv) b.location = daimyoProv.id;
@@ -5850,14 +5849,13 @@ const OFFICERS = [
                 let isAutumn = (month >= 9 && month <= 11);
                 if (!isSummer && !isAutumn) return;
                 if (Math.random() >= CONFIG.EVENTS.TYPHOON_CHANCE) return;
-                let allProvs = provinceRepository.allRaw;
+                let allProvs = provinceRepository.all;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.data.kawayoke || 0) / 100);
                 let lossRice = Math.floor(target.rice * CONFIG.EVENTS.TYPHOON_RICE_LOSS * (1 - mitigation));
                 let lossPop = Math.floor(target.population * CONFIG.EVENTS.TYPHOON_POP_LOSS * (1 - mitigation));
                 target.rice -= lossRice;
                 target.population = Math.max(0, target.population - lossPop);
-                target.power = Math.max(0, target.power - CONFIG.EVENTS.TYPHOON_POWER_LOSS);
                 target.commerce = Math.max(0, target.commerce - CONFIG.EVENTS.TYPHOON_COMMERCE_LOSS);
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${target.kawayoke})により被害を軽減しました。(米 - ${lossRice}, 人 - ${lossPop})`, 'warning');
@@ -5871,9 +5869,9 @@ const OFFICERS = [
                 let isWinter = (month === 12 || month === 1 || month === 2);
                 if (!isWinter) return;
                 if (Math.random() >= CONFIG.EVENTS.EPIDEMIC_CHANCE) return;
-                let allProvs = provinceRepository.allRaw;
+                let allProvs = provinceRepository.all;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.data.kawayoke || 0) / 100);
                 let lossPop = Math.floor(target.population * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
@@ -5881,7 +5879,7 @@ const OFFICERS = [
                     log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
                 }
                 target.population = Math.max(0, target.population - lossPop);
-                new Province(target.id).clanCommanders(target.clanId).forEach(c => {
+                target.clanCommanders(target.clanId).forEach(c => {
                     let loss = Math.floor(c.soldiers * CONFIG.EVENTS.EPIDEMIC_SOLDIER_LOSS);
                     if (loss > 0) {
                         c.soldiers -= loss;
@@ -5899,8 +5897,8 @@ const OFFICERS = [
                 if (!isAutumn) return;
                 if (Math.random() >= CONFIG.EVENTS.HARVEST_CHANCE) return;
                 log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
-                provinceRepository.all.forEach(prov => { const p = prov.data;
-                    p.rice += Math.floor(prov.power * CONFIG.EVENTS.BUMPER_RICE_BONUS);
+                provinceRepository.all.forEach(p => {
+                    p.rice += Math.floor(p.power * CONFIG.EVENTS.BUMPER_RICE_BONUS);
                     let gainPop = Math.floor(p.population * CONFIG.EVENTS.BUMPER_POP_BONUS);
                     p.population += gainPop;
                 });
@@ -5912,7 +5910,7 @@ const OFFICERS = [
                 if (!isSpring) return;
                 if (Math.random() >= CONFIG.EVENTS.TEA_CEREMONY_CHANCE) return;
                 log(`【茶会】各地で茶会が催され、武将たちの心が安らぎました。`, 'success');
-                provinceRepository.allRaw.forEach(p => new Province(p.id).clanCommanders(p.clanId).forEach(c => {
+                provinceRepository.all.forEach(p => p.clanCommanders(p.clanId).forEach(c => {
                     let d = Clan.daimyoOf(p.clanId);
                     if (d) new Officer(c.uid).modRelation(d.uid, CONFIG.DIPLOMACY.REL_TRAINING);
                     c.morale = Math.min(100, (c.morale || 50) + CONFIG.EVENTS.TEA_MORALE_BOOST);
@@ -5924,8 +5922,8 @@ const OFFICERS = [
                 let isAutumn = (month >= 9 && month <= 11);
                 let isWinter = (month === 12 || month === 1 || month === 2);
                 if (!isAutumn && !isWinter) return;
-                provinceRepository.allRaw.forEach(p => {
-                    if (p.civil_loyalty < CONFIG.EVENTS.REVOLT_LOYALTY_THRESHOLD && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
+                provinceRepository.all.forEach(p => {
+                    if (p.civilLoyalty < CONFIG.EVENTS.REVOLT_LOYALTY_THRESHOLD && Math.random() < CONFIG.EVENTS.REVOLT_CHANCE) {
                         let mobCount = Math.floor(p.population * CONFIG.EVENTS.REVOLT_POP_DRAFT);
                         let unitCount = CONFIG.EVENTS.REVOLT_UNIT_MIN + Math.floor(Math.random() * CONFIG.EVENTS.REVOLT_UNIT_RANGE);
                         let soldiersPerUnit = Math.floor(mobCount / unitCount);
@@ -6174,7 +6172,7 @@ const OFFICERS = [
                         if (alliancePairs.has(key)) return;
                         alliancePairs.add(key);
                         world.alliances.push({ f1: myId, f2: targetId });
-                        world.provinces.forEach(p => {
+                        provinceRepository.all.forEach(p => {
                             if (p.clanId === myId && !p.allies.includes(targetId)) p.allies.push(targetId);
                             if (p.clanId === targetId && !p.allies.includes(myId)) p.allies.push(myId);
                         });
@@ -6251,13 +6249,13 @@ const OFFICERS = [
 
             /** Get intelligence level for a province (0=unknown, 1=adjacent rumor, 3=own/spy) */
             getIntelLevel(provinceId) {
-                const p = world.provinces[provinceId];
+                const p = provinceRepository.byId(provinceId);
                 if (!p) return 0;
                 if (p.clanId === PLAYER_ID) return 3;
                 if (this.spies && this.spies[provinceId]) return 3;
-                const playerProvinces = world.provinces.filter(pp => pp.clanId === PLAYER_ID);
+                const playerProvinces = provinceRepository.byClan(PLAYER_ID);
                 for (let pp of playerProvinces) {
-                    if (PROVINCES[pp.id].adj && PROVINCES[pp.id].adj.includes(provinceId)) return 1;
+                    if (pp.adjacentIds.includes(provinceId)) return 1;
                 }
                 return 0;
             }
@@ -6315,7 +6313,7 @@ const OFFICERS = [
 
             /** Initialize relations between officers and their clan daimyos */
             initializeRelations() {
-                world.provinces.forEach(p => {
+                provinceRepository.all.forEach(p => {
                     let daimyo = Clan.daimyoOf(p.clanId);
                     if (daimyo) {
                         new Province(p.id).commanders.forEach(c => {
@@ -6363,7 +6361,7 @@ const OFFICERS = [
                     log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
                 } else {
                     // Set PLAYER_ID to the clan ID of the selected province
-                    let playerProv = world.provinces.find(p => p.id === playerProvinceId);
+                    let playerProv = provinceRepository.byId(playerProvinceId);
                     if (playerProv && playerProv.clanId != null) {
                         PLAYER_ID = playerProv.clanId;
                     } else {
@@ -6509,6 +6507,8 @@ const OFFICERS = [
 
             /** @returns {number|null} Owning clan ID */
             get clanId() { return this.data.clanId; }
+            /** @param {number|null} val */
+            set clanId(val) { this.data.clanId = val; }
 
             /** @returns {Clan|null} Owning clan */
             get clan() { let fid = this.clanId; return (fid != null && world.clans[fid]) ? new Clan(fid) : null; }
@@ -6589,12 +6589,15 @@ const OFFICERS = [
             get bows() { return this.data.bows || 0; }
             set bows(val) { this.data.bows = val; }
 
-            /** @returns {number} Defense */
-            get defense() { return this.data.defense || 0; }
-            set defense(val) { this.data.defense = val; }
+
 
             /** @returns {number} 表高率 (ratio of official to real yield) */
             get omotedakaRitsu() { return this.data.omotedakaRitsu || CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU; }
+            set omotedakaRitsu(val) { this.data.omotedakaRitsu = val; }
+
+            /** @returns {boolean} Is rebel / ikki province */
+            get isRebel() { return !!this.data.isRebel; }
+            set isRebel(val) { this.data.isRebel = val; }
 
             /** @returns {Array<number>} Allied clan IDs */
             get allies() { return this.data.allies; }
@@ -7116,23 +7119,23 @@ const OFFICERS = [
                 let currentDaimyo = Clan.daimyoOf(this.id);
 
                 if (remainingBushos.length > 0 && currentDaimyo) {
-                    let hasTerritory = world.provinces.some(p => p.clanId === this.id);
+                    let hasTerritory = provinceRepository.byClan(this.id).length > 0;
                     if (!hasTerritory) {
                         let daimyoLoc = currentDaimyo.location;
                         let rallyPoint = daimyoLoc;
-                        let daimyoProv = world.provinces.find(p => p.id === daimyoLoc);
+                        let daimyoProv = provinceRepository.byId(daimyoLoc);
                         if (!daimyoProv || (daimyoProv.clanId !== this.id)) {
-                            let clanProv = world.provinces.find(mp => mp.clanId === this.id);
+                            let clanProv = provinceRepository.byClan(this.id)[0];
                             let allies = clanProv ? clanProv.allies : (this.data ? this.data.allies || [] : []);
-                            let alliedProv = world.provinces.find(p => allies.includes(p.clanId));
+                            let alliedProv = provinceRepository.all.find(p => allies.includes(p.clanId));
                             if (alliedProv) rallyPoint = alliedProv.id;
                             else if (daimyoProv) rallyPoint = daimyoProv.id;
                         }
                         remainingBushos.forEach(b => officerService.move(b, rallyPoint));
-                        log(`${this.name} は全領土を失いましたが、残党は${world.provinces.find(p => p.id === rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
+                        log(`${this.name} は全領土を失いましたが、残党は${provinceRepository.byId(rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
                     }
                 } else if (remainingBushos.length === 0) {
-                    world.provinces.filter(p => p.clanId === this.id).forEach(p => {
+                    provinceRepository.byClan(this.id).forEach(p => {
                         p.clanId = conquerorClan.id;
                         log(`支配者を完全に失った${p.name} は、${conquerorClan.name} の支配下に入りました。`, 'info');
                     });
@@ -7724,7 +7727,7 @@ const OFFICERS = [
 
             /** Get Province entity for this spy's target */
             get targetProvince() {
-                const p = world.provinces[this._targetProvinceId] || world.provinces.find(pp => pp.id == this._targetProvinceId);
+                const p = provinceRepository.byId(this._targetProvinceId);
                 return p ? new Province(p.id) : null;
             }
 
@@ -8159,9 +8162,9 @@ const OFFICERS = [
                 const alliance = new Alliance(data);
                 allianceRepository.save(alliance);
                 // Update province allies arrays
-                _world.provinces.forEach(p => {
-                    if (p.clanId === clanId1 && !p.allies.includes(clanId2)) p.allies.push(clanId2);
-                    if (p.clanId === clanId2 && !p.allies.includes(clanId1)) p.allies.push(clanId1);
+                provinceRepository.all.forEach(p => {
+                    if (p.clanId === clanId1 && !p.allies.includes(clanId2)) p.data.allies.push(clanId2);
+                    if (p.clanId === clanId2 && !p.allies.includes(clanId1)) p.data.allies.push(clanId1);
                 });
             }
 
@@ -8175,7 +8178,7 @@ const OFFICERS = [
 
             dissolve(clanId1, clanId2) {
                 allianceRepository.delete(clanId1, clanId2);
-                _world.provinces.forEach(p => {
+                provinceRepository.all.forEach(p => {
                     if (p.clanId == clanId1) p.allies = p.allies.filter(id => id != clanId2);
                     if (p.clanId == clanId2) p.allies = p.allies.filter(id => id != clanId1);
                 });
@@ -8184,12 +8187,12 @@ const OFFICERS = [
             exists(clanId1, clanId2) { return !!allianceRepository.findBetween(clanId1, clanId2); }
 
             isAlly(clanId1, clanId2) {
-                let p1 = _world.provinces.find(p => p.clanId === clanId1);
+                let p1 = provinceRepository.byClan(clanId1)[0];
                 return p1 && p1.allies.includes(clanId2);
             }
 
             getAlliesOf(clanId) {
-                let p = _world.provinces.find(pp => pp.clanId === clanId);
+                let p = provinceRepository.byClan(clanId)[0];
                 return p ? p.allies || [] : [];
             }
         }
@@ -9579,34 +9582,34 @@ const OFFICERS = [
             /** Build enriched province data for MapView.render() */
             buildMapRenderData() {
                 const playerClan = new Clan(PLAYER_ID);
-                const enrichedProvinces = world.provinces.map(p => {
-                    const prov = new Province(p.id);
+                const enrichedProvinces = provinceRepository.all.map(prov => {
+                    const p = prov.data; // raw data for enrichment fields
                     const pCommanders = prov.commanders;
                     p._soldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
                     p._activeCount = pCommanders.filter(c => !c.acted).length;
-                    p._isVassal = p.clanId != null && world.clans[p.clanId] && new Clan(p.clanId).isVassalOf(PLAYER_ID);
-                    p._isOverlord = playerClan.isVassalOf(p.clanId);
-                    p._hasBattle = warService.hasPendingForTarget(p.id);
+                    p._isVassal = prov.clanId != null && world.clans[prov.clanId] && new Clan(prov.clanId).isVassalOf(PLAYER_ID);
+                    p._isOverlord = playerClan.isVassalOf(prov.clanId);
+                    p._hasBattle = warService.hasPendingForTarget(prov.id);
                     p._mapStats = `石${prov.power} 商${prov.commerce}`;
-                    if (p.clanId !== PLAYER_ID) {
-                        p._intel = world.getIntelLevel(p.id);
-                        p._hasSpy = spyService.hasSpy(p.id);
+                    if (prov.clanId !== PLAYER_ID) {
+                        p._intel = world.getIntelLevel(prov.id);
+                        p._hasSpy = spyService.hasSpy(prov.id);
                     } else {
                         p._intel = 2;
                         p._hasSpy = false;
                     }
                     if (uiState.selectingTarget) {
                         if (world.commandType === 'gift') {
-                            p._isTargetable = p.id !== uiState.sourceProvinceId;
+                            p._isTargetable = prov.id !== uiState.sourceProvinceId;
                         } else {
-                            p._isTargetable = world.isAdjacent(uiState.sourceProvinceId, p.id);
+                            p._isTargetable = world.isAdjacent(uiState.sourceProvinceId, prov.id);
                         }
                     } else {
                         p._isTargetable = false;
                     }
                     return p;
                 });
-                const lowLoyaltyWarning = enrichedProvinces.some(p => p.clanId === PLAYER_ID && p.civil_loyalty < 40);
+                const lowLoyaltyWarning = enrichedProvinces.some(p => p.clanId === PLAYER_ID && (p.civil_loyalty || 50) < 40);
                 return {
                     enrichedProvinces, lowLoyaltyWarning,
                     year: world.year, month: world.month,
@@ -9634,7 +9637,7 @@ const OFFICERS = [
             /** Build faction list for DiplomacyView.showFactionSelector() */
             buildDiplomacyClans(getColor) {
                 let clanIds = [];
-                world.provinces.forEach(p => {
+                provinceRepository.all.forEach(p => {
                     if (p.clanId != null && p.clanId !== PLAYER_ID && !clanIds.includes(p.clanId)) clanIds.push(p.clanId);
                 });
                 return clanIds.map(fid => ({
@@ -9646,10 +9649,10 @@ const OFFICERS = [
             /** Build target busho list for DiplomacyView.showTargetBushoList() */
             buildTargetBushoList(fid) {
                 let commanders = [];
-                world.provinces.forEach(p => {
+                provinceRepository.all.forEach(p => {
                     if (p.clanId === fid) {
-                        new Province(p.id).commanders.forEach(c => {
-                            c.provinceName = (new Province(p.id).name || `国${p.id}`);
+                        p.commanders.forEach(c => {
+                            c.provinceName = (p.name || `国${p.id}`);
                             c._loyalty = new Officer(c.uid).loyalty;
                             commanders.push(c);
                         });
@@ -9664,7 +9667,7 @@ const OFFICERS = [
                 let playerPower = 0, targetPower = 0;
                 if (diploType === 'vassalize') {
                     const targetFid = diploTarget.province.clanId;
-                    world.provinces.forEach(p => {
+                    provinceRepository.all.forEach(p => {
                         if (p.clanId === PLAYER_ID) playerPower += new Province(p.id).clanCommanders(PLAYER_ID).reduce((s, c) => s + c.soldiers, 0);
                         if (p.clanId === targetFid) targetPower += new Province(p.id).clanCommanders(targetFid).reduce((s, c) => s + c.soldiers, 0);
                     });
@@ -10853,15 +10856,15 @@ const OFFICERS = [
                 // Seasonal Tax/Harvest
                 economyService.processSeasonalTax(this.model.month);
                 // Population Growth (independent of economy)
-                provinceRepository.allRaw.forEach(p => new Province(p.id).calculatePopulationGrowth());
+                provinceRepository.all.forEach(p => p.calculatePopulationGrowth());
 
                 if (PLAYER_ID !== -1) {
                     const pCount = provinceRepository.byClan(PLAYER_ID).length;
                     if (pCount === 0) { this.model.gameOver = true; alert("ゲームオーバー"); }
                     else if (pCount === provinceRepository.count) { this.model.gameOver = true; alert("天下統一！"); }
                 } else {
-                    const uniqueFactionIds = new Set(provinceRepository.allRaw.map(p => p.clanId));
-                    if (uniqueFactionIds.size === 1) {
+                    const uniqueClanIds = new Set(provinceRepository.all.map(p => p.clanId));
+                    if (uniqueClanIds.size === 1) {
                         this.model.gameOver = true;
                         let winner = new Clan([...uniqueFactionIds][0]).name;
                         alert(`天下統一！ 勝者: ${winner} `);
@@ -11806,10 +11809,10 @@ const OFFICERS = [
 
                 // Find all Daimyos first
                 let daimyoMap = {}; // clanId -> {daimyo: Busho, powerTotal: num}
-                provinceRepository.all.forEach(prov => { const p = prov.data;
+                provinceRepository.all.forEach(p => {
                     if (!daimyoMap[p.clanId]) daimyoMap[p.clanId] = { maxCha: 0, power: 0 };
-                    daimyoMap[p.clanId].power += prov.power;
-                    let d = new Province(p.id).clanCommanders(p.clanId).find(c => c.isDaimyo);
+                    daimyoMap[p.clanId].power += p.power;
+                    let d = p.clanCommanders(p.clanId).find(c => c.isDaimyo);
                     if (d) daimyoMap[p.clanId].daimyo = d;
                 });
 
@@ -11819,8 +11822,8 @@ const OFFICERS = [
                     log(`【同盟満了】${new Clan(a.lhs).name}と${new Clan(a.rhs).name} の同盟が期限切れとなりました。`, 'info');
                 });
 
-                for (let p of provinceRepository.allRaw) {
-                    let pCommanders = new Province(p.id).clanCommanders(p.clanId);
+                for (let p of provinceRepository.all) {
+                    let pCommanders = p.clanCommanders(p.clanId);
                     for (let idx = 0; idx < pCommanders.length; idx++) {
                         let c = pCommanders[idx];
                         if (c.clanId !== p.clanId) continue;
@@ -12050,9 +12053,9 @@ const OFFICERS = [
                     let targetDaimyo = Clan.daimyoOf(toClan);
                     if (!senderDaimyo || !targetDaimyo) return;
                     let senderPower = 0, targetPower = 0;
-                    provinceRepository.allRaw.forEach(p => {
-                        if (p.clanId === fromFaction) senderPower += new Province(p.id).clanCommanders(fromFaction).reduce((s, c) => s + c.soldiers, 0);
-                        if (p.clanId === toClan) targetPower += new Province(p.id).clanCommanders(toClan).reduce((s, c) => s + c.soldiers, 0);
+                    provinceRepository.all.forEach(p => {
+                        if (p.clanId === fromFaction) senderPower += p.clanCommanders(fromFaction).reduce((s, c) => s + c.soldiers, 0);
+                        if (p.clanId === toClan) targetPower += p.clanCommanders(toClan).reduce((s, c) => s + c.soldiers, 0);
                     });
                     let ratio = senderPower / (targetPower || 1);
                     let relation = new Officer(senderDaimyo.uid).getRelation(targetDaimyo.uid);
@@ -12348,8 +12351,8 @@ const OFFICERS = [
                     }
                 });
                 if (!bestProv) {
-                    provinceRepository.allRaw.forEach(p => {
-                        if (p.clanId === PLAYER_ID && !new Province(p.id).clanCommanders(PLAYER_ID).every(c => c.acted)) {
+                    provinceRepository.all.forEach(p => {
+                        if (p.clanId === PLAYER_ID && !p.clanCommanders(PLAYER_ID).every(c => c.acted)) {
                             if (p.gold > maxGold) { maxGold = p.gold; bestProv = p; }
                         }
                     });
@@ -12443,7 +12446,7 @@ const OFFICERS = [
                 // Build vassal list for confiscate (only vassals with land)
                 const vassals = new Clan(PLAYER_ID).vassals.map(v => v.id);
                 const vassalList = vassals
-                    .filter(vfid => world.provinces.some(p => p.clanId === vfid))
+                    .filter(vfid => provinceRepository.byClan(vfid).length > 0)
                     .map(vfid => ({
                         clanId: vfid,
                         name: new Clan(vfid).name,
@@ -12593,7 +12596,7 @@ const OFFICERS = [
 
             selectTargetBusho(buid) {
                 let targetC = null; let targetP = null;
-                for (let p of provinceRepository.allRaw) { let c = new Province(p.id).commanders.find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
+                for (let p of provinceRepository.all) { let c = p.commanders.find(cmd => cmd.uid === buid); if (c) { targetC = c; targetP = p; break; } }
                 if (targetC) {
                     diploTarget = { province: targetP, busho: targetC };
                     const apd = ViewDataBuilder.buildAgentPanelData();
@@ -13211,7 +13214,7 @@ const OFFICERS = [
             isEnemy(fid1, fid2) {
                 if (fid1 === fid2) return false;
                 if (fid1 == null || fid2 == null) return true;
-                let p1 = world.provinces.find(p => p.clanId === fid1);
+                let p1 = provinceRepository.byClan(fid1)[0];
                 return !p1 || !p1.allies.includes(fid2);
             },
             isEnemyUnit(u, target) {
@@ -13219,7 +13222,7 @@ const OFFICERS = [
             },
             isPlayerFaction(fid) {
                 if (fid === PLAYER_ID) return true;
-                let pp = world.provinces.find(p => p.clanId === PLAYER_ID);
+                let pp = provinceRepository.byClan(PLAYER_ID)[0];
                 return pp && pp.allies.includes(fid);
             },
 
@@ -13400,10 +13403,10 @@ const OFFICERS = [
             // --- Retreat destination (pure — reads world globals but no DOM) ---
             findRetreatDestination(unit, targetProvinceId) {
                 let fid = unit.clanId;
-                let neighbors = (PROVINCES[targetProvinceId].adj || []).map(nid => world.provinces.find(m => m.id === nid)).filter(p => p);
+                let neighbors = (PROVINCES[targetProvinceId].adj || []).map(nid => provinceRepository.byId(nid)).filter(p => p);
 
                 if (unit.sourceProvinceId) {
-                    let origin = world.provinces.find(p => p.id === unit.sourceProvinceId);
+                    let origin = provinceRepository.byId(unit.sourceProvinceId);
                     if (origin && origin.clanId === fid && neighbors.some(n => n.id === origin.id)) {
                         return origin;
                     }
@@ -13414,7 +13417,7 @@ const OFFICERS = [
 
                 let alliedLands = neighbors.filter(p => {
                     if (p.clanId === fid) return false;
-                    let myProv = world.provinces.find(mp => mp.clanId === fid);
+                    let myProv = provinceRepository.byClan(fid)[0];
                     return myProv && myProv.allies.includes(p.clanId);
                 });
                 if (alliedLands.length > 0) return alliedLands[0];
@@ -15365,7 +15368,7 @@ const OFFICERS = [
                                     isReinforcement: true // Flag for resumeBattle to place on edge
                                 });
                             });
-                            let pbTarget = world.provinces.find(p => p.id === pb.targetProvinceId);
+                            let pbTarget = provinceRepository.byId(pb.targetProvinceId);
                             let pbAttackers = (pb.attackerUids || []).map(uid => world.officers.find(o => o.uid === uid)).filter(Boolean);
                             log(`【援軍到着】${pbTarget ? pbTarget.name : '?'}の戦場に${pbAttackers.length}部隊の援軍が合流しました！`, 'success');
                         } else {
@@ -15381,15 +15384,15 @@ const OFFICERS = [
                     world.activeWars = []; // Clear before processing (stalemate will re-add)
 
                     for (let war of wars) {
-                        let targetProv = world.provinces.find(p => p.id === war.targetProvinceId);
-                        let sourceProv = world.provinces.find(p => p.id === war.sourceProvinceId);
+                        let targetProv = provinceRepository.byId(war.targetProvinceId);
+                        let sourceProv = provinceRepository.byId(war.sourceProvinceId);
                         if (!targetProv || !sourceProv) continue;
 
                         // Alliance check: if target province is now owned by an ally or self, cancel war
                         let attackerFactions = [...new Set(war.units.filter(u => u.clanId !== war.targetClanId).map(u => u.clanId))];
                         let allAllied = attackerFactions.every(fid => {
                             if (fid === targetProv.clanId) return true;
-                            let p = world.provinces.find(mp => mp.clanId === fid);
+                            let p = provinceRepository.byClan(fid)[0];
                             return p && p.allies.includes(targetProv.clanId);
                         });
                         if (allAllied) {
@@ -15422,13 +15425,13 @@ const OFFICERS = [
                 // Resolve each target sequentially so the UI doesn't overlap
                 for (let tid in battlesByTarget) {
                     let group = battlesByTarget[tid];
-                    let targetProv = world.provinces.find(p => p.id === group[0].targetProvinceId);
+                    let targetProv = provinceRepository.byId(group[0].targetProvinceId);
 
                     // Combine attackers, gold, rice
                     let jointAttackers = [];
                     let jointGold = 0;
                     let jointRice = 0;
-                    let primarySource = world.provinces.find(p => p.id === group[0].sourceProvinceId);
+                    let primarySource = provinceRepository.byId(group[0].sourceProvinceId);
 
                     for (let b of group) {
                         let bAttackers = (b.attackerUids || []).map(uid => world.officers.find(o => o.uid === uid)).filter(Boolean);
