@@ -1079,7 +1079,7 @@
                         <button class="modal-menu-btn" data-cmd="recruit">🛡️ 徴兵</button>
                         <button class="modal-menu-btn" data-cmd="equip">🔫 兵装購入</button>
                         <button class="modal-menu-btn" data-cmd="market">⚖️ 売買 (米)</button>
-                        <button class="modal-menu-btn" data-cmd="farm">🌾 開墾 (石高)</button>
+                        <button class="modal-menu-btn" data-cmd="farm">🌾 開墾 (耕地拡張)</button>
                         <button class="modal-menu-btn" data-cmd="kenchi">📏 検地 (税収↑)</button>
                         <button class="modal-menu-btn" data-cmd="commerce">💰 商業 (商値)</button>
                         <button class="modal-menu-btn" data-cmd="fortify">🏳 普請 (防御)</button>
@@ -6125,9 +6125,11 @@ const OFFICERS = [
                     let prov = this.addProvince({
                         name: hist.name,
                         factionId: localDaimyo ? clanNameToId[localDaimyo.clanName] : null,
-                        power: hist.power,
-                        gold: Math.floor(hist.chomin * 5 + hist.power * 0.001),
-                        rice: Math.floor(hist.power * 0.4),
+                        cho: hist.cho,
+                        maxCho: hist.maxCho,
+                        tanshu: hist.tanshu,
+                        gold: Math.floor(hist.chomin * 5 + (hist.cho * hist.tanshu) * 0.001),
+                        rice: Math.floor((hist.cho * hist.tanshu) * 0.4),
                         civil_loyalty: rand(50, 20),
                         population: hist.population,
                         commerce: hist.chomin,
@@ -6532,10 +6534,18 @@ const OFFICERS = [
             /** @param {number} val */
             set commerce(val) { this.data.commerce = val; }
 
-            /** @returns {number} Stone yield (kokudaka) */
-            get power() { return this.data.power; }
-            /** @param {number} val */
-            set power(val) { this.data.power = val; }
+            /** @returns {number} Stone yield (kokudaka) — computed from cho × tanshu */
+            get power() { return Math.floor((this.data.cho || 0) * (this.data.tanshu || 10)); }
+
+            /** @returns {number} Cultivated area (町) */
+            get cho() { return this.data.cho || 0; }
+            set cho(val) { this.data.cho = val; }
+
+            /** @returns {number} Max cultivable area (町) */
+            get maxCho() { return this.data.maxCho || 0; }
+
+            /** @returns {number} Yield per chō (石/町) */
+            get tanshu() { return this.data.tanshu || 10; }
 
             /** @returns {number} Rice tax rate (0-100) */
             get taxRateRice() { return this.data.taxRateRice; }
@@ -6656,17 +6666,20 @@ const OFFICERS = [
 
             // --- Economic Methods (Phase 2) ---
 
-            /** Develop farming (kaikon) — increase stone yield */
+            /** Develop farming (kaikon) — expand cultivated area (町) */
             developFarm(busho, investment) {
                 let d = this.data;
                 if (d.gold < investment) return { error: '金不足' };
                 let base = (busho.int / 10) * this.terrainEconomicMod('farm');
                 let popBonus = 1 + (d.population / 50000);
                 let hidenBonus = 1 + ((d.hiden || 0) / 200);
-                let gain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
+                let choGain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
+                let oldCho = d.cho;
+                d.cho = Math.min(d.maxCho, d.cho + choGain);
+                let actualGain = d.cho - oldCho;
                 d.gold -= investment;
-                d.power += gain;
-                return { gain, hidenBonus };
+                let kokudakaGain = Math.floor(actualGain * (d.tanshu || 10));
+                return { gain: actualGain, kokudakaGain, hidenBonus, newCho: d.cho, maxCho: d.maxCho };
             }
 
             /** Execute kenchi (land survey) — increase omotedakaRitsu */
@@ -8184,7 +8197,7 @@ const OFFICERS = [
                 <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
                 <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
                 <span>🛡防 <b>${p.defense || 0}</b></span>
-                <span>📊石高 <b style="color:#d4af37">${p.power}</b></span>
+                <span>📊石高 <b style="color:#d4af37">${p.power}</b> <span style="font-size:0.8em;color:#888">(耕地${p.cho}/${p.maxCho}町)</span></span>
                 <span>👥民 <b style="color:#3498db">${p.population}</b></span>
                 <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
                 <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
@@ -11453,7 +11466,7 @@ const OFFICERS = [
                         let result = new Province(p.id).developFarm(actor, invest);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が開墾を実行(石高 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
+                            log(`[AI] ${actor.name} が開墾を実行(耕地 + ${result.gain}町, 石高 + ${result.kokudakaGain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -12671,7 +12684,7 @@ const OFFICERS = [
                     let result = prov.developFarm(busho, val);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 開墾(投資${val}) 石高 + ${result.gain} (秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
+                    log(`${busho.name}: 開墾(投資${val}) 耕地 + ${result.gain}町 (石高 + ${result.kokudakaGain}, 秘伝効果:${result.hidenBonus.toFixed(2)}x, ${result.newCho}/${result.maxCho}町)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'kenchi') {
                     let prov = new Province(p.id);
