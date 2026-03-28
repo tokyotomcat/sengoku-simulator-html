@@ -8276,6 +8276,20 @@ const OFFICERS = [
                 super(containerEl);
                 this._section = sectionEl;
                 this._countEl = countEl;
+                // Delegated click for busho card selection
+                this._container.addEventListener('click', (e) => {
+                    const card = e.target.closest('.busho-card');
+                    if (card && card.dataset.uid) {
+                        if (this.onBushoSelected) this.onBushoSelected(card.dataset.uid, this._state.province);
+                    }
+                });
+            }
+
+            /** Lightweight selection toggle — no DOM rebuild */
+            selectBusho(uid) {
+                this._container.querySelectorAll('.busho-card').forEach(card => {
+                    card.classList.toggle('selected', card.dataset.uid === uid);
+                });
             }
 
             render() {
@@ -8524,11 +8538,6 @@ const OFFICERS = [
                 });
                 html += '</div>';
                 this._container.innerHTML = html;
-                // Bind handler endpoints via DOM
-                this._container.querySelectorAll('.cmd-btn').forEach(btn => {
-                    const cmd = btn.dataset.diplo;
-                    if (cmd) btn.onclick = () => { if (this.onDiplomacyCommand) this.onDiplomacyCommand(cmd); };
-                });
             }
         }
 
@@ -8586,6 +8595,25 @@ const OFFICERS = [
         }
 
         class BushoTabComponent extends Component {
+            constructor(el) {
+                super(el);
+                this._container.addEventListener('click', (e) => {
+                    const actionEl = e.target.closest('[data-action]');
+                    if (actionEl) {
+                        const action = actionEl.dataset.action;
+                        if (action === 'toggle-delegation' && this.onToggleDelegation) this.onToggleDelegation();
+                        else if ((action === 'hire' || action === 'succession') && this.onCommand) this.onCommand(action);
+                    }
+                    const diploEl = e.target.closest('[data-diplo]');
+                    if (diploEl && this.onDiplomacyCommand) this.onDiplomacyCommand(diploEl.dataset.diplo);
+                    const enemyEl = e.target.closest('[data-enemy-diplo]');
+                    if (enemyEl && this.onEnemyDiplomacy) this.onEnemyDiplomacy(enemyEl.dataset.enemyDiplo);
+                });
+                this._container.addEventListener('change', (e) => {
+                    const policyEl = e.target.closest('[data-action="change-policy"]');
+                    if (policyEl && this.onPolicyChanged) this.onPolicyChanged(parseInt(policyEl.dataset.pid), policyEl.dataset.uid, policyEl.value);
+                });
+            }
             onPolicyChanged = null;      // (provinceId, bushoUid, value) => void
             onToggleDelegation = null;   // () => void
             onDiplomacyCommand = null;   // (type: string) => void
@@ -8682,32 +8710,6 @@ const OFFICERS = [
                 }
 
                 this._container.innerHTML = html;
-                this._bindHandlers();
-            }
-
-            _bindHandlers() {
-                // Policy change
-                const policySelect = this._container.querySelector('[data-action="change-policy"]');
-                if (policySelect) {
-                    policySelect.onchange = () => {
-                        if (this.onPolicyChanged) this.onPolicyChanged(parseInt(policySelect.dataset.pid), policySelect.dataset.uid, policySelect.value);
-                    };
-                }
-                // Toggle delegation
-                const delegBtn = this._container.querySelector('[data-action="toggle-delegation"]');
-                if (delegBtn) delegBtn.onclick = () => { if (this.onToggleDelegation) this.onToggleDelegation(); };
-                // Diplomacy commands (own busho)
-                this._container.querySelectorAll('[data-diplo]').forEach(btn => {
-                    btn.onclick = () => { if (this.onDiplomacyCommand) this.onDiplomacyCommand(btn.dataset.diplo); };
-                });
-                // Hire / Succession commands
-                this._container.querySelectorAll('[data-action="hire"], [data-action="succession"]').forEach(btn => {
-                    btn.onclick = () => { if (this.onCommand) this.onCommand(btn.dataset.action); };
-                });
-                // Enemy diplomacy
-                this._container.querySelectorAll('[data-enemy-diplo]').forEach(btn => {
-                    btn.onclick = () => { if (this.onEnemyDiplomacy) this.onEnemyDiplomacy(btn.dataset.enemyDiplo); };
-                });
             }
         }
 
@@ -8718,6 +8720,35 @@ const OFFICERS = [
             onAssign = null;           // (masterUid: string) => void
             onCounterSpy = null;       // (provinceId: number) => void
             onFactionPromote = null;   // (bushoUid: string) => void
+
+            constructor(el) {
+                super(el);
+                this._container.addEventListener('click', (e) => {
+                    const actionEl = e.target.closest('[data-action]');
+                    if (actionEl) {
+                        const a = actionEl.dataset.action;
+                        if (a === 'execute' && this.onExecute) this.onExecute();
+                        else if (a === 'move' && this.onMove) this.onMove();
+                        else if (a === 'assign' && this.onAssign) this.onAssign(actionEl.dataset.uid);
+                        else if (a === 'counter-spy' && this.onCounterSpy) this.onCounterSpy(parseInt(actionEl.dataset.provinceId));
+                        else if (a === 'faction-promote' && this.onFactionPromote) this.onFactionPromote(actionEl.dataset.uid);
+                    }
+                    const marketEl = e.target.closest('[data-market-mode]');
+                    if (marketEl && this.onMarketMode) this.onMarketMode(marketEl.dataset.marketMode);
+                    const giftEl = e.target.closest('[data-gift-type]');
+                    if (giftEl && this.onGiftTypeChanged) this.onGiftTypeChanged(giftEl.dataset.giftType);
+                    const recruitEl = e.target.closest('[data-recruit-type]');
+                    if (recruitEl) {
+                        uiState.recruitType = recruitEl.dataset.recruitType;
+                        const peasantBtn = document.getElementById('recruit-type-peasant');
+                        const ashigaruBtn = document.getElementById('recruit-type-ashigaru');
+                        const costLabel = document.getElementById('recruit-cost-label');
+                        if (peasantBtn) peasantBtn.style.outline = recruitEl.dataset.recruitType === 'peasant' ? '2px solid #fff' : 'none';
+                        if (ashigaruBtn) ashigaruBtn.style.outline = recruitEl.dataset.recruitType === 'ashigaru' ? '2px solid #fff' : 'none';
+                        if (costLabel) costLabel.innerText = recruitEl.dataset.cost;
+                    }
+                });
+            }
             onMarketMode = null;       // (mode: string) => void
             onGiftTypeChanged = null;  // (type: string) => void
 
@@ -9083,42 +9114,19 @@ const OFFICERS = [
                 }
 
                 this._container.innerHTML = html;
-                this._bindHandlers();
-            }
-
-            // Post-render: bind all data-action/data-* elements to handler endpoints
-            _bindHandlers() {
-                this._container.querySelectorAll('[data-action]').forEach(btn => {
-                    const action = btn.dataset.action;
-                    if (action === 'execute') btn.onclick = () => { if (this.onExecute) this.onExecute(); };
-                    else if (action === 'move') btn.onclick = () => { if (this.onMove) this.onMove(); };
-                    else if (action === 'assign') btn.onclick = () => { if (this.onAssign) this.onAssign(btn.dataset.uid); };
-                    else if (action === 'counter-spy') btn.onclick = () => { if (this.onCounterSpy) this.onCounterSpy(parseInt(btn.dataset.provinceId)); };
-                    else if (action === 'faction-promote') btn.onclick = () => { if (this.onFactionPromote) this.onFactionPromote(btn.dataset.uid); };
-                });
-                this._container.querySelectorAll('[data-market-mode]').forEach(btn => {
-                    btn.onclick = () => { if (this.onMarketMode) this.onMarketMode(btn.dataset.marketMode); };
-                });
-                this._container.querySelectorAll('[data-gift-type]').forEach(btn => {
-                    btn.onclick = () => { if (this.onGiftTypeChanged) this.onGiftTypeChanged(btn.dataset.giftType); };
-                });
-                // Recruit type toggle
-                this._container.querySelectorAll('[data-recruit-type]').forEach(btn => {
-                    btn.addEventListener('click', () => {
-                        uiState.recruitType = btn.dataset.recruitType;
-                        const peasantBtn = document.getElementById('recruit-type-peasant');
-                        const ashigaruBtn = document.getElementById('recruit-type-ashigaru');
-                        const costLabel = document.getElementById('recruit-cost-label');
-                        if (peasantBtn) peasantBtn.style.outline = btn.dataset.recruitType === 'peasant' ? '2px solid #fff' : 'none';
-                        if (ashigaruBtn) ashigaruBtn.style.outline = btn.dataset.recruitType === 'ashigaru' ? '2px solid #fff' : 'none';
-                        if (costLabel) costLabel.innerText = btn.dataset.cost;
-                    });
-                });
             }
         }
 
         class MarketSliderComponent extends Component {
             onExecute = null;  // () => void
+
+            constructor(el) {
+                super(el);
+                this._container.addEventListener('click', (e) => {
+                    const actionEl = e.target.closest('[data-action="execute"]');
+                    if (actionEl && this.onExecute) this.onExecute();
+                });
+            }
 
             render() {
                 const { mode, province: p, busho } = this._state;
@@ -9193,19 +9201,22 @@ const OFFICERS = [
                         </div>
                     `;
                 }
-                this._bindHandlers();
-            }
-
-            _bindHandlers() {
-                this._container.querySelectorAll('[data-action="execute"]').forEach(btn => {
-                    btn.onclick = () => { if (this.onExecute) this.onExecute(); };
-                });
             }
         }
 
         class DiploActionPanelComponent extends Component {
             onExecute = null;          // (type: string) => void
             onGiftTypeChanged = null;  // (type: string) => void
+
+            constructor(el) {
+                super(el);
+                this._container.addEventListener('click', (e) => {
+                    const actionEl = e.target.closest('[data-action="execute"]');
+                    if (actionEl && this.onExecute) this.onExecute(actionEl.dataset.type);
+                    const giftEl = e.target.closest('[data-gift-type]');
+                    if (giftEl && this.onGiftTypeChanged) this.onGiftTypeChanged(giftEl.dataset.giftType);
+                });
+            }
 
             render() {
                 const { type, source, province } = this._state;
@@ -9250,16 +9261,6 @@ const OFFICERS = [
                         </div>
                     `;
                 }
-                this._bindHandlers();
-            }
-
-            _bindHandlers() {
-                this._container.querySelectorAll('[data-action="execute"]').forEach(btn => {
-                    btn.onclick = () => { if (this.onExecute) this.onExecute(btn.dataset.type); };
-                });
-                this._container.querySelectorAll('[data-gift-type]').forEach(btn => {
-                    btn.onclick = () => { if (this.onGiftTypeChanged) this.onGiftTypeChanged(btn.dataset.giftType); };
-                });
             }
         }
 
@@ -9270,6 +9271,21 @@ const OFFICERS = [
             onExecuteDemote = null;             // (factionId: number) => void
             onSelectLandGrantProvince = null;    // (factionId: number) => void
             onExecuteLandGrant = null;          // (factionId, provinceId) => void
+
+            constructor(el) {
+                super(el);
+                this._container.addEventListener('click', (e) => {
+                    const actionEl = e.target.closest('[data-action]');
+                    if (!actionEl) return;
+                    const a = actionEl.dataset.action;
+                    if (a === 'select-confiscate' && this.onSelectConfiscateProvince) this.onSelectConfiscateProvince(parseInt(actionEl.dataset.fid));
+                    else if (a === 'exec-confiscate' && this.onExecuteConfiscate) this.onExecuteConfiscate(parseInt(actionEl.dataset.fid), parseInt(actionEl.dataset.pid));
+                    else if (a === 'back' && this.onBack) this.onBack(actionEl.dataset.backAction);
+                    else if (a === 'exec-demote' && this.onExecuteDemote) this.onExecuteDemote(parseInt(actionEl.dataset.fid));
+                    else if (a === 'select-land-grant' && this.onSelectLandGrantProvince) this.onSelectLandGrantProvince(parseInt(actionEl.dataset.fid));
+                    else if (a === 'exec-land-grant' && this.onExecuteLandGrant) this.onExecuteLandGrant(parseInt(actionEl.dataset.fid), parseInt(actionEl.dataset.pid));
+                });
+            }
 
             render() {
                 const { action, vassalFactionId } = this._state;
@@ -9296,7 +9312,6 @@ const OFFICERS = [
                     html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(230,126,34,0.2); border-left:3px solid #e67e22; text-align:left; font-size:0.85em;" data-action="select-confiscate" data-fid="${v.factionId}">${v.name} (${v.daimyoName}) — 領地${v.provCount}</button>`;
                 });
                 this._container.innerHTML = html;
-                this._bindHandlers();
             }
 
             _renderConfiscateProvinceList(vassalFactionId) {
@@ -9309,7 +9324,6 @@ const OFFICERS = [
                 });
                 html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" data-action="back" data-back-action="confiscate">戻る</button>`;
                 this._container.innerHTML = html;
-                this._bindHandlers();
             }
 
             _renderDemoteList() {
@@ -9323,7 +9337,6 @@ const OFFICERS = [
                     html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(52,152,219,0.2); border-left:3px solid #3498db; text-align:left; font-size:0.85em; ${disabled}" data-action="exec-demote" data-fid="${v.factionId}">${v.name} (${v.daimyoName}) — 構成員${v.memberCount}人${disabledMsg}</button>`;
                 });
                 this._container.innerHTML = html;
-                this._bindHandlers();
             }
 
             _renderLandGrantList() {
@@ -9335,7 +9348,6 @@ const OFFICERS = [
                     html += `<button class="cmd-btn" style="width:100%; margin:2px 0; padding:4px; background:rgba(155,89,182,0.2); border-left:3px solid #9b59b6; text-align:left; font-size:0.85em;" data-action="select-land-grant" data-fid="${v.factionId}">${v.name} (${v.daimyoName}) — 領地${v.provCount}</button>`;
                 });
                 this._container.innerHTML = html;
-                this._bindHandlers();
             }
 
             _renderLandGrantProvinceList(vassalFactionId) {
@@ -9349,19 +9361,6 @@ const OFFICERS = [
                 });
                 html += `<button class="cmd-btn" style="width:100%; margin-top:4px; padding:4px; background:#555; font-size:0.8em;" data-action="back" data-back-action="land_grant">戻る</button>`;
                 this._container.innerHTML = html;
-                this._bindHandlers();
-            }
-
-            _bindHandlers() {
-                this._container.querySelectorAll('[data-action]').forEach(btn => {
-                    const a = btn.dataset.action;
-                    if (a === 'select-confiscate') btn.onclick = () => { if (this.onSelectConfiscateProvince) this.onSelectConfiscateProvince(parseInt(btn.dataset.fid)); };
-                    else if (a === 'exec-confiscate') btn.onclick = () => { if (this.onExecuteConfiscate) this.onExecuteConfiscate(parseInt(btn.dataset.fid), parseInt(btn.dataset.pid)); };
-                    else if (a === 'back') btn.onclick = () => { if (this.onBack) this.onBack(btn.dataset.backAction); };
-                    else if (a === 'exec-demote') btn.onclick = () => { if (this.onExecuteDemote) this.onExecuteDemote(parseInt(btn.dataset.fid)); };
-                    else if (a === 'select-land-grant') btn.onclick = () => { if (this.onSelectLandGrantProvince) this.onSelectLandGrantProvince(parseInt(btn.dataset.fid)); };
-                    else if (a === 'exec-land-grant') btn.onclick = () => { if (this.onExecuteLandGrant) this.onExecuteLandGrant(parseInt(btn.dataset.fid), parseInt(btn.dataset.pid)); };
-                });
             }
         }
 
@@ -9371,6 +9370,20 @@ const OFFICERS = [
             onDiploAction = null;   // (type: string, targetProvinceId: number) => void
             onSpyDeploy = null;     // (provinceId: number) => void
             onSpyRecall = null;     // (provinceId: number) => void
+
+            constructor(el) {
+                super(el);
+                this._container.addEventListener('click', (e) => {
+                    const diploEl = e.target.closest('[data-diplo-action]');
+                    if (diploEl && this.onDiploAction) this.onDiploAction(diploEl.dataset.diploAction, parseInt(diploEl.dataset.targetId));
+                    const spyEl = e.target.closest('[data-spy-action]');
+                    if (spyEl) {
+                        const pid = parseInt(spyEl.dataset.targetId);
+                        if (spyEl.dataset.spyAction === 'recall') { if (this.onSpyRecall) this.onSpyRecall(pid); }
+                        else { if (this.onSpyDeploy) this.onSpyDeploy(pid); }
+                    }
+                });
+            }
 
             render() {
                 const { busho, targetProvince, factionName: fName, hasSpy } = this._state;
@@ -9402,22 +9415,6 @@ const OFFICERS = [
                 }
                 html += '</div>';
                 this._container.innerHTML = html;
-                this._bindHandlers();
-            }
-
-            _bindHandlers() {
-                this._container.querySelectorAll('[data-diplo-action]').forEach(btn => {
-                    btn.addEventListener('click', () => {
-                        if (this.onDiploAction) this.onDiploAction(btn.dataset.diploAction, parseInt(btn.dataset.targetId));
-                    });
-                });
-                this._container.querySelectorAll('[data-spy-action]').forEach(btn => {
-                    const pid = parseInt(btn.dataset.targetId);
-                    btn.addEventListener('click', () => {
-                        if (btn.dataset.spyAction === 'recall') { if (this.onSpyRecall) this.onSpyRecall(pid); }
-                        else { if (this.onSpyDeploy) this.onSpyDeploy(pid); }
-                    });
-                });
             }
         }
 
@@ -9859,7 +9856,7 @@ const OFFICERS = [
 
             select(uid, p, busho) {
                 uiState.activeBushoUid = uid;
-                this.renderBushoList(p, this._lastCommanders, this._lastVassalSummary);
+                this.bushoList.selectBusho(uid);
                 if (!busho) return;
 
                 // Show busho detail panel
@@ -10195,16 +10192,6 @@ const OFFICERS = [
                         </div>`;
                 }
                 this._container.innerHTML = html;
-                this._bindHandlers();
-            }
-
-            _bindHandlers() {
-                this._container.querySelectorAll('[data-action="execute"]').forEach(btn => {
-                    btn.onclick = () => { if (this.onExecute) this.onExecute(btn.dataset.type); };
-                });
-                this._container.querySelectorAll('[data-gift-type]').forEach(btn => {
-                    btn.onclick = () => { if (this.onGiftTypeChanged) this.onGiftTypeChanged(btn.dataset.giftType); };
-                });
             }
         }
 
