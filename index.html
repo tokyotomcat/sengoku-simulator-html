@@ -5619,9 +5619,9 @@ const OFFICERS = [
             /** Process seasonal tax collection and harvest */
             processSeasonalTax(month) {
                 const E = CONFIG.ECONOMY;
-                provinceRepository.allRaw.forEach(p => {
+                provinceRepository.all.forEach(prov => { const p = prov.data;
                     if (month === E.HARVEST_MONTH) {
-                        let baseHarvest = p.power;
+                        let baseHarvest = prov.power;
                         let rate = (p.taxRateRice || E.DEFAULT_TAX_RATE) / 100;
                         let revenue = Math.floor(baseHarvest * rate);
                         p.rice += revenue;
@@ -5639,7 +5639,7 @@ const OFFICERS = [
                         if (p.clanId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                     }
                     if (month === E.SPRING_TAX_MONTH) {
-                        let baseTax = Math.floor(p.commerce * E.COMMERCE_TAX_BASE_MULT + (p.power * E.COMMERCE_POWER_BONUS));
+                        let baseTax = Math.floor(prov.commerce * E.COMMERCE_TAX_BASE_MULT + (prov.power * E.COMMERCE_POWER_BONUS));
                         let rate = (p.taxRateGold || E.DEFAULT_TAX_RATE) / 100;
                         let revenue = Math.floor(baseTax * rate);
                         p.gold += revenue;
@@ -5899,8 +5899,8 @@ const OFFICERS = [
                 if (!isAutumn) return;
                 if (Math.random() >= CONFIG.EVENTS.HARVEST_CHANCE) return;
                 log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
-                provinceRepository.allRaw.forEach(p => {
-                    p.rice += Math.floor(p.power * CONFIG.EVENTS.BUMPER_RICE_BONUS);
+                provinceRepository.all.forEach(prov => { const p = prov.data;
+                    p.rice += Math.floor(prov.power * CONFIG.EVENTS.BUMPER_RICE_BONUS);
                     let gainPop = Math.floor(p.population * CONFIG.EVENTS.BUMPER_POP_BONUS);
                     p.population += gainPop;
                 });
@@ -6575,6 +6575,23 @@ const OFFICERS = [
 
             /** @returns {number} Civil loyalty */
             get civilLoyalty() { return this.data.civil_loyalty; }
+            set civilLoyalty(val) { this.data.civil_loyalty = val; }
+
+            /** @returns {number} Guns */
+            get guns() { return this.data.guns || 0; }
+            set guns(val) { this.data.guns = val; }
+
+            /** @returns {number} Horses */
+            get horses() { return this.data.horses || 0; }
+            set horses(val) { this.data.horses = val; }
+
+            /** @returns {number} Bows */
+            get bows() { return this.data.bows || 0; }
+            set bows(val) { this.data.bows = val; }
+
+            /** @returns {number} Defense */
+            get defense() { return this.data.defense || 0; }
+            set defense(val) { this.data.defense = val; }
 
             /** @returns {number} 表高率 (ratio of official to real yield) */
             get omotedakaRitsu() { return this.data.omotedakaRitsu || CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU; }
@@ -8215,7 +8232,7 @@ const OFFICERS = [
                 <span>🛡防 <b>${p.defense || 0}</b></span>
                 <span>📊石高 <b style="color:#d4af37">${p.power}</b> <span style="font-size:0.8em;color:#888">(耕地${p.cho}/${p.maxCho}町)</span></span>
                 <span>👥民 <b style="color:#3498db">${p.population}</b></span>
-                <span>😊忠 <b style="color:#2ecc71">${p.civil_loyalty}</b></span>
+                <span>😊忠 <b style="color:#2ecc71">${p.civilLoyalty}</b></span>
                 <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
                 <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
                 <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
@@ -8753,7 +8770,8 @@ const OFFICERS = [
             onGiftTypeChanged = null;  // (type: string) => void
 
             render() {
-                const { cmd, busho, province: p, commanders: pCommanders } = this._state;
+                const { cmd, busho, province: pRaw, commanders: pCommanders } = this._state;
+                const p = pRaw?.id != null ? new Province(pRaw.id) : pRaw;
 
                 // Common Slider Template
                 const renderSlider = (label, min, max, val, unit, sliderId) => {
@@ -9422,7 +9440,8 @@ const OFFICERS = [
         const ViewDataBuilder = {
             /** Build enriched province info data for ProvinceInfoComponent */
             buildProvinceInfo(p) {
-                const cmdrs = new Province(p.id).commanders;
+                const prov = new Province(p.id);
+                const cmdrs = prov.commanders;
                 const soldiers = cmdrs.reduce((s, c) => s + c.soldiers, 0);
                 const avgMorale = cmdrs.length > 0 ? Math.round(cmdrs.reduce((s, c) => s + (c.morale || 0), 0) / cmdrs.length) : 0;
                 const isOwn = p.clanId === PLAYER_ID;
@@ -9440,7 +9459,7 @@ const OFFICERS = [
                     }
                 }
                 return {
-                    province: p, intel: world.getIntelLevel(p.id), commanders: cmdrs,
+                    province: prov, intel: world.getIntelLevel(p.id), commanders: cmdrs,
                     soldiers, clanDisplayName: clanRepository.byId(p.clanId)?.name || '?',
                     hasSpy: spyService.hasSpy(p.id), vassalTag, avgMorale,
                 };
@@ -9561,13 +9580,14 @@ const OFFICERS = [
             buildMapRenderData() {
                 const playerClan = new Clan(PLAYER_ID);
                 const enrichedProvinces = world.provinces.map(p => {
-                    const pCommanders = new Province(p.id).commanders;
+                    const prov = new Province(p.id);
+                    const pCommanders = prov.commanders;
                     p._soldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
                     p._activeCount = pCommanders.filter(c => !c.acted).length;
                     p._isVassal = p.clanId != null && world.clans[p.clanId] && new Clan(p.clanId).isVassalOf(PLAYER_ID);
                     p._isOverlord = playerClan.isVassalOf(p.clanId);
                     p._hasBattle = warService.hasPendingForTarget(p.id);
-                    p._mapStats = `石${p.power} 商${p.commerce}`;
+                    p._mapStats = `石${prov.power} 商${prov.commerce}`;
                     if (p.clanId !== PLAYER_ID) {
                         p._intel = world.getIntelLevel(p.id);
                         p._hasSpy = spyService.hasSpy(p.id);
@@ -10419,7 +10439,7 @@ const OFFICERS = [
                             div.style.opacity = '0.55';
                             mapStats = `<span style="color:#555">???</span>`;
                         } else if (p._intel === 1) {
-                            let approxPower = Math.round(p.power / 10000) * 10000;
+                            let approxPower = Math.round(new Province(p.id).power / 10000) * 10000;
                             let approxPowerStr = approxPower >= 100000 ? `~${Math.round(approxPower / 10000)}万` : `~${approxPower}`;
                             mapStats = `石${approxPowerStr}`;
                         }
@@ -11054,8 +11074,9 @@ const OFFICERS = [
                             }
                             return 0;
                         };
-                        let currentS = new Province(p.id).clanCommanders(p.clanId).reduce((s, cm) => s + cm.soldiers, 0);
-                        let cap = p.power * 2;
+                        const aiProv = new Province(p.id);
+                        let currentS = aiProv.clanCommanders(p.clanId).reduce((s, cm) => s + cm.soldiers, 0);
+                        let cap = aiProv.power * 2;
                         let totalSoldiers = currentS;
 
                         // Dynamic Thresholds
@@ -11139,7 +11160,7 @@ const OFFICERS = [
                         // 2. Economy
                         if (aiBudget >= CONFIG.ACTION_COST.FARM || aiBudget >= CONFIG.ACTION_COST.COMMERCE) {
                             // Farm
-                            let fScore = 60 + (p.commerce > p.power * 1.5 ? 30 : 0);
+                            let fScore = 60 + (p.commerce > aiProv.power * 1.5 ? 30 : 0);
                             if (currentS > cap * 0.8) fScore += 40;
                             fScore -= spendingPenalty;
                             fScore += getPolicyBonus('farm');
@@ -11152,7 +11173,7 @@ const OFFICERS = [
                             }
 
                             // Commerce
-                            let cScore = 60 + (p.power > p.commerce * 1.5 ? 30 : 0);
+                            let cScore = 60 + (aiProv.power > p.commerce * 1.5 ? 30 : 0);
                             if (p.gold < 100) cScore += 50;
                             cScore -= spendingPenalty;
                             cScore += getPolicyBonus('commerce');
@@ -11785,9 +11806,9 @@ const OFFICERS = [
 
                 // Find all Daimyos first
                 let daimyoMap = {}; // clanId -> {daimyo: Busho, powerTotal: num}
-                provinceRepository.allRaw.forEach(p => {
+                provinceRepository.all.forEach(prov => { const p = prov.data;
                     if (!daimyoMap[p.clanId]) daimyoMap[p.clanId] = { maxCha: 0, power: 0 };
-                    daimyoMap[p.clanId].power += p.power;
+                    daimyoMap[p.clanId].power += prov.power;
                     let d = new Province(p.id).clanCommanders(p.clanId).find(c => c.isDaimyo);
                     if (d) daimyoMap[p.clanId].daimyo = d;
                 });
@@ -11902,7 +11923,7 @@ const OFFICERS = [
                         if (idx > 0) {
                             if (new Officer(c.uid).loyalty < 50 && c.amb > 60) {
                                 let curDaimyo = Clan.daimyoOf(p.clanId);
-                                let currentLeaderStats = curDaimyo ? (curDaimyo.cha + p.power / 10) : 0;
+                                let currentLeaderStats = curDaimyo ? (curDaimyo.cha + new Province(p.id).power / 10) : 0;
                                 let maxScore = currentLeaderStats * 1.5;
                                 let bestTarget = null;
 
@@ -12792,12 +12813,13 @@ const OFFICERS = [
                     // renderCommandPanel removed — sidebar already updated above
                     // Refresh province dashboard stats in the modal
                     const p = this.uiState.currentProvince;
+                    const dashProv = new Province(p.id);
                     this.sidebarView.updateDashboard({
                         gold: strKan(p.gold) + '貫',
                         rice: p.rice + '石',
-                        soldiers: new Province(p.id).commanders.reduce((s, c) => s + c.soldiers, 0),
-                        power: p.power,
-                        commerce: p.commerce,
+                        soldiers: dashProv.commanders.reduce((s, c) => s + c.soldiers, 0),
+                        power: dashProv.power,
+                        commerce: dashProv.commerce,
                         guns: p.guns || 0,
                         horses: p.horses || 0,
                         bows: p.bows || 0,
