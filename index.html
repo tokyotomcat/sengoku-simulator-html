@@ -5461,7 +5461,10 @@ const OFFICERS = [
                 if (warService && warService.isMarching(uid)) return true;
                 if (warService && warService.hasPendingForTarget(loc)) {
                     let pb = warService.getPendingBattles().find(w => w.targetProvinceId === loc);
-                    if (pb && pb.targetProvince.factionId === busho.factionId) return true;
+                    if (pb) {
+                        let tp = provinceRepository.byId(pb.targetProvinceId);
+                        if (tp && tp.factionId === busho.factionId) return true;
+                    }
                 }
                 if (world.activeWars && world.activeWars.some(w =>
                     w.units.some(u => u.bushoUid === uid) ||
@@ -6440,20 +6443,12 @@ const OFFICERS = [
                     // Restore PLAYER_ID
                     PLAYER_ID = data.PLAYER_ID;
 
-                    // Reconnect pendingBattles object references (JSON.parse breaks them)
+                    // pendingBattles are now fully normalized (IDs only) — no rewiring needed
                     if (world.pendingBattles && Array.isArray(world.pendingBattles)) {
-                        world.pendingBattles = world.pendingBattles.filter(pb => {
-                            if (!pb.targetProvince || !pb.sourceProvince) return false;
-                            const target = world.provinces.find(p => p.id === pb.targetProvince.id);
-                            const source = world.provinces.find(p => p.id === pb.sourceProvince.id);
-                            if (!target || !source) return false;
-                            pb.targetProvince = target;
-                            pb.sourceProvince = source;
-                            pb.attackers = (pb.attackers || [])
-                                .map(a => world.officers.find(b => b.uid === a.uid))
-                                .filter(Boolean);
-                            return pb.attackers.length > 0;
-                        });
+                        world.pendingBattles = world.pendingBattles.filter(pb =>
+                            pb.targetProvinceId != null && pb.sourceProvinceId != null &&
+                            (pb.attackerUids || []).length > 0
+                        );
                     }
 
                     // Reset UI state
@@ -7726,11 +7721,16 @@ const OFFICERS = [
 
             get data() { return this._data; }
 
-            // Pending battle accessors
-            get attackers() { return this._data.attackers || []; }
-            get targetProvince() { return this._data.targetProvince; }
-            get targetProvinceId() { return this._data.targetProvinceId || (this._data.targetProvince ? this._data.targetProvince.id : null); }
-            get sourceProvince() { return this._data.sourceProvince; }
+            // Pending battle accessors (normalized: IDs only)
+            get attackerUids() { return this._data.attackerUids || []; }
+            get attackers() {
+                if (this._data.attackerUids) return this._data.attackerUids.map(uid => officerRepository.byId(uid)).filter(Boolean);
+                return this._data.attackers || [];
+            }
+            get targetProvinceId() { return this._data.targetProvinceId; }
+            get targetProvince() { return this._data.targetProvinceId != null ? provinceRepository.byId(this._data.targetProvinceId) : null; }
+            get sourceProvinceId() { return this._data.sourceProvinceId; }
+            get sourceProvince() { return this._data.sourceProvinceId != null ? provinceRepository.byId(this._data.sourceProvinceId) : null; }
             get gold() { return this._data.gold || 0; }
             get rice() { return this._data.rice || 0; }
 
@@ -7892,7 +7892,7 @@ const OFFICERS = [
 
             /** @returns {War|null} Pending battle targeting a province */
             findPendingByTarget(provinceId) {
-                const data = (_world.pendingBattles || []).find(b => b.targetProvince && b.targetProvince.id === provinceId);
+                const data = (_world.pendingBattles || []).find(b => b.targetProvinceId === provinceId);
                 return data ? new War(data) : null;
             }
 
@@ -8114,7 +8114,7 @@ const OFFICERS = [
             isInBattle(bushoUid) {
                 if (this.isMarching(bushoUid)) return true;
                 if (warRepository.findAllPending().some(w =>
-                    w.targetProvince && new Province(w.targetProvince.id).commanders.some(c => c.uid === bushoUid)
+                    w.targetProvinceId != null && new Province(w.targetProvinceId).commanders.some(c => c.uid === bushoUid)
                 )) return true;
                 if (warRepository.findAllActive().some(w => w.hasUnit(bushoUid))) return true;
                 return false;
@@ -11440,11 +11440,11 @@ const OFFICERS = [
 
                         // Queue for End-of-Month Resolution
                         this.model.pendingBattles.push({
-                            attackers: moving,
-                            targetProvince: target,
+                            attackerUids: moving.map(b => b.uid),
+                            targetProvinceId: target.id,
                             carriedGold: cGold,
                             carriedRice: cRice,
-                            sourceProvince: p,
+                            sourceProvinceId: p.id,
                             isCivilWar: false
                         });
 
@@ -12823,11 +12823,11 @@ const OFFICERS = [
 
                     // Queue for End-of-Month Resolution
                     this.model.pendingBattles.push({
-                        attackers: movingBushos,
-                        targetProvince: target,
+                        attackerUids: movingBushos.map(b => b.uid),
+                        targetProvinceId: target.id,
                         carriedGold: this.model.valGold,
                         carriedRice: this.model.valRice,
-                        sourceProvince: source,
+                        sourceProvinceId: source.id,
                         isCivilWar: false
                     });
                     log(`【出陣】武将${movingBushos.length}名が${target.name} へ向けて出陣しました。戦闘は月末に行われます。`, 'info');
@@ -15272,10 +15272,11 @@ const OFFICERS = [
                 if (world.activeWars && world.activeWars.length > 0 && world.pendingBattles && world.pendingBattles.length > 0) {
                     let remainingPending = [];
                     for (let pb of world.pendingBattles) {
-                        let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvince.id);
+                        let existingWar = world.activeWars.find(w => w.targetProvinceId === pb.targetProvinceId);
                         if (existingWar) {
                             // Merge attackers as new units into the existing war (skip 0-soldier advisors)
-                            pb.attackers.filter(b => b.soldiers > 0).forEach(busho => {
+                            let pbAtkrs = (pb.attackerUids || []).map(uid => world.officers.find(o => o.uid === uid)).filter(Boolean);
+                            pbAtkrs.filter(b => b.soldiers > 0).forEach(busho => {
                                 existingWar.units.push({
                                     bushoUid: busho.uid,
                                     factionId: busho.factionId,
@@ -15288,7 +15289,9 @@ const OFFICERS = [
                                     isReinforcement: true // Flag for resumeBattle to place on edge
                                 });
                             });
-                            log(`【援軍到着】${pb.targetProvince.name}の戦場に${pb.attackers.length}部隊の援軍が合流しました！`, 'success');
+                            let pbTarget = world.provinces.find(p => p.id === pb.targetProvinceId);
+                            let pbAttackers = (pb.attackerUids || []).map(uid => world.officers.find(o => o.uid === uid)).filter(Boolean);
+                            log(`【援軍到着】${pbTarget ? pbTarget.name : '?'}の戦場に${pbAttackers.length}部隊の援軍が合流しました！`, 'success');
                         } else {
                             remainingPending.push(pb);
                         }
@@ -15335,7 +15338,7 @@ const OFFICERS = [
                 // Group by target province IDs to allow joint attacks
                 let battlesByTarget = {};
                 for (let b of world.pendingBattles) {
-                    let tid = b.targetProvince.id;
+                    let tid = b.targetProvinceId;
                     if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
                     battlesByTarget[tid].push(b);
                 }
@@ -15343,16 +15346,17 @@ const OFFICERS = [
                 // Resolve each target sequentially so the UI doesn't overlap
                 for (let tid in battlesByTarget) {
                     let group = battlesByTarget[tid];
-                    let targetProv = group[0].targetProvince;
+                    let targetProv = world.provinces.find(p => p.id === group[0].targetProvinceId);
 
                     // Combine attackers, gold, rice
                     let jointAttackers = [];
                     let jointGold = 0;
                     let jointRice = 0;
-                    let primarySource = group[0].sourceProvince;
+                    let primarySource = world.provinces.find(p => p.id === group[0].sourceProvinceId);
 
                     for (let b of group) {
-                        jointAttackers.push(...b.attackers);
+                        let bAttackers = (b.attackerUids || []).map(uid => world.officers.find(o => o.uid === uid)).filter(Boolean);
+                        jointAttackers.push(...bAttackers);
                         jointGold += b.carriedGold;
                         jointRice += b.carriedRice;
                     }
