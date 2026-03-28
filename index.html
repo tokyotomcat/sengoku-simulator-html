@@ -10263,12 +10263,15 @@ const OFFICERS = [
         const reportView = new ReportView();
 
         class MapGridComponent extends Component {
-            render() {
-                const mapGrid = this._container;
-                const getColor = this._state.getColor;
-                const { provinces, year, month, lowLoyaltyWarning, commandType, sourceProvinceId, selectingTarget } = this._state;
+            constructor(el) {
+                super(el);
+                this._provinceDivs = {};  // Cache: provinceId -> DOM element
+                this._svgCreated = false;
+            }
 
-                // Draw Adjacency SVG Lines Behind Provinces
+            /** One-time creation of static SVG adjacency lines */
+            _createSVG() {
+                if (this._svgCreated) return;
                 let svgHTML = '<svg width="100%" height="100%" style="position:absolute; top:0; left:0; pointer-events:none; z-index:0;">';
                 for (const [iStr, pData] of Object.entries(PROVINCES)) {
                     const neighbors = pData.adj;
@@ -10276,9 +10279,8 @@ const OFFICERS = [
                     if (!PROVINCES[i]) continue;
                     let nx1 = ((PROVINCES[i].x - 0) / 87) * 90 + 5;
                     let ny1 = ((PROVINCES[i].y - 15) / 73) * 90 + 5;
-
                     for (let j of neighbors) {
-                        if (j > i) { // Prevent drawing same line twice
+                        if (j > i) {
                             if (!PROVINCES[j]) continue;
                             let nx2 = ((PROVINCES[j].x - 0) / 87) * 90 + 5;
                             let ny2 = ((PROVINCES[j].y - 15) / 73) * 90 + 5;
@@ -10287,20 +10289,48 @@ const OFFICERS = [
                     }
                 }
                 svgHTML += '</svg>';
-                mapGrid.innerHTML = svgHTML;
+                this._container.insertAdjacentHTML('afterbegin', svgHTML);
+                this._svgCreated = true;
+            }
 
-                let tGold = 0, tRice = 0, tSoldiers = 0, acts = 0;
-
+            /** One-time creation of province div elements */
+            _ensureProvinceDivs(provinces) {
+                if (Object.keys(this._provinceDivs).length > 0) return;
                 provinces.forEach(p => {
                     const div = document.createElement('div');
                     div.className = 'province';
-                    div.style.backgroundColor = getColor(p.factionId);
+                    div.dataset.pid = p.id;
                     if (PROVINCES[p.id]) {
                         let nx = ((PROVINCES[p.id].x - 0) / 87) * 90 + 5;
                         let ny = ((PROVINCES[p.id].y - 15) / 73) * 90 + 5;
                         div.style.left = nx + '%';
                         div.style.top = ny + '%';
                     }
+                    this._container.appendChild(div);
+                    this._provinceDivs[p.id] = div;
+                });
+            }
+
+            render() {
+                const getColor = this._state.getColor;
+                const { provinces, year, month, lowLoyaltyWarning, commandType, sourceProvinceId, selectingTarget } = this._state;
+
+                // Create static elements once
+                this._createSVG();
+                this._ensureProvinceDivs(provinces);
+
+                let tGold = 0, tRice = 0, tSoldiers = 0, acts = 0;
+
+                provinces.forEach(p => {
+                    const div = this._provinceDivs[p.id];
+                    if (!div) return;
+
+                    // Reset dynamic styles
+                    div.style.backgroundColor = getColor(p.factionId);
+                    div.style.border = '';
+                    div.style.opacity = '';
+                    div.style.boxShadow = '';
+                    div.className = 'province';
 
                     if (p.factionId === PLAYER_ID) {
                         div.style.border = "3px solid #fff";
@@ -10328,6 +10358,8 @@ const OFFICERS = [
                             };
                         } else if (p.id === sourceProvinceId) {
                             div.classList.add('selected');
+                        } else {
+                            div.onclick = null;
                         }
                     } else {
                         div.onclick = () => {
@@ -10386,7 +10418,6 @@ const OFFICERS = [
                     }
 
                     div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">${mapStats}</div>`;
-                    mapGrid.appendChild(div);
                 });
 
                 // Update resource summary
