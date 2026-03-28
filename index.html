@@ -10306,6 +10306,12 @@ const OFFICERS = [
                         div.style.left = nx + '%';
                         div.style.top = ny + '%';
                     }
+                    // Create inner structure once
+                    div.innerHTML = '<div class="province-name"></div><div class="province-stats"></div>';
+                    div._nameEl = div.querySelector('.province-name');
+                    div._statsEl = div.querySelector('.province-stats');
+                    div._lastNameHTML = '';
+                    div._lastStatsHTML = '';
                     this._container.appendChild(div);
                     this._provinceDivs[p.id] = div;
                 });
@@ -10417,7 +10423,17 @@ const OFFICERS = [
                         }
                     }
 
-                    div.innerHTML = `<div class="province-name">${tIcon}${p.name} ${battleIcon}${spyIcon}</div><div class="province-stats">${mapStats}</div>`;
+                    // Differential update: only touch DOM when content changed
+                    let nameHTML = `${tIcon}${p.name} ${battleIcon}${spyIcon}`;
+                    if (div._lastNameHTML !== nameHTML) {
+                        div._nameEl.innerHTML = nameHTML;
+                        div._lastNameHTML = nameHTML;
+                    }
+                    let statsHTML = `${mapStats}`;
+                    if (div._lastStatsHTML !== statsHTML) {
+                        div._statsEl.innerHTML = statsHTML;
+                        div._lastStatsHTML = statsHTML;
+                    }
                 });
 
                 // Update resource summary
@@ -10981,6 +10997,7 @@ const OFFICERS = [
                 for (let id of this.model.turnOrder) {
                     if (id === PLAYER_ID) continue;
                     await this.processFactionTurn(id);
+                    await new Promise(r => setTimeout(r, 0)); // yield to event loop
                 }
                 await this.checkLoyalty();
                 await turnController.nextTurn();
@@ -12377,6 +12394,10 @@ const OFFICERS = [
                 this.mapView.render();
                 this.sidebarView.hideActionPanel();
                 this.sidebarView.hideCommands();
+                // Clean up diplomacy state to prevent ghost references
+                diploSource = null;
+                diploTarget = null;
+                diploType = null;
             }
 
             factionPromote(bushoUid) {
