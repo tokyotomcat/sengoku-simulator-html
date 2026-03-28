@@ -12735,7 +12735,7 @@ const OFFICERS = [
                         this.sidebarView.renderBushoList(this.uiState.currentProvince, blData.commanders, blData.vassalSummary);
                         this.sidebarView.hideCommands();
                     }
-                    renderCommandPanel(this.uiState.currentProvince);
+                    // renderCommandPanel removed — sidebar already updated above
                     // Refresh province dashboard stats in the modal
                     const p = this.uiState.currentProvince;
                     this.sidebarView.updateDashboard({
@@ -14904,16 +14904,15 @@ const OFFICERS = [
 
                 if (this.model.isIkki) {
                     log(`一揆勢が勝利！ ${this.model.targetProvince.name}は略奪され荒廃しました...`, 'danger');
-                    this.model.targetProvince.power = Math.floor(this.model.targetProvince.power * 0.7);
-                    this.model.targetProvince.commerce = Math.floor(this.model.targetProvince.commerce * 0.7);
-                    this.model.targetProvince.gold = 0;
-                    this.model.targetProvince.rice = 0;
-                    this.model.targetProvince.civil_loyalty = 50;
+                    let tp = this.model.targetProvince;
+                    tp.cho = Math.floor(tp.cho * 0.7);
+                    tp.commerce = Math.floor(tp.commerce * 0.7);
+                    tp.gold = 0;
+                    tp.rice = 0;
+                    tp.civil_loyalty = 50;
 
-                    attackers.forEach(a => {
-                        if (a.soldiers > 0 && this.model.sourceProvince) officerService.move(a, this.model.sourceProvince.id);
-                        else officerService.changeStatus(a, 'dead');
-                    });
+                    // 一揆ユニットはダミー(factionId:-2)のため、officerService を呼ばず破棄
+                    // 一揆は戦闘終了後に消散する（農民に戻る）
                     battleDefenders.forEach(c => {
                         if (c.soldiers <= 0) {
                             reportLog.push(`${c.name} は一揆の鎮圧に失敗し、討ち死にしました...`);
