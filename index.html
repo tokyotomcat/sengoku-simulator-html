@@ -9900,6 +9900,7 @@ const OFFICERS = [
                 const playerClan = clanRepository.byId(PLAYER_ID);
                 const enrichedProvinces = provinceRepository.all.map(prov => {
                     const p = prov.data; // raw data for enrichment fields
+                    p.clanId = prov.clanId; // Inject from Estate-based getter for map coloring
                     const pCommanders = prov.commanders;
                     p._soldiers = pCommanders.reduce((sum, c) => sum + c.soldiers, 0);
                     p._activeCount = pCommanders.filter(c => !c.acted).length;
@@ -10832,14 +10833,13 @@ const OFFICERS = [
                 return this[name];
             }
 
-            /** Get faction display color */
+            /** Get faction display color — HSL hue-spread for all clans */
             getClanColor(id) {
-                if (colors[id]) return colors[id];
-                let hash = id * 137;
-                let r = (hash % 127 + 127).toString(16).padStart(2, '0');
-                let g = ((hash >> 2) % 127 + 127).toString(16).padStart(2, '0');
-                let b = ((hash >> 4) % 127 + 127).toString(16).padStart(2, '0');
-                return `#${r}${g}${b}`;
+                if (id == null) return '#2c3e50'; // Unowned province
+                if (id === PLAYER_ID) return '#3498db'; // Player always blue
+                // Golden-ratio hue spread: evenly distributes colors across the spectrum
+                const hue = ((id * 137.508) % 360);
+                return `hsl(${hue}, 65%, 45%)`;
             }
             get mapGrid() {
                 return this._ensureChild('_mapGrid',
