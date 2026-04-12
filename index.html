@@ -9924,7 +9924,11 @@ const OFFICERS = [
                         if (world.commandType === 'gift') {
                             p._isTargetable = prov.id !== uiState.sourceProvinceId;
                         } else {
-                            p._isTargetable = world.isAdjacent(uiState.sourceProvinceId, prov.id);
+                            // Adjacent provinces OR own province with rival estates (civil war)
+                            let isAdj = world.isAdjacent(uiState.sourceProvinceId, prov.id);
+                            let hasCivilWarTarget = prov.id === uiState.sourceProvinceId
+                                && prov.estates.some(e => e.clanId !== PLAYER_ID);
+                            p._isTargetable = isAdj || hasCivilWarTarget;
                         }
                     } else {
                         p._isTargetable = false;
@@ -11814,6 +11818,33 @@ const OFFICERS = [
                         }
                     });
 
+                    // 6b. Civil War — attack rival estates in same province
+                    let rivalEstates = estateRepository.byProvince(p.id).filter(e => e.clanId !== p.clanId);
+                    if (c.soldiers > 15 && rivalEstates.length > 0 && p.rice > safeRice && p.gold > 50) {
+                        rivalEstates.forEach(rivalEst => {
+                            let rivalClanId = rivalEst.clanId;
+                            if (p.allies.includes(rivalClanId)) return;
+                            // Don't attack overlord or fellow vassals
+                            let myOverlord = (p.clanId != null && clanRepository.byId(p.clanId)) ? ((_o => _o ? _o.id : null)(clanRepository.byId(p.clanId).overlord)) : null;
+                            if (myOverlord && rivalClanId === myOverlord) return;
+                            if (myOverlord && (clanRepository.byId(rivalClanId)?.overlord?.id === myOverlord)) return;
+
+                            let rivalCommanders = provinceRepository.byId(p.id).clanCommanders(rivalClanId);
+                            let defPower = rivalCommanders.reduce((s, cm) => s + cm.soldiers, 0) + (rivalEst.defense || 0) * 0.5;
+                            let totalAtkSoldiers = pCommanders.filter(f => !f.acted && f.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
+                            let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
+                            let atkPower = totalAtkSoldiers * (avgWar / 40);
+                            let ratio = atkPower / Math.max(1, defPower);
+
+                            if (ratio > 1.0) {
+                                let score = 80 + (ratio > 1.3 ? 40 : 0) - 30; // -30 penalty vs normal attack
+                                if (rivalEst.cho > 10) score += 15; // Worth conquering
+                                score += Math.random() * 15;
+                                submitAction('civilWar', score, c, { rivalClanId, provinceId: p.id });
+                            }
+                        });
+                    }
+
                     // Execute Best Action
                     if (bestAction.type === 'wait' || bestAction.score < 0) break;
                     let actor = bestAction.actor;
@@ -11848,6 +11879,37 @@ const OFFICERS = [
 
                         this.mapView.render(); // LIVE UPDATE
                         log(`【AI出陣】${p.name}の${actor.name}軍が${target.name} へ向けて出陣しました。`, 'danger');
+
+                        break;
+                    }
+                    else if (bestAction.type === 'civilWar') {
+                        let { rivalClanId, provinceId } = bestAction.data;
+                        let moving = [actor];
+                        provinceRepository.byId(p.id).clanCommanders(p.clanId).forEach(friend => {
+                            if (!friend.acted && friend !== actor && friend.soldiers > 10) {
+                                friend.acted = true;
+                                moving.push(friend);
+                            }
+                        });
+
+                        // 国内戦: コスト半額、部隊移動なし
+                        let cGold = Math.floor(p.gold * 0.15);
+                        let cRice = Math.floor(p.rice * 0.15);
+                        p.gold -= cGold; p.rice = Math.max(0, p.rice - 5 - cRice);
+                        actor.acted = true;
+
+                        this.model.pendingBattles.push({
+                            attackerUids: moving.map(b => b.uid),
+                            targetProvinceId: provinceId,
+                            targetClanId: rivalClanId,
+                            carriedGold: cGold,
+                            carriedRice: cRice,
+                            sourceProvinceId: provinceId,
+                            isCivilWar: true
+                        });
+
+                        this.mapView.render();
+                        log(`【AI国内戦】${p.name}の${actor.name}軍が${clanRepository.byId(rivalClanId)?.name || '?'}勢力を攻撃！`, 'danger');
 
                         break;
                     }
@@ -13211,9 +13273,31 @@ const OFFICERS = [
                 // movingBushos.reverse(); // No longer needed for array splice order
 
                 // コスト
-                source.rice -= 10; source.gold -= this.model.valGold; source.rice -= this.model.valRice;
+                let isCivilWar = (target.id === source.id && target.estates.some(e => e.clanId !== PLAYER_ID));
+                if (isCivilWar) {
+                    // 国内戦: コスト半額、部隊移動なし
+                    let halfGold = Math.floor(this.model.valGold * 0.5);
+                    let halfRice = Math.floor(this.model.valRice * 0.5);
+                    source.rice -= 5; source.gold -= halfGold; source.rice -= halfRice;
 
-                if (target.clanId === PLAYER_ID || source.allies.includes(target.clanId)) {
+                    // 防衛側: 自勢力以外で最大のEstate
+                    let rivalEstates = target.estates.filter(e => e.clanId !== PLAYER_ID);
+                    let targetClanId = rivalEstates.sort((a, b) => b.cho - a.cho)[0]?.clanId;
+                    if (!targetClanId) { alert('攻撃対象がありません'); this.mapView.render(); return; }
+
+                    this.model.pendingBattles.push({
+                        attackerUids: movingBushos.map(b => b.uid),
+                        targetProvinceId: target.id,
+                        targetClanId: targetClanId,
+                        carriedGold: halfGold,
+                        carriedRice: halfRice,
+                        sourceProvinceId: source.id,
+                        isCivilWar: true
+                    });
+                    log(`【国内戦】武将${movingBushos.length}名が${target.name}の${clanRepository.byId(targetClanId)?.name || '?'}勢力へ攻撃を開始！`, 'danger');
+                    this.mapView.render();
+                } else if (target.clanId === PLAYER_ID || source.allies.includes(target.clanId)) {
+                    source.rice -= 10; source.gold -= this.model.valGold; source.rice -= this.model.valRice;
                     // Move to own or allied territory
                     movingBushos.forEach(b => officerService.move(b, target.id));
 
@@ -13221,6 +13305,7 @@ const OFFICERS = [
                     log(`武将${movingBushos.length}名が${target.name} へ移動完了。`, 'success');
                     this.mapView.render();
                 } else {
+                    source.rice -= 10; source.gold -= this.model.valGold; source.rice -= this.model.valRice;
                     // Move attackers to target province immediately
                     movingBushos.forEach(b => officerService.move(b, target.id));
 
@@ -15209,22 +15294,22 @@ const OFFICERS = [
                 if (this.model.castleAdvisors) {
                     this.model.castleAdvisors.forEach(b => { b.wartimeActed = false; });
                 }
-                let attackers = this.model.units.filter(u => u.clanId !== this.model.targetProvince.clanId).map(u => u.busho);
-                let battleDefenders = this.model.units.filter(u => u.clanId === this.model.targetProvince.clanId).map(u => u.busho);
+                // In civil wars, defender clanId comes from explicit defenders, not province dominant
+                let defenderClanId = (this.model.explicitDefenders && this.model.explicitDefenders.length > 0)
+                    ? this.model.explicitDefenders[0].clanId
+                    : this.model.targetProvince.clanId;
+                let attackers = this.model.units.filter(u => u.clanId !== defenderClanId).map(u => u.busho);
+                let battleDefenders = this.model.units.filter(u => u.clanId === defenderClanId).map(u => u.busho);
 
                 // Non-combatants are those in targetProvince who didn't fight (exclude attackers)
-                // In civil wars, use explicitDefenders to avoid mixing factions
-                let allDefendersInProv = this.model.explicitDefenders || provinceRepository.byId(this.model.targetProvince.id).clanCommanders(this.model.targetProvince.clanId).filter(c => !attackers.includes(c));
-                // Note: battleDefenders are already in `allDefendersInProv` usually, unless they came from elsewhere?
-                // Defenders always come from targetProvince.
+                let allDefendersInProv = this.model.explicitDefenders || provinceRepository.byId(this.model.targetProvince.id).clanCommanders(defenderClanId).filter(c => !attackers.includes(c));
                 let nonCombatants = allDefendersInProv.filter(c => !battleDefenders.includes(c));
-                let defenders = [...battleDefenders, ...nonCombatants]; // Effectively all in target
+                let defenders = [...battleDefenders, ...nonCombatants];
 
                 // Determine if attacker or defender won
-                // winner is a clanId (number), 'retreat_atk'/'retreat_def' (string), 'stalemate', or null
-                let isAttackerVictory = (typeof winner === 'number' && winner !== this.model.targetProvince.clanId) || winner === 'retreat_def';
-                let isDefenderVictory = (typeof winner === 'number' && winner === this.model.targetProvince.clanId) || winner === 'retreat_atk' || winner === null;
-                let winnerFactionId = (typeof winner === 'number') ? winner : (winner === 'retreat_atk' ? this.model.targetProvince.clanId : this.model.sourceProvince.clanId);
+                let isAttackerVictory = (typeof winner === 'number' && winner !== defenderClanId) || winner === 'retreat_def';
+                let isDefenderVictory = (typeof winner === 'number' && winner === defenderClanId) || winner === 'retreat_atk' || winner === null;
+                let winnerFactionId = (typeof winner === 'number') ? winner : (winner === 'retreat_atk' ? defenderClanId : this.model.sourceProvince.clanId);
 
                 // Troop Loyalty: Victory +5 / Defeat -5 (with desertion risk)
                 allParticipants.forEach(b => {
@@ -15323,8 +15408,73 @@ const OFFICERS = [
                             officerService.changeStatus(c, 'dead');
                         }
                     });
+                } else if (this.model.isCivilWar) {
+                    // --- Civil War Victory: absorb defeated estate ---
+                    let defeatedFactionId = (this.model.explicitDefenders && this.model.explicitDefenders.length > 0)
+                        ? this.model.explicitDefenders[0].clanId : this.model.targetProvince.clanId;
+                    let daimyoFell = false;
+                    let tp = this.model.targetProvince;
+
+                    // Absorb estate
+                    let loserEstate = estateRepository.byProvinceAndClan(tp.id, defeatedFactionId);
+                    let winnerEstate = estateRepository.byProvinceAndClan(tp.id, winnerFactionId);
+                    if (winnerEstate && loserEstate) {
+                        winnerEstate.cho += loserEstate.cho;
+                        winnerEstate.commerce += loserEstate.commerce;
+                        winnerEstate.gold += loserEstate.gold + this.model.carriedGold;
+                        winnerEstate.rice += loserEstate.rice + this.model.carriedRice;
+                        winnerEstate.defense = Math.max(winnerEstate.defense, loserEstate.defense);
+                        winnerEstate.guns += loserEstate.guns;
+                        winnerEstate.horses += loserEstate.horses;
+                        winnerEstate.bows += loserEstate.bows;
+                        tp.removeEstate(defeatedFactionId);
+                    }
+
+                    // Handle defeated officers
+                    defenders.forEach(c => {
+                        if (c.soldiers > 0) {
+                            let retreatTarget = BattleLogic.findRetreatDestination({ clanId: defeatedFactionId, sourceProvinceId: tp.id }, tp.id);
+                            if (retreatTarget) {
+                                officerService.move(c, retreatTarget.id);
+                                reportLog.push(`${c.name} は${retreatTarget.name} へ敗走しました`);
+                            } else {
+                                let wasDaimyo = c.isDaimyo;
+                                if (winnerFactionId === PLAYER_ID) {
+                                    this.model.pendingCaptives.push(c);
+                                    reportLog.push(`${c.name} を捕縛しました！`);
+                                } else {
+                                    officerService.changeClan(c, winnerFactionId);
+                                }
+                                if (wasDaimyo) daimyoFell = true;
+                            }
+                        } else {
+                            let wasDaimyo = c.isDaimyo;
+                            if (winnerFactionId === PLAYER_ID) {
+                                this.model.pendingCaptives.push(c);
+                                reportLog.push(`${c.name} を捕縛しました！`);
+                            } else {
+                                officerService.changeClan(c, winnerFactionId);
+                            }
+                            if (wasDaimyo) daimyoFell = true;
+                        }
+                    });
+
+                    if (daimyoFell) {
+                        clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                    }
+
+                    attackers.filter(a => a.soldiers > 0).forEach(a => {
+                        reportLog.push(`${a.name} は${tp.name}の${clanRepository.byId(defeatedFactionId)?.name || '?'}領を接収しました`);
+                    });
+                    this.model.units.filter(u => u.clanId !== winnerFactionId && u.clanId !== defeatedFactionId).forEach(u => {
+                        if (u.busho.soldiers <= 0) officerService.changeStatus(u.busho, 'dead');
+                    });
+
+                    log(`勝利！ ${tp.name}の${clanRepository.byId(defeatedFactionId)?.name || '?'}勢力を吸収！`, 'success');
                 } else {
                     // --- Standard Conquest Victory ---
+                    let defeatedFactionId = (this.model.explicitDefenders && this.model.explicitDefenders.length > 0)
+                        ? this.model.explicitDefenders[0].clanId : this.model.targetProvince.clanId;
                     let daimyoFell = false;
                     this.model.targetProvince.clanId = winnerFactionId;
 
@@ -15653,14 +15803,21 @@ const OFFICERS = [
              * Uses power ratio + randomness to decide winner, then applies outcomes
              * using the same logic as visual battles (conquest, retreat, capture).
              */
-            instantResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false) {
+            instantResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, targetClanId = null) {
                 let tp = targetProvince;
-                let defenders = provinceRepository.byId(tp.id).clanCommanders(tp.clanId);
+                let defClanId = targetClanId || tp.clanId;
+                let defenders = provinceRepository.byId(tp.id).clanCommanders(defClanId);
 
                 // Calculate attack & defense power
                 let atkPower = attackers.reduce((s, b) => s + (b.soldiers * (b.war / 50)), 0);
                 let defPower = defenders.reduce((s, b) => s + (b.soldiers * (b.war / 50)), 0);
-                defPower += (tp.defense || 0) * 0.5; // Castle bonus
+                // Castle bonus: only dominant clan gets castle in civil war
+                if (!isCivilWar || defClanId === tp.dominantClanId) {
+                    defPower += (tp.defense || 0) * 0.5;
+                } else {
+                    let defEstate = estateRepository.byProvinceAndClan(tp.id, defClanId);
+                    defPower += (defEstate?.defense || 0) * 0.3;
+                }
 
                 // Determine winner by power ratio with randomness
                 let ratio = atkPower / Math.max(1, defPower);
@@ -15669,22 +15826,18 @@ const OFFICERS = [
 
                 let winner;
                 if (effectiveRatio > 1.2) {
-                    // Attacker wins
                     winner = attackers[0]?.clanId;
                 } else if (effectiveRatio < 0.8) {
-                    // Defender wins
-                    winner = tp.clanId;
+                    winner = defClanId;
                 } else {
-                    // Stalemate — serialize to activeWars
                     winner = 'stalemate';
                 }
 
                 // Apply casualties proportional to power difference
                 let atkCasualtyRate = Math.min(0.8, 0.1 + (defPower / Math.max(1, atkPower)) * 0.3);
                 let defCasualtyRate = Math.min(0.8, 0.1 + (atkPower / Math.max(1, defPower)) * 0.3);
-                // Winner takes fewer casualties
-                if (winner !== 'stalemate' && winner !== tp.clanId) defCasualtyRate *= 1.3;
-                if (winner !== 'stalemate' && winner === tp.clanId) atkCasualtyRate *= 1.3;
+                if (winner !== 'stalemate' && winner !== defClanId) defCasualtyRate *= 1.3;
+                if (winner !== 'stalemate' && winner === defClanId) atkCasualtyRate *= 1.3;
 
                 attackers.forEach(b => {
                     let loss = Math.floor(b.soldiers * atkCasualtyRate * (0.8 + Math.random() * 0.4));
@@ -15696,8 +15849,8 @@ const OFFICERS = [
                 });
 
                 // Apply morale changes
-                attackers.forEach(b => { let o = officerRepository.byId(b.uid); if (o) o.morale = Math.max(0, o.morale + (winner === tp.clanId ? -5 : 5)); });
-                defenders.forEach(b => { let o = officerRepository.byId(b.uid); if (o) o.morale = Math.max(0, o.morale + (winner !== tp.clanId ? -5 : 5)); });
+                attackers.forEach(b => { let o = officerRepository.byId(b.uid); if (o) o.morale = Math.max(0, o.morale + (winner === defClanId ? -5 : 5)); });
+                defenders.forEach(b => { let o = officerRepository.byId(b.uid); if (o) o.morale = Math.max(0, o.morale + (winner !== defClanId ? -5 : 5)); });
 
                 if (winner === 'stalemate') {
                     // Serialize as active war
@@ -15709,91 +15862,143 @@ const OFFICERS = [
                             type: 'inf', range: 1, move: 2, sourceProvinceId: sourceProvince.id });
                     });
                     defenders.filter(b => b.soldiers > 0).forEach(b => {
-                        units.push({ bushoUid: b.uid, clanId: tp.clanId, r: 4, c: 4, hp: b.soldiers, maxHp: b.soldiers,
+                        units.push({ bushoUid: b.uid, clanId: defClanId, r: 4, c: 4, hp: b.soldiers, maxHp: b.soldiers,
                             rice: 10, gold: 10, type: 'inf', range: 1, move: 2, sourceProvinceId: tp.id });
                     });
-                    if (units.some(u => u.clanId !== tp.clanId)) {
+                    if (units.some(u => u.clanId !== defClanId)) {
                         if (!world.activeWars) world.activeWars = [];
                         world.activeWars.push({
                             targetProvinceId: tp.id, sourceProvinceId: sourceProvince.id,
-                            units, targetClanId: tp.clanId, turn: 1,
+                            units, targetClanId: defClanId, turn: 1,
                             timePhase: 'day', weather: 'clear',
                             carriedGold, carriedRice, isCivilWar, isIkki: false,
                             castleAdvisorUids: [], advisorLastSchemeDay: {}
                         });
-                        let atkRemain = units.filter(u => u.clanId !== tp.clanId).length;
-                        let defRemain = units.filter(u => u.clanId === tp.clanId).length;
+                        let atkRemain = units.filter(u => u.clanId !== defClanId).length;
+                        let defRemain = units.filter(u => u.clanId === defClanId).length;
                         log(`【休戦】${tp.name}の戦いは次月持ち越し。(攻${atkRemain}部隊, 防${defRemain}部隊)`, 'warning');
                     }
-                } else if (winner !== tp.clanId) {
-                    // Attacker victory — conquest
+                } else if (winner !== defClanId) {
+                    // Attacker victory
                     let winnerFactionId = winner;
-                    let defeatedFactionId = tp.clanId;
-                    tp.clanId = winnerFactionId;
+                    let defeatedFactionId = defClanId;
                     let daimyoFell = false;
 
-                    defenders.forEach(c => {
-                        let pseudoUnit = { clanId: defeatedFactionId, sourceProvinceId: tp.id };
-                        let retreatTarget = BattleLogic.findRetreatDestination(pseudoUnit, tp.id);
-                        if (c.soldiers > 0 && retreatTarget) {
-                            officerService.move(c, retreatTarget.id);
-                        } else if (c.soldiers <= 0) {
-                            if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE && retreatTarget) {
-                                officerService.move(c, retreatTarget.id);
-                            } else if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE) {
-                                let wasDaimyo = c.isDaimyo;
-                                let oldDaimyo = Clan.daimyoOf(c.clanId);
-                                if (oldDaimyo) officerRepository.byId(c.uid).modRelation(oldDaimyo.uid, -40);
-                                officerService.changeClan(c, winnerFactionId);
-                                officerService.move(c, tp.id);
-                                if (wasDaimyo) daimyoFell = true;
-                            } else {
-                                officerService.changeStatus(c, 'dead');
-                            }
+                    if (isCivilWar) {
+                        // --- Civil War Victory: absorb defeated estate ---
+                        let loserEstate = estateRepository.byProvinceAndClan(tp.id, defeatedFactionId);
+                        let winnerEstate = estateRepository.byProvinceAndClan(tp.id, winnerFactionId);
+                        if (winnerEstate && loserEstate) {
+                            winnerEstate.cho += loserEstate.cho;
+                            winnerEstate.commerce += loserEstate.commerce;
+                            winnerEstate.gold += loserEstate.gold + carriedGold;
+                            winnerEstate.rice += loserEstate.rice + carriedRice;
+                            winnerEstate.defense = Math.max(winnerEstate.defense, loserEstate.defense);
+                            winnerEstate.guns += loserEstate.guns;
+                            winnerEstate.horses += loserEstate.horses;
+                            winnerEstate.bows += loserEstate.bows;
+                            tp.removeEstate(defeatedFactionId);
                         }
-                    });
 
-                    attackers.forEach(a => {
-                        if (a.soldiers <= 0) officerService.changeStatus(a, 'dead');
-                    });
-                    if (daimyoFell) clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                        defenders.forEach(c => {
+                            if (c.soldiers <= 0) {
+                                if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE) {
+                                    officerService.changeClan(c, winnerFactionId);
+                                    if (c.isDaimyo) daimyoFell = true;
+                                } else {
+                                    if (c.isDaimyo) daimyoFell = true;
+                                    officerService.changeStatus(c, 'dead');
+                                }
+                            } else {
+                                // Surviving defenders retreat to a same-clan province
+                                let retreatTarget = BattleLogic.findRetreatDestination({ clanId: defeatedFactionId, sourceProvinceId: tp.id }, tp.id);
+                                if (retreatTarget) {
+                                    officerService.move(c, retreatTarget.id);
+                                } else {
+                                    officerService.changeClan(c, winnerFactionId);
+                                    if (c.isDaimyo) daimyoFell = true;
+                                }
+                            }
+                        });
 
-                    tp.gold += carriedGold;
-                    tp.rice += carriedRice;
-                    tp.defense = Math.floor(tp.defense * 0.8);
-                    log(`【AI合戦】${tp.name}は${clanRepository.byId(winnerFactionId)?.name || '?'}に制圧されました`, 'warning');
+                        if (daimyoFell) clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                        log(`【AI国内戦】${tp.name}の${clanRepository.byId(defeatedFactionId)?.name || '?'}勢力は${clanRepository.byId(winnerFactionId)?.name || '?'}に吸収されました`, 'warning');
+                    } else {
+                        // --- Standard Conquest ---
+                        tp.clanId = winnerFactionId;
+
+                        defenders.forEach(c => {
+                            let pseudoUnit = { clanId: defeatedFactionId, sourceProvinceId: tp.id };
+                            let retreatTarget = BattleLogic.findRetreatDestination(pseudoUnit, tp.id);
+                            if (c.soldiers > 0 && retreatTarget) {
+                                officerService.move(c, retreatTarget.id);
+                            } else if (c.soldiers <= 0) {
+                                if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE && retreatTarget) {
+                                    officerService.move(c, retreatTarget.id);
+                                } else if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE) {
+                                    let wasDaimyo = c.isDaimyo;
+                                    let oldDaimyo = Clan.daimyoOf(c.clanId);
+                                    if (oldDaimyo) officerRepository.byId(c.uid).modRelation(oldDaimyo.uid, -40);
+                                    officerService.changeClan(c, winnerFactionId);
+                                    officerService.move(c, tp.id);
+                                    if (wasDaimyo) daimyoFell = true;
+                                } else {
+                                    officerService.changeStatus(c, 'dead');
+                                }
+                            }
+                        });
+
+                        attackers.forEach(a => {
+                            if (a.soldiers <= 0) officerService.changeStatus(a, 'dead');
+                        });
+                        if (daimyoFell) clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+
+                        tp.gold += carriedGold;
+                        tp.rice += carriedRice;
+                        tp.defense = Math.floor(tp.defense * 0.8);
+                        log(`【AI合戦】${tp.name}は${clanRepository.byId(winnerFactionId)?.name || '?'}に制圧されました`, 'warning');
+                    }
                 } else {
                     // Defender victory
-                    tp.defense = Math.max(0, tp.defense - attackers.length * 5);
+                    if (!isCivilWar) tp.defense = Math.max(0, tp.defense - attackers.length * 5);
                     attackers.forEach(c => {
-                        let pseudoUnit = { clanId: c.clanId, sourceProvinceId: sourceProvince.id };
-                        let returnDest = BattleLogic.findRetreatDestination(pseudoUnit, tp.id);
-                        if (c.soldiers > 0 && returnDest) {
-                            officerService.move(c, returnDest.id);
-                        } else if (c.soldiers <= 0) {
-                            if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE && returnDest) {
+                        if (!isCivilWar) {
+                            let pseudoUnit = { clanId: c.clanId, sourceProvinceId: sourceProvince.id };
+                            let returnDest = BattleLogic.findRetreatDestination(pseudoUnit, tp.id);
+                            if (c.soldiers > 0 && returnDest) {
                                 officerService.move(c, returnDest.id);
-                            } else {
-                                officerService.changeStatus(c, 'dead');
+                            } else if (c.soldiers <= 0) {
+                                if (Math.random() < CONFIG.EVENTS.RETREAT_CHANCE && returnDest) {
+                                    officerService.move(c, returnDest.id);
+                                } else {
+                                    officerService.changeStatus(c, 'dead');
+                                }
                             }
+                        } else {
+                            // Civil war defender victory: attackers stay in province but lose
+                            if (c.soldiers <= 0) officerService.changeStatus(c, 'dead');
                         }
                     });
                     defenders.forEach(c => { if (c.soldiers <= 0) officerService.changeStatus(c, 'dead'); });
-                    log(`【AI合戦】${tp.name}の攻撃は撃退されました`, 'info');
+                    let label = isCivilWar ? '【AI国内戦】' : '【AI合戦】';
+                    log(`${label}${tp.name}の攻撃は撃退されました`, 'info');
                 }
             }
 
-            process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null) {
+            process(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, explicitDefenders = null, resumeData = null, targetClanId = null) {
                 // Apply hierarchy morale bonus before combat
                 if (!resumeData) {
                     provinceRepository.byId(targetProvince.id).applyHierarchyBonuses();
                     if (sourceProvince) provinceRepository.byId(sourceProvince.id).applyHierarchyBonuses();
                 }
 
+                let defClanId = targetClanId || (resumeData ? resumeData.targetClanId : null) || targetProvince.clanId;
+
                 // AI-only battles: instant statistical resolution (no visual)
-                let isPlayerInvolved = (sourceProvince?.clanId === PLAYER_ID || targetProvince?.clanId === PLAYER_ID);
+                let isPlayerInvolved = (sourceProvince?.clanId === PLAYER_ID || targetProvince?.clanId === PLAYER_ID
+                    || attackers.some(a => a.clanId === PLAYER_ID) || defClanId === PLAYER_ID);
                 if (!isPlayerInvolved && !resumeData) {
-                    this.instantResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar);
+                    this.instantResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, targetClanId);
                     return Promise.resolve();
                 }
 
@@ -15805,9 +16010,14 @@ const OFFICERS = [
                         }, explicitDefenders);
                     } else {
                         // Player battle: full visual
+                        // For civil wars, pass defenders explicitly
+                        let civilWarDefenders = null;
+                        if (isCivilWar && defClanId) {
+                            civilWarDefenders = provinceRepository.byId(targetProvince.id).clanCommanders(defClanId);
+                        }
                         this.startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, () => {
                             resolve();
-                        }, false, explicitDefenders);
+                        }, false, civilWarDefenders || explicitDefenders);
                     }
                 });
             }
@@ -15882,7 +16092,7 @@ const OFFICERS = [
                             let warAttackers = war.units.filter(u => u.clanId !== war.targetClanId).map(u => officerRepository.byId(u.bushoUid)).filter(Boolean);
                             if (warAttackers.length > 0) {
                                 log(`【戦争再開】${targetProv.name}にて戦闘が再開（即時解決）`, 'warning');
-                                this.instantResolve(warAttackers, targetProv, war.carriedGold || 0, war.carriedRice || 0, sourceProv, war.isCivilWar || false);
+                                this.instantResolve(warAttackers, targetProv, war.carriedGold || 0, war.carriedRice || 0, sourceProv, war.isCivilWar || false, war.targetClanId || null);
                             }
                         } else {
                             log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
@@ -15893,18 +16103,21 @@ const OFFICERS = [
 
                 if (!world.pendingBattles || world.pendingBattles.length === 0) return;
 
-                // Group by target province IDs to allow joint attacks
-                let battlesByTarget = {};
+                // Group by target province + civil war type to separate normal and civil war battles
+                let battlesByKey = {};
                 for (let b of world.pendingBattles) {
-                    let tid = b.targetProvinceId;
-                    if (!battlesByTarget[tid]) battlesByTarget[tid] = [];
-                    battlesByTarget[tid].push(b);
+                    // Civil wars targeting different clans in same province are separate battles
+                    let key = b.isCivilWar ? `${b.targetProvinceId}_cw_${b.targetClanId}` : `${b.targetProvinceId}`;
+                    if (!battlesByKey[key]) battlesByKey[key] = [];
+                    battlesByKey[key].push(b);
                 }
 
-                // Resolve each target sequentially so the UI doesn't overlap
-                for (let tid in battlesByTarget) {
-                    let group = battlesByTarget[tid];
+                // Resolve each battle group sequentially
+                for (let key in battlesByKey) {
+                    let group = battlesByKey[key];
                     let targetProv = provinceRepository.byId(group[0].targetProvinceId);
+                    let isCivilWar = group[0].isCivilWar || false;
+                    let targetClanId = group[0].targetClanId || null;
 
                     // Combine attackers, gold, rice
                     let jointAttackers = [];
@@ -15920,8 +16133,9 @@ const OFFICERS = [
                     }
 
                     if (jointAttackers.length > 0) {
-                        log(`【合戦開始】${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
-                        await this.process(jointAttackers, targetProv, jointGold, jointRice, primarySource, false);
+                        let label = isCivilWar ? '【国内戦開始】' : '【合戦開始】';
+                        log(`${label}${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
+                        await this.process(jointAttackers, targetProv, jointGold, jointRice, primarySource, isCivilWar, null, null, targetClanId);
                     }
                 }
 
