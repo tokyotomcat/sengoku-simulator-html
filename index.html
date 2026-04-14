@@ -5975,6 +5975,8 @@ const OFFICERS = [
         /**
          * EstateRepository — flat array access for Estate data.
          * Estate data lives in world.estates[], indexed by estate ID.
+         * A single clan can have multiple estates in the same province
+         * (e.g. daimyo direct land + chigyō grants to officers).
          */
         class EstateRepository {
             /** @returns {Array<Estate>} All estates */
@@ -6004,9 +6006,41 @@ const OFFICERS = [
                     .filter(Boolean);
             }
 
-            /** Get specific estate by province + clan */
+            /** Get ALL estates for a clan in a province (returns array) */
+            allByProvinceAndClan(provinceId, clanId) {
+                return world.estates
+                    .map((e, i) => (e && e.provinceId === provinceId && e.clanId === clanId) ? new Estate(i) : null)
+                    .filter(Boolean);
+            }
+
+            /**
+             * Get the primary (direct) estate for a clan in a province.
+             * Prefers officerUid === null (daimyo direct land).
+             * Falls back to first found if no direct estate exists.
+             */
             byProvinceAndClan(provinceId, clanId) {
-                let idx = world.estates.findIndex(e => e && e.provinceId === provinceId && e.clanId === clanId);
+                let directIdx = -1, firstIdx = -1;
+                for (let i = 0; i < world.estates.length; i++) {
+                    let e = world.estates[i];
+                    if (e && e.provinceId === provinceId && e.clanId === clanId) {
+                        if (firstIdx < 0) firstIdx = i;
+                        if (!e.officerUid) { directIdx = i; break; }
+                    }
+                }
+                let idx = directIdx >= 0 ? directIdx : firstIdx;
+                return idx >= 0 ? new Estate(idx) : null;
+            }
+
+            /** Get all estates owned by a specific officer */
+            byOfficer(officerUid) {
+                return world.estates
+                    .map((e, i) => (e && e.officerUid === officerUid) ? new Estate(i) : null)
+                    .filter(Boolean);
+            }
+
+            /** Get estate for a specific officer in a specific province */
+            byProvinceAndOfficer(provinceId, officerUid) {
+                let idx = world.estates.findIndex(e => e && e.provinceId === provinceId && e.officerUid === officerUid);
                 return idx >= 0 ? new Estate(idx) : null;
             }
 
@@ -6017,6 +6051,7 @@ const OFFICERS = [
                     id: id,
                     provinceId: provinceId,
                     clanId: clanId,
+                    officerUid: null,  // null = daimyo direct land
                     gold: 0, rice: 0,
                     cho: 0, commerce: 0,
                     defense: 0,
@@ -6036,10 +6071,14 @@ const OFFICERS = [
                 if (world.estates[id]) world.estates[id] = null;
             }
 
-            /** Remove estate by province + clan */
+            /** Remove ALL estates for a clan in a province */
             removeByProvinceAndClan(provinceId, clanId) {
-                let idx = world.estates.findIndex(e => e && e.provinceId === provinceId && e.clanId === clanId);
-                if (idx >= 0) world.estates[idx] = null;
+                for (let i = 0; i < world.estates.length; i++) {
+                    let e = world.estates[i];
+                    if (e && e.provinceId === provinceId && e.clanId === clanId) {
+                        world.estates[i] = null;
+                    }
+                }
             }
         }
         const estateRepository = new EstateRepository();
@@ -6666,9 +6705,14 @@ const OFFICERS = [
                 return estateRepository.byProvince(this.id);
             }
 
-            /** Get estate for a specific clan */
+            /** Get the primary (direct) estate for a specific clan */
             estate(clanId) {
                 return estateRepository.byProvinceAndClan(this.id, clanId);
+            }
+
+            /** Get ALL estates for a specific clan in this province */
+            clanEstates(clanId) {
+                return estateRepository.allByProvinceAndClan(this.id, clanId);
             }
 
             /** Create a new estate for a clan in this province */
@@ -6676,26 +6720,31 @@ const OFFICERS = [
                 return estateRepository.create(this.id, clanId, estateData);
             }
 
-            /** Remove an estate from this province */
+            /** Remove ALL estates for a clan from this province */
             removeEstate(clanId) {
                 estateRepository.removeByProvinceAndClan(this.id, clanId);
             }
 
-            /** @returns {Array<number>} All clan IDs with estates in this province */
+            /** @returns {Array<number>} Unique clan IDs with estates in this province */
             get presentClanIds() {
-                return this.estates.map(e => e.clanId);
+                return [...new Set(this.estates.map(e => e.clanId))];
             }
 
             // --- Dominant clan (backward compatibility) ---
 
-            /** @returns {number|null} Dominant clan ID (largest cho) */
+            /** @returns {number|null} Dominant clan ID (largest total cho across all estates) */
             get dominantClanId() {
-                let maxCho = -1, maxId = null;
+                let choByC = {};
                 for (let e of this.estates) {
-                    let cho = e.cho || 0;
+                    let cid = e.clanId;
+                    choByC[cid] = (choByC[cid] || 0) + (e.cho || 0);
+                }
+                let maxCho = -1, maxId = null;
+                for (let [cid, cho] of Object.entries(choByC)) {
+                    let numId = Number(cid);
                     if (cho > maxCho || (cho === maxCho && maxId === null)) {
                         maxCho = cho;
-                        maxId = e.clanId;
+                        maxId = numId;
                     }
                 }
                 return maxId;
@@ -6929,7 +6978,8 @@ const OFFICERS = [
             }
         }
 
-        // --- Estate: Per-clan territory within a Province ---
+        // --- Estate: Per-officer territory within a Province ---
+        // officerUid = null means daimyo direct land (直轄地)
         class Estate {
             constructor(estateId) {
                 this._estate = world.estates[estateId];
@@ -6945,6 +6995,14 @@ const OFFICERS = [
             /** @returns {number} Clan ID */
             get clanId() { return this._estate.clanId; }
 
+            /** @returns {number|null} Officer UID (null = daimyo direct land) */
+            get officerUid() { return this._estate.officerUid || null; }
+            /** @param {number|null} val */
+            set officerUid(val) { this._estate.officerUid = val; }
+
+            /** @returns {boolean} True if this is daimyo direct land (no specific officer) */
+            get isDirect() { return !this._estate.officerUid; }
+
             /** @returns {number} Province ID */
             get provinceId() { return this._estate.provinceId; }
 
@@ -6953,6 +7011,9 @@ const OFFICERS = [
 
             /** @returns {Clan|null} Owning clan */
             get clan() { return clanRepository.byId(this.clanId); }
+
+            /** @returns {Officer|null} Controlling officer (null for direct land) */
+            get officer() { return this.officerUid ? officerRepository.byId(this.officerUid) : null; }
 
             // --- Resource Accessors ---
             get gold() { return this.data.gold || 0; }
@@ -15409,19 +15470,23 @@ const OFFICERS = [
                     let daimyoFell = false;
                     let tp = this.model.targetProvince;
 
-                    // Absorb estate
-                    let loserEstate = estateRepository.byProvinceAndClan(tp.id, defeatedFactionId);
+                    // Absorb all loser estates into winner's direct estate
+                    let loserEstates = estateRepository.allByProvinceAndClan(tp.id, defeatedFactionId);
                     let winnerEstate = estateRepository.byProvinceAndClan(tp.id, winnerFactionId);
-                    if (winnerEstate && loserEstate) {
-                        winnerEstate.cho += loserEstate.cho;
-                        winnerEstate.commerce += loserEstate.commerce;
-                        winnerEstate.gold += loserEstate.gold + this.model.carriedGold;
-                        winnerEstate.rice += loserEstate.rice + this.model.carriedRice;
-                        winnerEstate.defense = Math.max(winnerEstate.defense, loserEstate.defense);
-                        winnerEstate.guns += loserEstate.guns;
-                        winnerEstate.horses += loserEstate.horses;
-                        winnerEstate.bows += loserEstate.bows;
-                        tp.removeEstate(defeatedFactionId);
+                    if (winnerEstate && loserEstates.length > 0) {
+                        loserEstates.forEach(le => {
+                            winnerEstate.cho += le.cho;
+                            winnerEstate.commerce += le.commerce;
+                            winnerEstate.gold += le.gold;
+                            winnerEstate.rice += le.rice;
+                            winnerEstate.defense = Math.max(winnerEstate.defense, le.defense);
+                            winnerEstate.guns += le.guns;
+                            winnerEstate.horses += le.horses;
+                            winnerEstate.bows += le.bows;
+                            estateRepository.remove(le.id);
+                        });
+                        winnerEstate.gold += this.model.carriedGold;
+                        winnerEstate.rice += this.model.carriedRice;
                     }
 
                     // Handle defeated officers
@@ -15879,19 +15944,23 @@ const OFFICERS = [
                     let daimyoFell = false;
 
                     if (isCivilWar) {
-                        // --- Civil War Victory: absorb defeated estate ---
-                        let loserEstate = estateRepository.byProvinceAndClan(tp.id, defeatedFactionId);
+                        // --- Civil War Victory: absorb all defeated estates ---
+                        let loserEstates = estateRepository.allByProvinceAndClan(tp.id, defeatedFactionId);
                         let winnerEstate = estateRepository.byProvinceAndClan(tp.id, winnerFactionId);
-                        if (winnerEstate && loserEstate) {
-                            winnerEstate.cho += loserEstate.cho;
-                            winnerEstate.commerce += loserEstate.commerce;
-                            winnerEstate.gold += loserEstate.gold + carriedGold;
-                            winnerEstate.rice += loserEstate.rice + carriedRice;
-                            winnerEstate.defense = Math.max(winnerEstate.defense, loserEstate.defense);
-                            winnerEstate.guns += loserEstate.guns;
-                            winnerEstate.horses += loserEstate.horses;
-                            winnerEstate.bows += loserEstate.bows;
-                            tp.removeEstate(defeatedFactionId);
+                        if (winnerEstate && loserEstates.length > 0) {
+                            loserEstates.forEach(le => {
+                                winnerEstate.cho += le.cho;
+                                winnerEstate.commerce += le.commerce;
+                                winnerEstate.gold += le.gold;
+                                winnerEstate.rice += le.rice;
+                                winnerEstate.defense = Math.max(winnerEstate.defense, le.defense);
+                                winnerEstate.guns += le.guns;
+                                winnerEstate.horses += le.horses;
+                                winnerEstate.bows += le.bows;
+                                estateRepository.remove(le.id);
+                            });
+                            winnerEstate.gold += carriedGold;
+                            winnerEstate.rice += carriedRice;
                         }
 
                         defenders.forEach(c => {
