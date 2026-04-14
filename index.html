@@ -8595,7 +8595,8 @@ const OFFICERS = [
 
         class ProvinceInfoComponent extends Component {
             render() {
-                const { province: p, intel, commanders: cmdrs, soldiers, clanDisplayName: fName, hasSpy, vassalTag, avgMorale } = this._state;
+                const { province: p, intel, commanders: cmdrs, soldiers, clanDisplayName: fName,
+                        hasSpy, vassalTag, avgMorale, presentClans, ownEstateDetails } = this._state;
                 if (!p) { this._container.innerHTML = ''; this._container.style.display = 'none'; return; }
                 this._container.style.display = 'block';
 
@@ -8620,6 +8621,36 @@ const OFFICERS = [
                 <span>🐴馬 <b>${p.horses || 0}</b></span>
                 <span>🏹弓 <b>${p.bows || 0}</b></span>
             </div>`;
+
+                    // --- Multi-clan estate breakdown (visible at high intel) ---
+                    if (presentClans && presentClans.length > 1) {
+                        html += `<div style="margin-top:6px; border-top:1px solid #333; padding-top:4px;">
+                            <div style="font-size:0.8em; color:#888; margin-bottom:3px;">⚔ 勢力分布</div>`;
+                        presentClans.forEach(fc => {
+                            let color = fc.clanId === PLAYER_ID ? '#2ecc71' : '#e74c3c';
+                            let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
+                            html += `<div style="display:flex; justify-content:space-between; padding:1px 4px; font-size:0.8em; color:#bbb; border-left:3px solid ${color}; margin-bottom:2px; background:rgba(255,255,255,0.03);">
+                                <span style="color:${color}">${fc.clanName}</span>
+                                <span>石${fc.totalPower} <span style="color:#777">(${pct}%)</span></span>
+                            </div>`;
+                        });
+                        html += `</div>`;
+                    }
+
+                    // --- Own estate details (direct land vs officer fiefs) ---
+                    if (ownEstateDetails && ownEstateDetails.length > 1) {
+                        html += `<div style="margin-top:6px; border-top:1px solid #333; padding-top:4px;">
+                            <div style="font-size:0.8em; color:#888; margin-bottom:3px;">🏯 領地内訳</div>`;
+                        ownEstateDetails.forEach(ed => {
+                            let labelColor = ed.isDirect ? '#d4af37' : '#3498db';
+                            html += `<div style="display:flex; justify-content:space-between; padding:1px 4px; font-size:0.8em; color:#bbb; border-left:3px solid ${labelColor}; margin-bottom:2px; background:rgba(255,255,255,0.03);">
+                                <span style="color:${labelColor}">${ed.officerName}</span>
+                                <span>石${ed.power} (${ed.cho}町) 商${ed.commerce}</span>
+                            </div>`;
+                        });
+                        html += `</div>`;
+                    }
+
                 } else if (intel >= 1) {
                     const powerRank = p.power > 400000 ? '大' : p.power > 200000 ? '中' : '小';
                     const soldierRank = soldiers > 5000 ? '多' : soldiers > 2000 ? '中' : '少';
@@ -8629,6 +8660,11 @@ const OFFICERS = [
                         <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
                         <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
                     </div>`;
+
+                    // --- Multi-clan at low intel: just show count ---
+                    if (presentClans && presentClans.length > 1) {
+                        html += `<div style="margin-top:4px; font-size:0.75em; color:#777;">⚔ ${presentClans.length}勢力が混在</div>`;
+                    }
                 } else {
                     html += `<div style="color:#555; font-size:0.85em; padding:4px 0; text-align:center;">
                         🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
@@ -9838,10 +9874,36 @@ const OFFICERS = [
                         }
                     }
                 }
+                // Estate breakdown for sidebar
+                const presentClans = prov.presentClanIds.map(cid => {
+                    let clanEstates = prov.clanEstates(cid);
+                    let totalCho = clanEstates.reduce((s, e) => s + e.cho, 0);
+                    let totalPower = clanEstates.reduce((s, e) => s + e.power, 0);
+                    return {
+                        clanId: cid,
+                        clanName: clanRepository.byId(cid)?.name || '?',
+                        estateCount: clanEstates.length,
+                        totalCho, totalPower,
+                    };
+                });
+                // Detailed estate list for own province (shows officer fiefs)
+                let ownEstateDetails = null;
+                if (isOwn) {
+                    let ownEstates = prov.clanEstates(PLAYER_ID);
+                    if (ownEstates.length > 0) {
+                        ownEstateDetails = ownEstates.map(e => ({
+                            officerName: e.officerUid ? (e.officer?.name || '家臣') : '直轄',
+                            isDirect: e.isDirect,
+                            power: e.power, cho: e.cho, commerce: e.commerce,
+                            gold: e.gold, rice: e.rice, defense: e.defense,
+                        }));
+                    }
+                }
                 return {
                     province: prov, intel: world.getIntelLevel(p.id), commanders: cmdrs,
                     soldiers, clanDisplayName: clanRepository.byId(p.clanId)?.name || '?',
                     hasSpy: spyService.hasSpy(p.id), vassalTag, avgMorale,
+                    presentClans, ownEstateDetails,
                 };
             },
             /** Build enriched commanders + vassal summary for BushoListComponent */
