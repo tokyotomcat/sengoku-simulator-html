@@ -7476,6 +7476,30 @@ const OFFICERS = [
                     o.master?.id === officer.id && o.id !== officer.id
                 );
 
+                // Split estate: defectors take a share from old clan's estate in their province
+                let defectorCount = 1 + followers.length;
+                let totalOfficers = this.officers.length;
+                let splitRatio = Math.min(0.5, defectorCount / Math.max(1, totalOfficers));
+                let provId = officer.locationId;
+                if (provId != null) {
+                    let oldEstate = estateRepository.byProvinceAndClan(provId, this.id);
+                    if (oldEstate) {
+                        let splitGold = Math.floor(oldEstate.gold * splitRatio);
+                        let splitRice = Math.floor(oldEstate.rice * splitRatio);
+                        let splitCho = Math.floor(oldEstate.cho * splitRatio);
+                        let splitCommerce = Math.floor(oldEstate.commerce * splitRatio);
+                        oldEstate.gold -= splitGold;
+                        oldEstate.rice -= splitRice;
+                        oldEstate.cho -= splitCho;
+                        oldEstate.commerce -= splitCommerce;
+                        estateRepository.create(provId, newClan.id, {
+                            gold: splitGold, rice: splitRice,
+                            cho: splitCho, commerce: splitCommerce,
+                            defense: Math.floor(oldEstate.defense * splitRatio),
+                        });
+                    }
+                }
+
                 officer.isDaimyo = true;
                 officer.clan = newClan;
                 officer.master = null;
@@ -7499,18 +7523,19 @@ const OFFICERS = [
                 if (remainingBushos.length > 0 && currentDaimyo) {
                     let hasTerritory = provinceRepository.byClan(this.id).length > 0;
                     if (!hasTerritory) {
-                        let daimyoLoc = currentDaimyo.location;
-                        let rallyPoint = daimyoLoc;
-                        let daimyoProv = provinceRepository.byId(daimyoLoc);
-                        if (!daimyoProv || (daimyoProv.clanId !== this.id)) {
+                        let daimyoLocProv = currentDaimyo.location;
+                        let rallyPointId = daimyoLocProv ? daimyoLocProv.id : null;
+                        if (!daimyoLocProv || (daimyoLocProv.clanId !== this.id)) {
                             let clanProv = provinceRepository.byClan(this.id)[0];
                             let allies = clanProv ? clanProv.allies : (this.data ? this.data.allies || [] : []);
                             let alliedProv = provinceRepository.all.find(p => allies.includes(p.clanId));
-                            if (alliedProv) rallyPoint = alliedProv.id;
-                            else if (daimyoProv) rallyPoint = daimyoProv.id;
+                            if (alliedProv) rallyPointId = alliedProv.id;
+                            else if (daimyoLocProv) rallyPointId = daimyoLocProv.id;
                         }
-                        remainingBushos.forEach(b => officerService.move(b, rallyPoint));
-                        log(`${this.name} は全領土を失いましたが、残党は${provinceRepository.byId(rallyPoint)?.name || '不明'}に結集しました。`, 'warning');
+                        if (rallyPointId != null) {
+                            remainingBushos.forEach(b => officerService.move(b, rallyPointId));
+                            log(`${this.name} は全領土を失いましたが、残党は${provinceRepository.byId(rallyPointId)?.name || '不明'}に結集しました。`, 'warning');
+                        }
                     }
                 } else if (remainingBushos.length === 0) {
                     provinceRepository.byClan(this.id).forEach(p => {
@@ -10030,7 +10055,7 @@ const OFFICERS = [
                     p._isVassal = prov.clanId != null && clanRepository.byId(prov.clanId)?.isVassalOf(PLAYER_ID);
                     p._isOverlord = playerClan?.isVassalOf(prov.clanId) || false;
                     p._hasBattle = warService.hasPendingForTarget(prov.id);
-                    p._mapStats = `石${prov.power} 商${prov.commerce}`;
+                    p._mapStats = `石${prov.power} 商${prov.totalCommerce}`;
                     if (prov.clanId !== PLAYER_ID) {
                         p._intel = world.getIntelLevel(prov.id);
                         p._hasSpy = spyService.hasSpy(prov.id);
@@ -16349,10 +16374,22 @@ const OFFICERS = [
                     // Use actual province as rebel source (same province, different clanId)
                     let rebelSource = { id: p.id, clanId: newRebelFactionId, name: p.name + '(反乱軍)' };
 
-                    // Resources Split (Rebels steal some)
-                    let rebelGold = Math.floor(p.gold * 0.3);
-                    let rebelRice = Math.floor(p.rice * 0.3);
-                    p.gold -= rebelGold; p.rice -= rebelRice;
+                    // Resources & Estate Split (Rebels steal some from old estate)
+                    let oldEstate = estateRepository.byProvinceAndClan(p.id, oldFactionId);
+                    let rebelGold = 0, rebelRice = 0;
+                    if (oldEstate) {
+                        let splitRatio = Math.min(0.4, rebels.length / Math.max(1, rebels.length + loyalists.length));
+                        rebelGold = Math.floor(oldEstate.gold * splitRatio);
+                        rebelRice = Math.floor(oldEstate.rice * splitRatio);
+                        let rebelCho = Math.floor(oldEstate.cho * splitRatio);
+                        let rebelComm = Math.floor(oldEstate.commerce * splitRatio);
+                        oldEstate.gold -= rebelGold; oldEstate.rice -= rebelRice;
+                        oldEstate.cho -= rebelCho; oldEstate.commerce -= rebelComm;
+                        estateRepository.create(p.id, newRebelFactionId, {
+                            gold: 0, rice: 0, cho: rebelCho, commerce: rebelComm,
+                            defense: Math.floor(oldEstate.defense * 0.3),
+                        });
+                    }
 
                     log(`【内乱勃発】鎮圧軍${defenderList.length} 名(城 / 大名) vs 反乱軍${attackerList.length} 名(野戦)`, 'battle');
 
@@ -16365,9 +16402,29 @@ const OFFICERS = [
                     let attackerList = loyalists;
                     let defenderList = rebels;
 
+                    // Estate Split BEFORE clanId setter (which destroys all old estates)
+                    let oldEstate = estateRepository.byProvinceAndClan(p.id, oldFactionId);
+                    let splitRatio = Math.min(0.5, rebels.length / Math.max(1, rebels.length + loyalists.length));
+                    let loyalGold = 0, loyalRice = 0;
+                    let savedLoyalEstate = { gold: 0, rice: 0, cho: 0, commerce: 0, defense: 0 };
+                    if (oldEstate) {
+                        loyalGold = Math.floor(oldEstate.gold * (1 - splitRatio));
+                        loyalRice = Math.floor(oldEstate.rice * (1 - splitRatio));
+                        savedLoyalEstate = {
+                            gold: 0, rice: 0,
+                            cho: Math.floor(oldEstate.cho * (1 - splitRatio)),
+                            commerce: Math.floor(oldEstate.commerce * (1 - splitRatio)),
+                            defense: Math.floor(oldEstate.defense * (1 - splitRatio)),
+                        };
+                    }
+
                     // Flip Faction membership IMMEDIATELY to Rebels (since they hold castle)
+                    // clanId setter merges all estates into rebel estate
                     p.clanId = newRebelFactionId;
                     governor.isDaimyo = true;
+
+                    // Create loyalist estate (old faction retains a foothold)
+                    estateRepository.create(p.id, oldFactionId, savedLoyalEstate);
 
                     // Update rebel faction membership (no location change)
                     defenderList.forEach(r => {
@@ -16377,11 +16434,6 @@ const OFFICERS = [
 
                     // Loyalists keep oldFactionId and stay at p.id
                     let loyalistSource = { id: p.id, clanId: oldFactionId, name: p.name + '(鎮圧軍)' };
-
-                    // Resources Split
-                    let loyalGold = Math.floor(p.gold * 0.3);
-                    let loyalRice = Math.floor(p.rice * 0.3);
-                    p.gold -= loyalGold; p.rice -= loyalRice;
 
                     log(`【内乱勃発】反乱軍${defenderList.length} 名(城) vs 鎮圧軍${attackerList.length} 名(野戦)`, 'battle');
 
