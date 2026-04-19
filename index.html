@@ -6080,6 +6080,16 @@ const OFFICERS = [
                     }
                 }
             }
+
+            /** Remove ALL estates owned by a clan (used on clan dissolution) */
+            removeByClan(clanId) {
+                for (let i = 0; i < world.estates.length; i++) {
+                    let e = world.estates[i];
+                    if (e && e.clanId === clanId) {
+                        world.estates[i] = null;
+                    }
+                }
+            }
         }
         const estateRepository = new EstateRepository();
 
@@ -7455,6 +7465,7 @@ const OFFICERS = [
              */
             dissolve() {
                 this.releaseVassals();
+                estateRepository.removeByClan(this.id);
                 clanRepository.delete(this.id);
             }
 
@@ -8496,7 +8507,7 @@ const OFFICERS = [
                     payingProv.gold -= spy.cost;
                     spy.tick();
                     if (targetP && targetP.clanId !== spy.clanId) {
-                        targetP.civil_loyalty = Math.max(0, (targetP.civil_loyalty || 50) - 2);
+                        targetP.civilLoyalty = Math.max(0, (targetP.civilLoyalty || 50) - 2);
                     }
                     if (spy.isDiscovered()) {
                         this.removeEnemy(pid);
@@ -11603,7 +11614,7 @@ const OFFICERS = [
                                 let projectedMil = (totalSoldiers + recruitAmt) * 100;
                                 let ratio = projectedMil / projectedPop;
                                 if (ratio > 0.3) score -= 50; // High militarization penalty
-                                if (p.civil_loyalty < 40) score -= 50; // Risk of riot
+                                if (p.civilLoyalty < 40) score -= 50; // Risk of riot
                             }
 
                             // Rice Sustainability Check
@@ -11623,8 +11634,8 @@ const OFFICERS = [
                         }
 
                         // 1. Charity (Ikki Prevention)
-                        if (p.civil_loyalty < 50 && p.rice > 300) {
-                            let risk = 50 - p.civil_loyalty;
+                        if (p.civilLoyalty < 50 && p.rice > 300) {
+                            let risk = 50 - p.civilLoyalty;
                             let score = 80 + risk * 2;
                             if (p.rice < 100) score = -999;
                             submitAction('charity', score, c);
@@ -11640,8 +11651,8 @@ const OFFICERS = [
                             submitAction('farm', fScore, c);
 
                             // Kenchi (land survey)
-                            if ((p.omotedakaRitsu || 0.75) < 0.90 && p.civil_loyalty > 60) {
-                                let kScore = 40 + Math.floor((p.civil_loyalty - 60) * 1.5);
+                            if ((p.omotedakaRitsu || 0.75) < 0.90 && p.civilLoyalty > 60) {
+                                let kScore = 40 + Math.floor((p.civilLoyalty - 60) * 1.5);
                                 submitAction('kenchi', kScore, c);
                             }
 
@@ -15540,7 +15551,7 @@ const OFFICERS = [
                     tp.commerce = Math.floor(tp.commerce * 0.7);
                     tp.gold = 0;
                     tp.rice = 0;
-                    tp.civil_loyalty = 50;
+                    tp.civilLoyalty = 50;
 
                     // 一揆ユニットはダミー(clanId:-2)のため、officerService を呼ばず破棄
                     // 一揆は戦闘終了後に消散する（農民に戻る）
@@ -15718,7 +15729,7 @@ const OFFICERS = [
                     log(`一揆を鎮圧しました！`, 'success');
                     this.model.targetProvince.gold += Math.floor(this.model.carriedGold * 0.5);
                     this.model.targetProvince.rice += Math.floor(this.model.carriedRice * 0.5);
-                    this.model.targetProvince.civil_loyalty = Math.min(100, this.model.targetProvince.civil_loyalty + 20);
+                    this.model.targetProvince.civilLoyalty = Math.min(100, this.model.targetProvince.civilLoyalty + 20);
                     let casualties = Math.floor(this.model.units.filter(u => u.clanId !== this.model.targetProvince.clanId).reduce((s, u) => s + (u.maxHp - u.hp), 0));
                     this.model.targetProvince.population = Math.max(0, this.model.targetProvince.population - casualties);
 
