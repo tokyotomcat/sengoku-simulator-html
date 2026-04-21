@@ -880,6 +880,51 @@
             }
         }
 
+        .start-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            padding: 15px 10px 10px;
+            box-sizing: border-box;
+        }
+        .faction-grid {
+            flex: 1;
+            overflow-y: auto;
+            width: 100%;
+            max-width: 900px;
+            padding: 10px 0;
+        }
+        .faction-region {
+            margin-bottom: 12px;
+        }
+        .faction-region-title {
+            font-size: 0.85em;
+            color: #d4af37;
+            text-align: left;
+            padding: 4px 8px;
+            border-bottom: 1px solid rgba(212,175,55,0.3);
+            margin-bottom: 6px;
+            letter-spacing: 1px;
+        }
+        .faction-region-cards {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 0 4px;
+        }
+        .faction-card {
+            background: #34495e;
+            border: 1px solid #4a6274;
+            border-radius: 6px;
+            padding: 8px 10px;
+            cursor: pointer;
+            transition: transform 0.15s, border-color 0.15s, background 0.15s;
+            text-align: left;
+            min-width: 130px;
+            flex: 0 0 auto;
+        }
         .faction-card:hover {
             transform: scale(1.05);
             border-color: #f1c40f;
@@ -10104,21 +10149,47 @@ const OFFICERS = [
                     selectingTarget: uiState.selectingTarget,
                 };
             },
-            /** Build faction cards for MapView.renderClanSelect() */
+            /** Build faction cards for MapView.renderClanSelect() — all daimyo clans grouped by region */
             buildClanCards() {
-                const majorIds = Object.keys(MAJOR_FACTIONS).map(Number);
-                const clanCards = [];
-                majorIds.forEach(id => {
-                    const p = provinceRepository.byId(id);
-                    if (!p) return;
-                    const c = provinceRepository.byId(p.id).commanders[0];
-                    if (!c) return;
-                    clanCards.push({
-                        provinceId: p.id, provinceName: p.name,
-                        daimyoName: c.name, war: c.war, int: c.int, cha: c.cha,
+                const regionNames = {
+                    '畿内': [0,1,2,3,4,5,6,7,51],
+                    '東海': [8,9,10,11,12,21,22],
+                    '甲信': [13,23,28,17],
+                    '北陸': [29,30,31,32,33,34],
+                    '関東': [14,15,16,18,19,24,25],
+                    '奥羽': [26,27],
+                    '近畿': [20,35,36,37,43,44],
+                    '山陰山陽': [38,39,40,41,42,45,46,47,48,49,50],
+                    '四国': [53,54,55,56],
+                    '九州': [57,58,59,60,61,62,63,64,65,66],
+                };
+                const seenClans = new Set();
+                const regions = [];
+                Object.entries(regionNames).forEach(([regionName, provIds]) => {
+                    const cards = [];
+                    provIds.forEach(pid => {
+                        const p = provinceRepository.byId(pid);
+                        if (!p) return;
+                        const daimyos = p.commanders.filter(c => c.isDaimyo && !seenClans.has(c.clanId));
+                        daimyos.forEach(d => {
+                            seenClans.add(d.clanId);
+                            const clan = clanRepository.byId(d.clanId);
+                            const provCount = provinceRepository.byClan(d.clanId).length;
+                            cards.push({
+                                provinceId: p.id, provinceName: p.name,
+                                daimyoName: d.name, clanName: clan ? clan.name : d.name,
+                                war: d.war, int: d.int, cha: d.cha,
+                                provCount,
+                            });
+                        });
                     });
+                    if (cards.length > 0) {
+                        // Sort: more provinces first, then by total stat
+                        cards.sort((a, b) => (b.provCount - a.provCount) || ((b.war+b.int+b.cha) - (a.war+a.int+a.cha)));
+                        regions.push({ regionName, cards });
+                    }
                 });
-                return clanCards;
+                return regions;
             },
             /** Build faction list for DiplomacyView.showFactionSelector() */
             buildDiplomacyClans(getColor) {
@@ -10967,24 +11038,47 @@ const OFFICERS = [
         class FactionSelectComponent extends Component {
             render() {
                 this._container.innerHTML = '';
-                const { clanCards, onStartGame } = this._state;
+                const { clanCards: regions, onStartGame } = this._state;
 
-                clanCards.forEach(fc => {
-                    const div = document.createElement('div');
-                    div.className = 'faction-card';
-                    div.innerHTML = `<div class="faction-name">${fc.daimyoName}</div><div class="faction-desc">${fc.provinceName}<br>武${fc.war} 知${fc.int} 魅${fc.cha}</div>`;
-                    div.onclick = () => onStartGame(fc.provinceId);
-                    this._container.appendChild(div);
+                regions.forEach(region => {
+                    const regionDiv = document.createElement('div');
+                    regionDiv.className = 'faction-region';
+
+                    const title = document.createElement('div');
+                    title.className = 'faction-region-title';
+                    title.textContent = `▸ ${region.regionName}`;
+                    regionDiv.appendChild(title);
+
+                    const cardsDiv = document.createElement('div');
+                    cardsDiv.className = 'faction-region-cards';
+
+                    region.cards.forEach(fc => {
+                        const div = document.createElement('div');
+                        div.className = 'faction-card';
+                        const provLabel = fc.provCount > 1 ? ` (${fc.provCount}国)` : '';
+                        div.innerHTML = `<div class="faction-name">${fc.clanName}</div><div class="faction-desc">${fc.daimyoName}${provLabel}<br>武${fc.war} 知${fc.int} 魅${fc.cha}</div>`;
+                        div.onclick = () => onStartGame(fc.provinceId);
+                        cardsDiv.appendChild(div);
+                    });
+
+                    regionDiv.appendChild(cardsDiv);
+                    this._container.appendChild(regionDiv);
                 });
 
                 // Spectator Button
+                const specRegion = document.createElement('div');
+                specRegion.className = 'faction-region';
+                const specCards = document.createElement('div');
+                specCards.className = 'faction-region-cards';
                 const specDiv = document.createElement('div');
                 specDiv.className = 'faction-card';
-                specDiv.style.background = '#34495e';
+                specDiv.style.background = '#2c3e50';
                 specDiv.style.border = '1px dashed #7f8c8d';
-                specDiv.innerHTML = `<div class="faction-name" style="color:#bdc3c7">不参加</div><div class="faction-desc">観戦モード</div>`;
+                specDiv.innerHTML = `<div class="faction-name" style="color:#bdc3c7">観戦モード</div><div class="faction-desc">不参加</div>`;
                 specDiv.onclick = () => onStartGame(-1);
-                this._container.appendChild(specDiv);
+                specCards.appendChild(specDiv);
+                specRegion.appendChild(specCards);
+                this._container.appendChild(specRegion);
             }
         }
 
