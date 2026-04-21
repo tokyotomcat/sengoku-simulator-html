@@ -5853,7 +5853,7 @@ const OFFICERS = [
                 if (Math.random() >= CONFIG.EVENTS.TYPHOON_CHANCE) return;
                 let allProvs = provinceRepository.all;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.data.kawayoke || 0) / 100);
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
                 let lossRice = Math.floor(target.rice * CONFIG.EVENTS.TYPHOON_RICE_LOSS * (1 - mitigation));
                 let lossPop = Math.floor(target.population * CONFIG.EVENTS.TYPHOON_POP_LOSS * (1 - mitigation));
                 target.rice -= lossRice;
@@ -5873,7 +5873,7 @@ const OFFICERS = [
                 if (Math.random() >= CONFIG.EVENTS.EPIDEMIC_CHANCE) return;
                 let allProvs = provinceRepository.all;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.data.kawayoke || 0) / 100);
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
                 let lossPop = Math.floor(target.population * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
@@ -6838,6 +6838,12 @@ const OFFICERS = [
 
             get bows() { let e = this.dominantEstate; return e ? e.bows : 0; }
             set bows(val) { let e = this.dominantEstate; if (e) e.bows = val; }
+
+            get kawayoke() { let e = this.dominantEstate; return e ? e.kawayoke : 0; }
+            set kawayoke(val) { let e = this.dominantEstate; if (e) e.kawayoke = val; }
+
+            get hiden() { let e = this.dominantEstate; return e ? e.hiden : 0; }
+            set hiden(val) { let e = this.dominantEstate; if (e) e.hiden = val; }
 
             get omotedakaRitsu() { let e = this.dominantEstate; return e ? e.omotedakaRitsu : CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU; }
             set omotedakaRitsu(val) { let e = this.dominantEstate; if (e) e.omotedakaRitsu = val; }
@@ -11345,7 +11351,7 @@ const OFFICERS = [
                     const uniqueClanIds = new Set(provinceRepository.all.map(p => p.clanId));
                     if (uniqueClanIds.size === 1) {
                         this.model.gameOver = true;
-                        let winner = clanRepository.byId([...uniqueFactionIds][0]).name;
+                        let winner = clanRepository.byId([...uniqueClanIds][0]).name;
                         alert(`天下統一！ 勝者: ${winner} `);
                     }
                 }
