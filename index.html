@@ -11056,7 +11056,7 @@ const OFFICERS = [
                         const div = document.createElement('div');
                         div.className = 'faction-card';
                         const provLabel = fc.provCount > 1 ? ` (${fc.provCount}国)` : '';
-                        div.innerHTML = `<div class="faction-name">${fc.clanName}</div><div class="faction-desc">${fc.daimyoName}${provLabel}<br>武${fc.war} 知${fc.int} 魅${fc.cha}</div>`;
+                        div.innerHTML = `<div class="faction-name">${fc.clanName}</div><div class="faction-desc">${fc.daimyoName} <span style="color:#7f8c8d;font-size:0.9em">${fc.provinceName}</span>${provLabel}<br>武${fc.war} 知${fc.int} 魅${fc.cha}</div>`;
                         div.onclick = () => onStartGame(fc.provinceId);
                         cardsDiv.appendChild(div);
                     });
