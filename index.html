@@ -8820,15 +8820,40 @@ const OFFICERS = [
                 this._section.style.display = 'block';
                 this._container.innerHTML = '';
 
-                let daimyo = cmdrs.find(c => c.isDaimyo);
-                let roots = daimyo ? [daimyo] : cmdrs.filter(c => !c.masterUid || !cmdrs.find(m => m.uid === c.masterUid));
+                // Group commanders by clanId
+                const clanGroups = new Map();
+                cmdrs.forEach(c => {
+                    const cid = c.clanId ?? '__ronin__';
+                    if (!clanGroups.has(cid)) clanGroups.set(cid, []);
+                    clanGroups.get(cid).push(c);
+                });
 
-                const renderCard = (c, depth) => {
+                // Sort: province owner first, then by group size
+                const dominantClanId = p.clanId;
+                const sortedClans = [...clanGroups.keys()].sort((a, b) => {
+                    if (a === dominantClanId) return -1;
+                    if (b === dominantClanId) return 1;
+                    if (a === PLAYER_ID) return -1;
+                    if (b === PLAYER_ID) return 1;
+                    return (clanGroups.get(b).length - clanGroups.get(a).length);
+                });
+
+                const renderCard = (c, depth, isEnemy, clanColor) => {
                     const div = document.createElement('div');
                     div.className = 'busho-card';
+                    div.dataset.uid = c.uid;
                     if (c.acted) div.classList.add('acted');
                     if (c.uid === uiState.activeBushoUid) div.classList.add('selected');
                     if (depth > 0) div.style.paddingLeft = (8 + depth * 14) + 'px';
+
+                    // Faction color left border
+                    div.style.borderLeft = `3px solid ${clanColor}`;
+
+                    // Gray out enemy commanders
+                    if (isEnemy) {
+                        div.style.opacity = '0.6';
+                        div.style.background = 'rgba(30,30,30,0.6)';
+                    }
 
                     let badges = '';
                     if (c.isDaimyo) badges += '👑';
@@ -8839,26 +8864,46 @@ const OFFICERS = [
                     let loyColor = (c._loyalty || 0) >= 80 ? '#2ecc71' : (c._loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c';
                     let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
 
+                    // Show clan name tag for enemies
+                    let clanTag = '';
+                    if (isEnemy && c.clanId != null) {
+                        let clanName = clanRepository.byId(c.clanId)?.name || '?';
+                        clanTag = `<span style="color:${clanColor};font-size:0.75em;margin-left:4px">[${clanName}]</span>`;
+                    }
+
                     div.innerHTML = `
-                        <div class="busho-name"><span>${prefix}${c.name} ${badges}</span></div>
+                        <div class="busho-name"><span>${prefix}${c.name} ${badges}${clanTag}</span></div>
                         <div class="busho-stats">
                             <span>武${c.war}</span><span>知${c.int}</span><span>魅${c.cha}</span><span>野${c.amb || '?'}</span><span>齢${c.age || '?'}</span><span style="color:${loyColor}">忠${c._loyalty}</span>
                         </div>
                     `;
                     div.onclick = () => { if (this.onBushoSelected) this.onBushoSelected(c.uid, p); };
                     this._container.appendChild(div);
-
-                    let children = cmdrs.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
-                    children.forEach(child => renderCard(child, depth + 1));
                 };
 
-                roots.forEach(r => renderCard(r, 0));
+                sortedClans.forEach(cid => {
+                    const group = clanGroups.get(cid);
+                    const isEnemy = cid !== PLAYER_ID && cid !== '__ronin__' && cid !== dominantClanId;
+                    const clanColor = cid === '__ronin__' ? '#9e9e9e' : mapView.getClanColor(cid);
 
-                // Orphans
-                let rendered = new Set();
-                function collectRendered(c) { rendered.add(c.uid); cmdrs.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
-                roots.forEach(collectRendered);
-                cmdrs.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0));
+                    // Build hierarchy within each clan group
+                    let daimyo = group.find(c => c.isDaimyo);
+                    let roots = daimyo ? [daimyo] : group.filter(c => !c.masterUid || !group.find(m => m.uid === c.masterUid));
+
+                    const renderTree = (c, depth) => {
+                        renderCard(c, depth, isEnemy, clanColor);
+                        let children = group.filter(b => b.masterUid === c.uid && b.uid !== c.uid);
+                        children.forEach(child => renderTree(child, depth + 1));
+                    };
+
+                    roots.forEach(r => renderTree(r, 0));
+
+                    // Orphans within this clan group
+                    let rendered = new Set();
+                    function collectRendered(c) { rendered.add(c.uid); group.filter(b => b.masterUid === c.uid).forEach(collectRendered); }
+                    roots.forEach(collectRendered);
+                    group.filter(c => !rendered.has(c.uid)).forEach(c => renderCard(c, 0, isEnemy, clanColor));
+                });
 
                 // Vassal summary
                 if (vassalSummary && vassalSummary.length > 0) {
