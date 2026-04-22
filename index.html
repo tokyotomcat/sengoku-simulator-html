@@ -10213,7 +10213,8 @@ const OFFICERS = [
                     provIds.forEach(pid => {
                         const p = provinceRepository.byId(pid);
                         if (!p) return;
-                        const daimyos = p.commanders.filter(c => c.isDaimyo && !seenClans.has(c.clanId));
+                        // Use officerRepository directly to include underage daimyo (Province.commanders filters age>=15)
+                        const daimyos = officerRepository.byProvince(pid).filter(c => c.isDaimyo && c.status === 'alive' && !seenClans.has(c.clanId));
                         daimyos.forEach(d => {
                             seenClans.add(d.clanId);
                             const clan = clanRepository.byId(d.clanId);
