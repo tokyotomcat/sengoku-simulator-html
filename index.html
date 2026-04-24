@@ -6327,22 +6327,28 @@ const OFFICERS = [
                         allies: []
                     });
 
-                    // Create estates via repository
-                    if (localDaimyos.length === 1) {
-                        let cid = localDaimyos[0].clanId;
-                        if (cid) {
-                            estateRepository.create(provinceId, cid, {
-                                gold: totalGold, rice: totalRice,
-                                cho: hist.cho, commerce: hist.chomin,
-                                defense: rand(100, 50),
-                                hiden: hist.hiden || 0, kawayoke: hist.kawayoke || 0
-                            });
-                        }
-                    } else if (localDaimyos.length > 1) {
-                        let share = 1 / localDaimyos.length;
-                        localDaimyos.forEach(d => {
-                            let cid = d.clanId;
-                            if (!cid) return;
+                    // Create estates via repository — for ALL clans with officers present
+                    let presentClanIds = [...new Set(
+                        officerRepository.byProvince(provinceId)
+                            .filter(o => o.clanId != null && o.age >= 15)
+                            .map(o => o.clanId)
+                    )];
+
+                    if (presentClanIds.length === 1) {
+                        let cid = presentClanIds[0];
+                        estateRepository.create(provinceId, cid, {
+                            gold: totalGold, rice: totalRice,
+                            cho: hist.cho, commerce: hist.chomin,
+                            defense: rand(100, 50),
+                            hiden: hist.hiden || 0, kawayoke: hist.kawayoke || 0
+                        });
+                    } else if (presentClanIds.length > 1) {
+                        // Allocate shares: daimyo's clan gets a larger share if present
+                        let daimyoClanIds = new Set(localDaimyos.map(d => d.clanId).filter(Boolean));
+                        let totalWeight = presentClanIds.reduce((s, cid) => s + (daimyoClanIds.has(cid) ? 2 : 1), 0);
+                        presentClanIds.forEach(cid => {
+                            let weight = daimyoClanIds.has(cid) ? 2 : 1;
+                            let share = weight / totalWeight;
                             estateRepository.create(provinceId, cid, {
                                 gold: Math.floor(totalGold * share),
                                 rice: Math.floor(totalRice * share),
