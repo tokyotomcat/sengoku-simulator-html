@@ -1041,6 +1041,10 @@
                 <div id="sidebar-spy-overview"
                     style="display:none; border-bottom:1px solid #333; background:#1a1026; font-size:0.7em;"></div>
 
+                <!-- Estate Tabs (province-wide vs per-clan) -->
+                <div id="sidebar-estate-tabs"
+                    style="display:none; background:#1a1a2e; border-bottom:1px solid #333; padding:2px 4px 0; font-size:0.65em; overflow-x:auto; white-space:nowrap;"></div>
+
                 <!-- Selected Province Info -->
                 <div id="sidebar-province-info"
                     style="background:#1a1a2e; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
@@ -8679,50 +8683,130 @@ const OFFICERS = [
         const mailService = new MailService();
 
         class ProvinceInfoComponent extends Component {
+            constructor(containerEl) {
+                super(containerEl);
+                this._tabsEl = document.getElementById('sidebar-estate-tabs');
+                this._activeTab = 'all'; // 'all' | clanId
+            }
+
             render() {
                 const { province: p, intel, commanders: cmdrs, soldiers, clanDisplayName: fName,
                         hasSpy, vassalTag, avgMorale, presentClans, ownEstateDetails } = this._state;
-                if (!p) { this._container.innerHTML = ''; this._container.style.display = 'none'; return; }
+                if (!p) {
+                    this._container.innerHTML = ''; this._container.style.display = 'none';
+                    if (this._tabsEl) this._tabsEl.style.display = 'none';
+                    return;
+                }
                 this._container.style.display = 'block';
 
                 const isOwn = p.clanId === PLAYER_ID;
+                const multiClan = presentClans && presentClans.length > 1;
 
+                // --- Render Estate Tabs ---
+                this._renderTabs(p, intel, presentClans, multiClan, isOwn);
+
+                // --- Render Content based on active tab ---
+                let html = '';
+                if (this._activeTab === 'all') {
+                    html = this._renderProvinceAll(p, intel, cmdrs, soldiers, fName, hasSpy, vassalTag, avgMorale, presentClans, ownEstateDetails, isOwn);
+                } else {
+                    const fc = presentClans?.find(c => c.clanId === this._activeTab);
+                    if (fc) {
+                        html = this._renderClanEstate(p, intel, fc, presentClans, isOwn);
+                    } else {
+                        this._activeTab = 'all';
+                        html = this._renderProvinceAll(p, intel, cmdrs, soldiers, fName, hasSpy, vassalTag, avgMorale, presentClans, ownEstateDetails, isOwn);
+                    }
+                }
+                this._container.innerHTML = html;
+            }
+
+            _renderTabs(p, intel, presentClans, multiClan, isOwn) {
+                if (!this._tabsEl) return;
+                // Show tabs only when multiple clans present AND sufficient intel
+                if (!multiClan || intel < 1) {
+                    this._tabsEl.style.display = 'none';
+                    this._activeTab = 'all';
+                    return;
+                }
+                this._tabsEl.style.display = 'block';
+
+                const mkTab = (id, label, color, isActive) => {
+                    const bg = isActive ? 'rgba(255,255,255,0.08)' : 'transparent';
+                    const border = isActive ? color : 'transparent';
+                    const textColor = isActive ? '#fff' : '#777';
+                    return `<span data-estate-tab="${id}" style="display:inline-block; padding:3px 8px; margin-right:2px; cursor:pointer; color:${textColor}; background:${bg}; border-bottom:2px solid ${border}; border-radius:3px 3px 0 0; transition:all 0.15s;">${label}</span>`;
+                };
+
+                let tabsHtml = mkTab('all', '国全体', '#d4af37', this._activeTab === 'all');
+                presentClans.forEach(fc => {
+                    const color = mapView.getClanColor(fc.clanId);
+                    const shortName = fc.clanName.replace(/家$/, '');
+                    tabsHtml += mkTab(fc.clanId, shortName, color, this._activeTab === fc.clanId);
+                });
+                this._tabsEl.innerHTML = tabsHtml;
+
+                // Bind tab click handlers
+                this._tabsEl.querySelectorAll('[data-estate-tab]').forEach(tab => {
+                    tab.onclick = () => {
+                        const tabId = tab.dataset.estateTab;
+                        this._activeTab = tabId === 'all' ? 'all' : parseInt(tabId);
+                        this.render();
+
+                        // Fire busho list filter callback if set
+                        if (this.onTabChange) this.onTabChange(this._activeTab);
+                    };
+                });
+            }
+
+            /** Province-wide aggregate view */
+            _renderProvinceAll(p, intel, cmdrs, soldiers, fName, hasSpy, vassalTag, avgMorale, presentClans, ownEstateDetails, isOwn) {
                 let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag || ''}`;
                 if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
                 html += `</div>`;
 
                 if (intel >= 3) {
+                    // Province-wide totals (sum all estates)
+                    const totalRice = presentClans ? presentClans.reduce((s, c) => s + c.totalRice, 0) : p.rice;
+                    const totalGold = presentClans ? presentClans.reduce((s, c) => s + c.totalGold, 0) : p.gold;
+                    const totalCommerce = presentClans ? presentClans.reduce((s, c) => s + c.totalCommerce, 0) : p.commerce;
+                    const totalDefense = presentClans ? presentClans.reduce((s, c) => s + c.totalDefense, 0) : p.defense;
+                    const totalGuns = presentClans ? presentClans.reduce((s, c) => s + c.totalGuns, 0) : (p.guns || 0);
+                    const totalHorses = presentClans ? presentClans.reduce((s, c) => s + c.totalHorses, 0) : (p.horses || 0);
+                    const totalBows = presentClans ? presentClans.reduce((s, c) => s + c.totalBows, 0) : (p.bows || 0);
+                    const totalCho = presentClans ? presentClans.reduce((s, c) => s + c.totalCho, 0) : p.cho;
+
                     html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
-                <span>🌾米 <b style="color:#e67e22">${p.rice}</b></span>
-                <span>💰金 <b style="color:#f1c40f">${strKan(p.gold)}</b></span>
-                <span>🛡防 <b>${p.defense || 0}</b></span>
-                <span>📊石高 <b style="color:#d4af37">${p.power}</b> <span style="font-size:0.8em;color:#888">(耕地${p.cho}/${p.maxCho}町)</span></span>
+                <span>🌾米 <b style="color:#e67e22">${totalRice}</b></span>
+                <span>💰金 <b style="color:#f1c40f">${strKan(totalGold)}</b></span>
+                <span>🛡防 <b>${totalDefense}</b></span>
+                <span>📊石高 <b style="color:#d4af37">${p.power}</b> <span style="font-size:0.8em;color:#888">(耕地${totalCho}/${p.maxCho}町)</span></span>
                 <span>👥民 <b style="color:#3498db">${p.population}</b></span>
                 <span>😊忠 <b style="color:#2ecc71">${p.civilLoyalty}</b></span>
-                <span>🏢商 <b style="color:#f39c12">${p.commerce}</b></span>
+                <span>🏢商 <b style="color:#f39c12">${totalCommerce}</b></span>
                 <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
                 <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
-                <span>🔫砲 <b>${p.guns || 0}</b></span>
-                <span>🐴馬 <b>${p.horses || 0}</b></span>
-                <span>🏹弓 <b>${p.bows || 0}</b></span>
+                <span>🔫砲 <b>${totalGuns}</b></span>
+                <span>🐴馬 <b>${totalHorses}</b></span>
+                <span>🏹弓 <b>${totalBows}</b></span>
             </div>`;
 
-                    // --- Multi-clan estate breakdown (visible at high intel) ---
+                    // --- Multi-clan distribution summary ---
                     if (presentClans && presentClans.length > 1) {
                         html += `<div style="margin-top:6px; border-top:1px solid #333; padding-top:4px;">
                             <div style="font-size:0.8em; color:#888; margin-bottom:3px;">⚔ 勢力分布</div>`;
                         presentClans.forEach(fc => {
-                            let color = fc.clanId === PLAYER_ID ? '#2ecc71' : '#e74c3c';
+                            let color = mapView.getClanColor(fc.clanId);
                             let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
                             html += `<div style="display:flex; justify-content:space-between; padding:1px 4px; font-size:0.8em; color:#bbb; border-left:3px solid ${color}; margin-bottom:2px; background:rgba(255,255,255,0.03);">
                                 <span style="color:${color}">${fc.clanName}</span>
-                                <span>石${fc.totalPower} <span style="color:#777">(${pct}%)</span></span>
+                                <span>石${fc.totalPower} <span style="color:#777">(${pct}%)</span> ⚔${fc.soldiers}</span>
                             </div>`;
                         });
                         html += `</div>`;
                     }
 
-                    // --- Own estate details (direct land vs officer fiefs) ---
+                    // --- Own estate details (direct vs officer fiefs) ---
                     if (ownEstateDetails && ownEstateDetails.length > 1) {
                         html += `<div style="margin-top:6px; border-top:1px solid #333; padding-top:4px;">
                             <div style="font-size:0.8em; color:#888; margin-bottom:3px;">🏯 領地内訳</div>`;
@@ -8745,8 +8829,6 @@ const OFFICERS = [
                         <div>👤武将: <b>${bushoRank}</b>　🛡防御: <b>${p.defense > 150 ? '堅固' : p.defense > 100 ? '普通' : '脆弱'}</b></div>
                         <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 隣接国からの風聞</div>
                     </div>`;
-
-                    // --- Multi-clan at low intel: just show count ---
                     if (presentClans && presentClans.length > 1) {
                         html += `<div style="margin-top:4px; font-size:0.75em; color:#777;">⚔ ${presentClans.length}勢力が混在</div>`;
                     }
@@ -8755,8 +8837,69 @@ const OFFICERS = [
                         🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
                     </div>`;
                 }
+                return html;
+            }
 
-                this._container.innerHTML = html;
+            /** Per-clan estate view */
+            _renderClanEstate(p, intel, fc, presentClans, isOwn) {
+                const color = mapView.getClanColor(fc.clanId);
+                const isMyClan = fc.clanId === PLAYER_ID;
+                let vassalInfo = '';
+                const clan = clanRepository.byId(fc.clanId);
+                if (clan) {
+                    const overlord = clan.overlord;
+                    if (overlord) vassalInfo = ` <span style="font-size:0.65em; color:#888;">(${overlord.name}臣下)</span>`;
+                }
+
+                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${color}; border-left:3px solid ${color}; padding-left:6px;">${fc.clanName}${vassalInfo}</div>`;
+                html += `<div style="font-size:0.75em; color:#777; margin-bottom:4px;">${p.name}における${fc.clanName}の領地</div>`;
+
+                if (intel >= 3 || isMyClan) {
+                    let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
+                    html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
+                <span>🌾米 <b style="color:#e67e22">${fc.totalRice}</b></span>
+                <span>💰金 <b style="color:#f1c40f">${strKan(fc.totalGold)}</b></span>
+                <span>🛡防 <b>${fc.totalDefense}</b></span>
+                <span>📊石高 <b style="color:#d4af37">${fc.totalPower}</b> <span style="font-size:0.8em;color:#888">(${pct}%)</span></span>
+                <span>📐耕地 <b style="color:#8e44ad">${fc.totalCho}</b>町</span>
+                <span>🏢商 <b style="color:#f39c12">${fc.totalCommerce}</b></span>
+                <span>⚔兵 <b style="color:#e74c3c">${fc.soldiers}</b></span>
+                <span>❤兵忠 <b style="color:${fc.avgMorale >= 80 ? '#2ecc71' : fc.avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${fc.avgMorale}</b></span>
+                <span>👤武将 <b>${fc.commanderCount}</b></span>
+                <span>🔫砲 <b>${fc.totalGuns}</b></span>
+                <span>🐴馬 <b>${fc.totalHorses}</b></span>
+                <span>🏹弓 <b>${fc.totalBows}</b></span>
+            </div>`;
+
+                    // Show other clans' power comparison
+                    if (presentClans && presentClans.length > 1) {
+                        html += `<div style="margin-top:6px; border-top:1px solid #333; padding-top:4px;">
+                            <div style="font-size:0.8em; color:#888; margin-bottom:3px;">📊 勢力比較</div>`;
+                        presentClans.forEach(oc => {
+                            const ocColor = mapView.getClanColor(oc.clanId);
+                            const isCurrent = oc.clanId === fc.clanId;
+                            const opacity = isCurrent ? '1' : '0.6';
+                            let ocPct = p.totalCho > 0 ? Math.round(oc.totalCho / p.totalCho * 100) : 0;
+                            // Power bar
+                            html += `<div style="display:flex; align-items:center; gap:4px; padding:1px 4px; font-size:0.8em; color:#bbb; opacity:${opacity}; margin-bottom:2px;">
+                                <span style="color:${ocColor}; min-width:50px;">${oc.clanName}</span>
+                                <div style="flex:1; height:8px; background:#333; border-radius:3px; overflow:hidden;">
+                                    <div style="width:${ocPct}%; height:100%; background:${ocColor}; border-radius:3px;"></div>
+                                </div>
+                                <span style="font-size:0.85em; min-width:30px; text-align:right;">${ocPct}%</span>
+                            </div>`;
+                        });
+                        html += `</div>`;
+                    }
+                } else {
+                    // Low intel for enemy clan
+                    html += `<div style="color:#888; font-size:0.85em; margin-top:2px;">
+                        <div>📊石高: <b style="color:#d4af37">${fc.totalPower}</b></div>
+                        <div>👤武将: <b>${fc.commanderCount}</b></div>
+                        <div style="color:#555; font-size:0.8em; margin-top:2px;">※ 詳細情報には密偵の派遣が必要</div>
+                    </div>`;
+                }
+                return html;
             }
         }
 
@@ -10009,11 +10152,24 @@ const OFFICERS = [
                     let clanEstates = prov.clanEstates(cid);
                     let totalCho = clanEstates.reduce((s, e) => s + e.cho, 0);
                     let totalPower = clanEstates.reduce((s, e) => s + e.power, 0);
+                    let totalGold = clanEstates.reduce((s, e) => s + e.gold, 0);
+                    let totalRice = clanEstates.reduce((s, e) => s + e.rice, 0);
+                    let totalCommerce = clanEstates.reduce((s, e) => s + e.commerce, 0);
+                    let totalDefense = clanEstates.reduce((s, e) => s + e.defense, 0);
+                    let totalGuns = clanEstates.reduce((s, e) => s + (e.guns || 0), 0);
+                    let totalHorses = clanEstates.reduce((s, e) => s + (e.horses || 0), 0);
+                    let totalBows = clanEstates.reduce((s, e) => s + (e.bows || 0), 0);
+                    let clanCmdrs = prov.clanCommanders(cid);
+                    let clanSoldiers = clanCmdrs.reduce((s, c) => s + c.soldiers, 0);
+                    let clanMorale = clanCmdrs.length > 0 ? Math.round(clanCmdrs.reduce((s, c) => s + (c.morale || 0), 0) / clanCmdrs.length) : 0;
                     return {
                         clanId: cid,
                         clanName: clanRepository.byId(cid)?.name || '?',
                         estateCount: clanEstates.length,
-                        totalCho, totalPower,
+                        totalCho, totalPower, totalGold, totalRice,
+                        totalCommerce, totalDefense, totalGuns, totalHorses, totalBows,
+                        soldiers: clanSoldiers, avgMorale: clanMorale,
+                        commanderCount: clanCmdrs.length,
                     };
                 });
                 // Detailed estate list for own province (shows officer fiefs)
@@ -10521,7 +10677,30 @@ const OFFICERS = [
             }
 
             updateProvince(p, enrichedData) {
-                if (!p) { this.provinceInfo.setState({ province: null }); return; }
+                if (!p) {
+                    this.provinceInfo.setState({ province: null });
+                    return;
+                }
+                // Reset tab to 'all' when selecting a different province
+                if (!this._lastProvinceId || this._lastProvinceId !== p.id) {
+                    this.provinceInfo._activeTab = 'all';
+                    this._lastProvinceId = p.id;
+                }
+                // Connect tab change → busho list filter
+                this.provinceInfo.onTabChange = (tabId) => {
+                    this._estateFilterClanId = tabId === 'all' ? null : tabId;
+                    // Re-render busho list with filter
+                    if (this._lastCommanders) {
+                        const filtered = tabId === 'all'
+                            ? this._lastCommanders
+                            : this._lastCommanders.filter(c => (c.clan?.id ?? c.clanId) === tabId);
+                        this.bushoList.setState({
+                            province: p,
+                            commanders: filtered,
+                            vassalSummary: this._lastVassalSummary,
+                        });
+                    }
+                };
                 this.provinceInfo.setState(enrichedData);
             }
         }
