@@ -4287,7 +4287,7 @@
             { name: '武田家', leaderName: '武田信玄', location: 13, relations: [{ target: '今川家', type: 'alliance' }] },
             { name: '小笠原家', leaderName: '小笠原長時', location: 23 },
             { name: '村上家', leaderName: '村上義清', location: 23 },
-            { name: '諏訪家', leaderName: '諏訪頼重', location: 23 },
+            { name: '諏訪家', leaderName: '諏訪満隣', location: 23, relations: [{ target: '武田家', type: 'vassal' }] },
             { name: '若狭武田家', leaderName: '武田義統', location: 28 },
             { name: '上総武田家', leaderName: '真里谷信政', location: 17 },
             // --- 北陸 ---
@@ -4489,7 +4489,8 @@ const OFFICERS = [
             { name: '木曾義昌', location: 23, war: 70, int: 60, cha: 65, age: 10, amb: 38, clanName: '武田家', parentName: '木曾義康', status: 'alive', roles: ['武将'] },
             { name: '小笠原長時', location: 23, war: 65, int: 50, cha: 70, age: 36, amb: 96, clanName: '小笠原家', parentName: '小笠原長棟', status: 'alive', roles: ['武将'] },
             { name: '村上義清', location: 23, war: 88, int: 65, cha: 75, age: 49, amb: 87, clanName: '村上家', parentName: '村上顕国', status: 'alive', roles: ['武将'] },
-            { name: '諏訪頼重', location: 23, war: 60, int: 60, cha: 75, age: 34, amb: 89, clanName: '諏訪家', parentName: '諏訪頼隆', status: 'alive', roles: ['武将'] },
+            { name: '諏訪頼重', location: 23, war: 60, int: 60, cha: 75, age: 34, amb: 89, clanName: '諏訪家', parentName: '諏訪頼隆', status: 'dead', roles: ['武将'] },
+            { name: '諏訪満隣', location: 23, war: 50, int: 65, cha: 70, age: 40, amb: 50, clanName: '諏訪家', parentName: null, status: 'alive', roles: ['武将'] },
             { name: '上杉謙信', location: 33, war: 100, int: 80, cha: 85, age: 20, amb: 98, clanName: '長尾家', parentName: '長尾為景', status: 'alive', roles: ['武将', '僧侶'] },
             { name: '上杉景勝', location: 33, war: 75, int: 70, cha: 80, age: -5, amb: 57, clanName: '長尾家', parentName: '長尾政景', status: 'alive', roles: ['武将'] },
             { name: '直江兼続', location: 33, war: 80, int: 92, cha: 85, age: -10, amb: 60, clanName: '長尾家', parentName: '樋口兼豊', status: 'alive', roles: ['武将'] },
@@ -6343,11 +6344,15 @@ const OFFICERS = [
                             hiden: hist.hiden || 0, kawayoke: hist.kawayoke || 0
                         });
                     } else if (presentClanIds.length > 1) {
-                        // Allocate shares: daimyo's clan gets a larger share if present
-                        let daimyoClanIds = new Set(localDaimyos.map(d => d.clanId).filter(Boolean));
-                        let totalWeight = presentClanIds.reduce((s, cid) => s + (daimyoClanIds.has(cid) ? 2 : 1), 0);
+                        // Allocate shares based on officer count per clan
+                        // More officers = more territory, reflecting actual military presence
+                        let officerCounts = {};
+                        officerRepository.byProvince(provinceId)
+                            .filter(o => o.clanId != null && o.age >= 15)
+                            .forEach(o => { officerCounts[o.clanId] = (officerCounts[o.clanId] || 0) + 1; });
+                        let totalWeight = Object.values(officerCounts).reduce((s, c) => s + c, 0);
                         presentClanIds.forEach(cid => {
-                            let weight = daimyoClanIds.has(cid) ? 2 : 1;
+                            let weight = officerCounts[cid] || 1;
                             let share = weight / totalWeight;
                             estateRepository.create(provinceId, cid, {
                                 gold: Math.floor(totalGold * share),
