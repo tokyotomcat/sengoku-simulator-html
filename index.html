@@ -7043,6 +7043,15 @@ const OFFICERS = [
                 loserEstates.forEach(e => estateRepository.remove(e.id));
             }
 
+            /**
+             * Get estate for a specific clan in this province.
+             * @param {number} clanId
+             * @returns {Estate|null}
+             */
+            estate(clanId) {
+                return estateRepository.byProvinceAndClan(this.id, clanId);
+            }
+
             /** @returns {Clan|null} Dominant clan */
             get clan() { return clanRepository.byId(this.clanId); }
 
@@ -13811,7 +13820,7 @@ const OFFICERS = [
                     this.sidebarView.clearExecutionPanel();
                 }
                 else if (this.uiState.pendingCommand === 'hire') {
-                    let result = officerService.hire(busho, p, PLAYER_ID);
+                    let result = officerService.hire(busho, provinceRepository.byId(p.id), PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}を金 ${strKan(result.cost)}貫で召抱えました！`, 'success');
@@ -13831,7 +13840,7 @@ const OFFICERS = [
                     let isPeasant = this.uiState.recruitType === 'peasant';
                     let isWartime = officerRepository.inBattle(busho);
                     let officer = officerRepository.byId(busho.uid);
-                    let result = officer.recruit(val, isPeasant, p, isWartime);
+                    let result = officer.recruit(val, isPeasant, provinceRepository.byId(p.id), isWartime);
                     if (result.error) { alert(result.error); return; }
                     let typeLabel = isPeasant ? '農兵' : '足軽';
                     busho.acted = true;
@@ -13839,7 +13848,7 @@ const OFFICERS = [
                 }
                 else if (this.uiState.pendingCommand === 'disband') {
                     let officer = officerRepository.byId(busho.uid);
-                    let result = officer.disband(val, p);
+                    let result = officer.disband(val, provinceRepository.byId(p.id));
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 帰農${val} (人口 + ${val * 100}, 民忠回復)`, 'info');
@@ -13854,7 +13863,7 @@ const OFFICERS = [
                 }
                 else if (this.uiState.pendingCommand === 'equip') {
                     let officer = officerRepository.byId(busho.uid);
-                    let result = officer.equip(this.uiState.marketMode, val, p);
+                    let result = officer.equip(this.uiState.marketMode, val, provinceRepository.byId(p.id));
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 足軽${val}名を${result.typeLabel}隊に編成(在庫消費)`, 'trade');
@@ -13862,7 +13871,7 @@ const OFFICERS = [
                 else if (this.uiState.pendingCommand === 'market') {
                     let mode = this.uiState.marketMode || 'sell';
                     let rate = modalView.getMarketRate(busho, p, mode);
-                    let result = economyService.trade(p, mode, val, rate, PLAYER_ID);
+                    let result = economyService.trade(provinceRepository.byId(p.id), mode, val, rate, PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     if (mode === 'sell') {
@@ -13915,7 +13924,7 @@ const OFFICERS = [
                 }
                 else if (this.uiState.pendingCommand === 'train') {
                     let officer = officerRepository.byId(busho.uid);
-                    let result = officer.train(p);
+                    let result = officer.train(provinceRepository.byId(p.id));
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     log(`${busho.name}: 訓練実施(武力 / 兵忠+${result.loyaltyBonus} / 練度UP)`, 'success');
@@ -13949,14 +13958,14 @@ const OFFICERS = [
                     const p = this.uiState.currentProvince;
                     const dashProv = provinceRepository.byId(p.id);
                     this.sidebarView.updateDashboard({
-                        gold: strKan(p.estate(PLAYER_ID)?.gold || 0) + '貫',
-                        rice: (p.estate(PLAYER_ID)?.rice || 0) + '石',
+                        gold: strKan(dashProv.estate(PLAYER_ID)?.gold || 0) + '貫',
+                        rice: (dashProv.estate(PLAYER_ID)?.rice || 0) + '石',
                         soldiers: dashProv.commanders.reduce((s, c) => s + c.soldiers, 0),
                         power: dashProv.power,
                         commerce: dashProv.totalCommerce,
-                        guns: p.estate(PLAYER_ID)?.guns || 0,
-                        horses: p.estate(PLAYER_ID)?.horses || 0,
-                        bows: p.estate(PLAYER_ID)?.bows || 0,
+                        guns: dashProv.estate(PLAYER_ID)?.guns || 0,
+                        horses: dashProv.estate(PLAYER_ID)?.horses || 0,
+                        bows: dashProv.estate(PLAYER_ID)?.bows || 0,
                     });
                 }
             }
@@ -16209,7 +16218,11 @@ const OFFICERS = [
                     });
 
                     if (daimyoFell) {
-                        clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                        const defeatedClan = clanRepository.byId(defeatedFactionId);
+                        const winnerClan = clanRepository.byId(winnerFactionId);
+                        if (defeatedClan && winnerClan) {
+                            defeatedClan.handleConquest(winnerClan);
+                        }
                     }
 
                     attackers.filter(a => a.soldiers > 0).forEach(a => {
@@ -16298,7 +16311,11 @@ const OFFICERS = [
                         captured.forEach(c => reportLog.push(`${c.name} を捕縛しました！`));
                     }
                     if (daimyoFell) {
-                        clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                        const defeatedClan = clanRepository.byId(defeatedFactionId);
+                        const winnerClan = clanRepository.byId(winnerFactionId);
+                        if (defeatedClan && winnerClan) {
+                            defeatedClan.handleConquest(winnerClan);
+                        }
                     }
 
                     attackers.filter(a => a.soldiers > 0).forEach(a => {
@@ -16674,7 +16691,13 @@ const OFFICERS = [
                             }
                         });
 
-                        if (daimyoFell) clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                        if (daimyoFell) {
+                            const defeatedClan = clanRepository.byId(defeatedFactionId);
+                            const winnerClan = clanRepository.byId(winnerFactionId);
+                            if (defeatedClan && winnerClan) {
+                                defeatedClan.handleConquest(winnerClan);
+                            }
+                        }
                         log(`【AI国内戦】${tp.name}の${clanRepository.byId(defeatedFactionId)?.name || '?'}勢力は${clanRepository.byId(winnerFactionId)?.name || '?'}に吸収されました`, 'warning');
                     } else {
                         // --- Standard Conquest ---
@@ -16705,7 +16728,13 @@ const OFFICERS = [
                         attackers.forEach(a => {
                             if (a.soldiers <= 0) officerService.changeStatus(a, 'dead');
                         });
-                        if (daimyoFell) clanRepository.byId(defeatedFactionId).handleConquest(clanRepository.byId(winnerFactionId));
+                        if (daimyoFell) {
+                            const defeatedClan = clanRepository.byId(defeatedFactionId);
+                            const winnerClan = clanRepository.byId(winnerFactionId);
+                            if (defeatedClan && winnerClan) {
+                                defeatedClan.handleConquest(winnerClan);
+                            }
+                        }
 
                         tp.gold += carriedGold;
                         tp.rice += carriedRice;
