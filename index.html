@@ -6576,7 +6576,14 @@ const OFFICERS = [
              * @returns {Officer}
              */
             addOfficer(data) {
-                if (!data.uid) data.uid = 'b' + crypto.randomUUID();
+                if (!data.uid) {
+                    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                        data.uid = 'b' + crypto.randomUUID();
+                    } else {
+                        // file:// スキーム等の非セキュアコンテキスト向けの安全なフォールバックID生成
+                        data.uid = 'b' + Math.random().toString(36).substring(2, 11) + Date.now().toString(36);
+                    }
+                }
                 world.officers.push(data);
                 return new Officer(data.uid);
             }
@@ -14393,21 +14400,21 @@ const OFFICERS = [
 
             // --- Terrain ---
             getTerrainCost(terrain, weather) {
-                let cost = 1;
+                let cost = 10;
                 switch (terrain) {
-                    case 'road': cost = 0.5; break;
-                    case 'town': case 'post-town': case 'port-town': case 'temple': case 'temple-town': cost = 1; break;
-                    case 'castle': case 'castle-town': case 'village': cost = 1; break;
-                    case 'narrow-path': case 'checkpoint': case 'pass': case 'cut': cost = 1.5; break;
-                    case 'plain': case 'riverbed': case 'levee': case 'wasteland': case 'field-fort': cost = 1; break;
-                    case 'forest': case 'bamboo': cost = 2; break;
-                    case 'mountain': case 'mine': cost = 3; break;
-                    case 'swamp': cost = 4; break;
+                    case 'road': cost = 5; break;
+                    case 'town': case 'post-town': case 'port-town': case 'temple': case 'temple-town': cost = 10; break;
+                    case 'castle': case 'castle-town': case 'village': cost = 10; break;
+                    case 'narrow-path': case 'checkpoint': case 'pass': case 'cut': cost = 15; break;
+                    case 'plain': case 'riverbed': case 'levee': case 'wasteland': case 'field-fort': cost = 10; break;
+                    case 'forest': case 'bamboo': cost = 15; break;
+                    case 'mountain': case 'mine': cost = 20; break;
+                    case 'swamp': cost = 20; break;
                     case 'river': case 'dry-moat': case 'water-moat': case 'tidal-flat': cost = 99; break;
                     case 'sea': case 'lake': case 'deep-river': case 'high-mountain': case 'cliff': cost = 999; break;
-                    default: cost = 1; break;
+                    default: cost = 10; break;
                 }
-                if (weather === '雪' && cost < 99) cost += 1;
+                if (weather === '雪' && cost < 99) cost += 5;
                 return cost;
             },
 
@@ -14419,8 +14426,8 @@ const OFFICERS = [
                 if (busho.troops.cav > max) { maxType = 'cav'; max = busho.troops.cav; }
                 if (busho.troops.gun > max) { maxType = 'gun'; max = busho.troops.gun; }
 
-                let move = 2;
-                if (maxType === 'cav') move = 4;
+                let move = 20;
+                if (maxType === 'cav') move = 40;
                 let range = (maxType === 'gun') ? 3 : (maxType === 'bow') ? 2 : 1;
 
                 let peasantCount = busho.troops.peasant || 0;
@@ -14596,7 +14603,7 @@ const OFFICERS = [
                 costs.set(`${unit.r},${unit.c}`, 0);
 
                 let maxMove = unit.move;
-                if (timePhase === 'Night') maxMove = Math.max(1, maxMove - 1);
+                if (timePhase === 'Night') maxMove = Math.max(1, maxMove - 10);
 
                 while (queue.length > 0) {
                     queue.sort((a, b) => a.cost - b.cost);
