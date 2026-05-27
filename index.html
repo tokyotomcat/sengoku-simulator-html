@@ -8181,7 +8181,7 @@ const OFFICERS = [
                 est.gold -= cost;
                 province.population -= popCost;
 
-                let newRecMorale = Math.floor((province.civil_loyalty || 50) * 0.5);
+                let newRecMorale = Math.floor((province.civilLoyalty || 50) * 0.5);
                 let oldSoldiers = this.data.soldiers;
                 let oldMorale = this.data.morale || 50;
 
@@ -8197,7 +8197,7 @@ const OFFICERS = [
                 let militaryPop = totalSoldiersNew * 100;
                 let ratio = militaryPop / (province.population || 1);
                 let loyaltyDrop = Math.ceil(ratio * 15);
-                province.civil_loyalty = Math.max(0, province.civil_loyalty - loyaltyDrop);
+                province.civilLoyalty = Math.max(0, province.civilLoyalty - loyaltyDrop);
 
                 return { cost, popCost, loyaltyDrop, morale: this.data.morale };
             }
@@ -8244,7 +8244,7 @@ const OFFICERS = [
 
                 this.data.soldiers -= count;
                 province.population += count * 100;
-                province.civil_loyalty = Math.min(100, province.civil_loyalty + Math.ceil(count / 10));
+                province.civilLoyalty = Math.min(100, province.civilLoyalty + Math.ceil(count / 10));
 
                 return { refundGuns, refundHorses };
             }
@@ -12182,15 +12182,18 @@ const OFFICERS = [
 
 
                         // 1. Recruit
-                        if (currentS < cap && est.gold >= 30) {
+                        if (currentS < cap && est.gold >= 3) {
                             let score = 50 + ((1 - currentS / cap) * 100);
 
-                            // Pop & Loyalty Check
-                            let recruitAmt = Math.min(10, cap - currentS);
-                            let popCost = recruitAmt * 100;
-                            if (p.population < popCost) {
-                                score = -999; // Cannot recruit
+                            // Pop, Gold & Cap Dynamic Check (Max 100)
+                            let maxByGold = Math.floor(est.gold / 3);
+                            let maxByPop = Math.floor(p.population / 100);
+                            let recruitAmt = Math.min(100, cap - currentS, maxByGold, maxByPop);
+
+                            if (recruitAmt <= 0) {
+                                score = -999;
                             } else {
+                                let popCost = recruitAmt * 100;
                                 let projectedPop = p.population - popCost;
                                 let projectedMil = (totalSoldiers + recruitAmt) * 100;
                                 let ratio = projectedMil / projectedPop;
@@ -12199,7 +12202,7 @@ const OFFICERS = [
                             }
 
                             // Rice Sustainability Check
-                            let futureSoldiers = totalSoldiers + 10;
+                            let futureSoldiers = totalSoldiers + recruitAmt;
                             let futureDefense = Math.max(pCommanders.length * 50, Math.ceil(futureSoldiers * 0.2));
                             let futureWar = futureDefense;
                             let futureSafeRice = Math.ceil(futureSoldiers * turnsToHarvest * 1.1) + futureDefense + futureWar;
