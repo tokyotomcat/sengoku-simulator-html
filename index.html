@@ -14840,7 +14840,9 @@ const OFFICERS = [
                             enemies.forEach(target => {
                                 let d = BattleLogic.getHexDistance(unit.r, unit.c, target.r, target.c);
                                 if (d <= 3 && !target.busho.isDaimyo) {
-                                    let chance = (100 - officerRepository.byId(target.busho.uid).loyalty) + (unit.busho.int - target.busho.int);
+                                    let targetOfficer = officerRepository.byId(target.busho.uid);
+                                    let targetLoyalty = targetOfficer ? targetOfficer.loyalty : 100;
+                                    let chance = (100 - targetLoyalty) + (unit.busho.int - target.busho.int);
                                     if (chance > 40) {
                                         let bribeScore = 40 + (chance * 2) + (target.hp / 10);
                                         if (bribeScore > bestAction.score) {
@@ -15885,13 +15887,15 @@ const OFFICERS = [
 
             // --- Canonical bribe execution (shared by player, AI, advisor) ---
             _executeBribe(actor, target, logPrefix = '') {
-                let successChance = (100 - officerRepository.byId(target.busho.uid).loyalty) + (actor.int - target.busho.int);
+                let targetOfficer = officerRepository.byId(target.busho.uid);
+                let targetLoyalty = targetOfficer ? targetOfficer.loyalty : 100;
+                let successChance = (100 - targetLoyalty) + (actor.int - target.busho.int);
                 if ((Math.random() * 100) < successChance) {
                     this.view.log(`${logPrefix}${actor.name}: ${target.busho.name} の引き抜きに成功！`);
                     officerService.changeClan(target.busho, actor.clanId);
                     target.clanId = target.busho.clanId;
                     let newBoss = Clan.daimyoOf(target.busho.clanId);
-                    if (newBoss) officerRepository.byId(target.busho.uid).modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
+                    if (newBoss && targetOfficer) targetOfficer.modRelation(newBoss.uid, CONFIG.DIPLOMACY.REL_SUBORDINATE_ASSIGN);
                     target.acted = true;
                     if (!this.model.fastForward) this.view.renderUnits();
                     return true;
