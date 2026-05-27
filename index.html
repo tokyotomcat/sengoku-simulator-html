@@ -15426,7 +15426,9 @@ const OFFICERS = [
 
             // Log
             log(msg) {
-                this.battleLog.log(msg);
+                if (!this.model.fastForward) {
+                    this.battleLog.log(msg);
+                }
                 if (typeof reportLog !== 'undefined') reportLog.push(msg);
             }
 
@@ -15435,9 +15437,9 @@ const OFFICERS = [
                 if (!this.model.fastForward) {
                     this.showOverlay();
                     this.battleLog.clear(clearLog || '');
+                    this.gridRenderer.init(this.model.gridModel);
+                    this.setupTooltip();
                 }
-                this.gridRenderer.init(this.model.gridModel);
-                this.setupTooltip();
             }
 
             // Tooltip
@@ -15507,6 +15509,7 @@ const OFFICERS = [
 
             // Render advisor panel
             renderAdvisors() {
+                if (this.model.fastForward) return;
                 this.advisorPanel.setState({
                     advisors: this.model.castleAdvisors,
                     advisorLastSchemeDay: this.model.advisorLastSchemeDay,
@@ -16784,13 +16787,8 @@ const OFFICERS = [
 
                 let defClanId = targetClanId || (resumeData ? resumeData.targetClanId : null) || targetProvince.clanId;
 
-                // AI-only battles: instant statistical resolution (no visual)
-                let isPlayerInvolved = (sourceProvince?.clanId === PLAYER_ID || targetProvince?.clanId === PLAYER_ID
-                    || attackers.some(a => a.clanId === PLAYER_ID) || defClanId === PLAYER_ID);
-                if (!isPlayerInvolved && !resumeData) {
-                    this.instantResolve(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar, targetClanId);
-                    return Promise.resolve();
-                }
+                // AI-only battles: fully simulated in memory silently
+                // We let it fall through to startBattle() which will run the entire battle in memory synchronously.
 
                 return new Promise((resolve) => {
                     if (resumeData) {
@@ -16875,19 +16873,13 @@ const OFFICERS = [
                             continue;
                         }
 
-                        // Check if player is involved in this war
-                        let warPlayerInvolved = war.units.some(u => u.clanId === PLAYER_ID) || targetProv.clanId === PLAYER_ID;
+                        // Continuing war: always process through full tactical simulation
                         if (!warPlayerInvolved) {
-                            // AI-only continuing war: instant resolve
-                            let warAttackers = war.units.filter(u => u.clanId !== war.targetClanId).map(u => officerRepository.byId(u.bushoUid)).filter(Boolean);
-                            if (warAttackers.length > 0) {
-                                log(`【戦争再開】${targetProv.name}にて戦闘が再開（即時解決）`, 'warning');
-                                this.instantResolve(warAttackers, targetProv, war.carriedGold || 0, war.carriedRice || 0, sourceProv, war.isCivilWar || false, war.targetClanId || null);
-                            }
+                            log(`【戦争再開】${targetProv.name}にて戦闘が再開されます（自動シミュレーション）`, 'warning');
                         } else {
                             log(`【戦争再開】${targetProv.name}にて戦闘が再開されます (${war.turn}ターン目から)`, 'warning');
-                            await this.process([], targetProv, 0, 0, sourceProv, false, null, war);
                         }
+                        await this.process([], targetProv, 0, 0, sourceProv, false, null, war);
                     }
                 }
 
