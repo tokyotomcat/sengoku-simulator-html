@@ -17169,34 +17169,6 @@ const OFFICERS = [
                 this.view.showNextCaptive(() => this.closeBattle());
             }
 
-            handleCaptiveAction(action) {
-                let captive = this.model.pendingCaptives.shift();
-                 </style>
-
-</body>
-
-</html>get, '[AI] ');
-                        unit.acted = true;
-                        this.checkVictory();
-                        return;
-
-                    case 'loot':
-                        this._executeLoot(unit, '[AI] ');
-                        unit.acted = true;
-                        this.checkVictory();
-                        return;
-
-                    default: // wait, siege-hold, siege-move, search-*
-                        if (action.logMessage && !action.logMessage.includes('移動')) {
-                            this.view.log(action.logMessage);
-                        }
-                        unit.acted = true;
-                        if (!this.model.fastForward) this.view.renderUnits();
-                        this.checkVictory();
-                        return;
-                }
-            }
-
             /**
              * Instant statistical resolution for AI-only battles (no visual).
              * Uses power ratio + randomness to decide winner, then applies outcomes
