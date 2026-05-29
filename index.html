@@ -14975,20 +14975,73 @@ const OFFICERS = [
             },
 
             // --- Edge Spawn Position (attacker deployment from map edge) ---
-            findSpawnEdge(unitIndex, edge, grid) {
-                const maxSearchDepth = Math.max(grid.rows, grid.cols);
-                for (let depth = 0; depth < maxSearchDepth; depth++) {
-                    let r = 0, c = 0;
-                    if (edge === 'West') { c = depth; r = (unitIndex + depth) % grid.rows; }
-                    else if (edge === 'East') { c = (grid.cols - 1) - depth; r = (unitIndex + depth) % grid.rows; }
-                    else if (edge === 'North') { r = depth; c = (unitIndex + depth) % grid.cols; }
-                    else if (edge === 'South') { r = (grid.rows - 1) - depth; c = (unitIndex + depth) % grid.cols; }
+            findSpawnEdge(unitIndex, edge, grid, occupied) {
+                let baseR = Math.floor(grid.rows / 2);
+                let baseC = Math.floor(grid.cols / 2);
+                if (edge === 'West') { baseR = Math.floor(grid.rows / 2); baseC = 0; }
+                else if (edge === 'East') { baseR = Math.floor(grid.rows / 2); baseC = grid.cols - 1; }
+                else if (edge === 'North') { baseR = 0; baseC = Math.floor(grid.cols / 2); }
+                else if (edge === 'South') { baseR = grid.rows - 1; baseC = Math.floor(grid.cols / 2); }
 
-                    let cell = grid.getCell(r, c);
-                    if (cell && !BattleLogic.isImpassable(cell.terrain)) {
-                        return { r, c };
+                // Find castle
+                let castle = { r: Math.floor(grid.rows / 2), c: Math.floor(grid.cols / 2) };
+                for (let cell of grid.cells.values()) {
+                    if (cell.terrain === 'castle') { castle = { r: cell.r, c: cell.c }; break; }
+                }
+
+                // Helper for connectivity BFS
+                function hasPath(sr, sc, tr, tc, g) {
+                    let q = [{ r: sr, c: sc }];
+                    let vis = new Set([`${sr},${sc}`]);
+                    while (q.length > 0) {
+                        let curr = q.shift();
+                        if (curr.r === tr && curr.c === tc) return true;
+                        let neighbors = BattleLogic.getNeighbors(curr.r, curr.c);
+                        for (let [nr, nc] of neighbors) {
+                            let cell = g.getCell(nr, nc);
+                            if (cell && !BattleLogic.isImpassable(cell.terrain)) {
+                                let key = `${nr},${nc}`;
+                                if (!vis.has(key)) {
+                                    vis.add(key);
+                                    q.push({ r: nr, c: nc });
+                                }
+                            }
+                        }
+                    }
+                    return false;
+                }
+
+                // Collect candidates
+                let candidates = [];
+                for (let r = 0; r < grid.rows; r++) {
+                    for (let c = 0; c < grid.cols; c++) {
+                        let cell = grid.getCell(r, c);
+                        if (cell && !BattleLogic.isImpassable(cell.terrain)) {
+                            let dist = BattleLogic.getHexDistance(baseR, baseC, r, c);
+                            candidates.push({ r, c, dist });
+                        }
                     }
                 }
+
+                // Sort by distance ascending
+                candidates.sort((a, b) => a.dist - b.dist);
+
+                // Phase 1: Try to spawn on a candidate that can reach the castle
+                for (let cand of candidates) {
+                    let key = `${cand.r},${cand.c}`;
+                    if (occupied && occupied.has(key)) continue;
+                    if (hasPath(cand.r, cand.c, castle.r, castle.c, grid)) {
+                        return { r: cand.r, c: cand.c };
+                    }
+                }
+
+                // Phase 2 Fallback: Any unoccupied candidate (even if isolated)
+                for (let cand of candidates) {
+                    let key = `${cand.r},${cand.c}`;
+                    if (occupied && occupied.has(key)) continue;
+                    return { r: cand.r, c: cand.c };
+                }
+
                 // Failsafe: center of map
                 return { r: Math.floor(grid.rows / 2), c: Math.floor(grid.cols / 2) };
             },
@@ -15255,7 +15308,7 @@ const OFFICERS = [
                         pos = BattleLogic.findIkkiSpawn(i, attackers.length, castle.r, castle.c, this.grid, occupied);
                         if (!pos) return;
                     } else {
-                        pos = BattleLogic.findSpawnEdge(i, atkEdge, this.grid);
+                        pos = BattleLogic.findSpawnEdge(i, atkEdge, this.grid, occupied);
                     }
                     let u = this.createUnit(busho, busho.clanId, pos.r, pos.c);
                     u.sourceProvinceId = this.sourceProvince.id;
