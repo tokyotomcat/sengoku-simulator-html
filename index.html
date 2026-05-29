@@ -16442,126 +16442,6 @@ const OFFICERS = [
                 }
             }
 
-            handleCaptiveAction(action) {
-                let captive = this.model.pendingCaptives.shift();
-                this.view.hideCaptiveOverlay();
-
-                if (action === 'hire') {
-                    officerService.changeClan(captive, PLAYER_ID);
-                    let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
-                    if (playerDaimyo) officerRepository.byId(captive.uid).modRelation(playerDaimyo.uid, -20); // Starts with low relation
-                    officerService.move(captive, this.model.targetProvince.id);
-                    this.view.log(`【録用】${captive.name} を配下に加えました。`);
-                } else if (action === 'release') {
-                    officerService.changeClan(captive, null); // Ronin
-                    officerService.move(captive, this.model.targetProvince.id);
-                    this.view.log(`【解放】${captive.name} を野に放ちました。`);
-                } else if (action === 'execute') {
-                    officerService.changeStatus(captive, 'dead');
-                    this.view.log(`【処断】${captive.name} を斬首しました。`);
-                }
-
-                this.showNextCaptive();
-            }
-
-            closeBattle() {
-                if (this.model.castleAdvisors) {
-                    this.model.castleAdvisors.forEach(b => { b.wartimeActed = false; });
-                    this.model.castleAdvisors = [];
-                }
-                this.view.closeBattle();
-                if (this.model.onComplete) this.model.onComplete();
-            }
-            // Castle advisor performs scheme (bribery)
-            advisorScheme(advisorUid) {
-                let advisor = this.model.castleAdvisors.find(a => a.uid === advisorUid);
-                if (!advisor) return;
-
-                let lastDay = this.model.advisorLastSchemeDay[advisor.uid] || 0;
-                if ((this.model.dayCount - lastDay) < 1) {
-                    this.view.log(`${advisor.name}: 本日は既に計略を実行済みです`);
-                    return;
-                }
-
-                let cost = 20;
-                let goldSource = this._findSchemeGoldSource(advisor, cost);
-                if (!goldSource) {
-                    this.view.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
-                    return;
-                }
-
-                let enemyUnits = this.model.units.filter(u => u.hp > 0 && this.model.isEnemy(advisor.clanId, u.clanId));
-                if (enemyUnits.length === 0) {
-                    this.view.log(`${advisor.name}: 敵兵がいません`);
-                    return;
-                }
-
-                let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
-                goldSource.gold -= cost;
-                this.model.advisorLastSchemeDay[advisor.uid] = this.model.dayCount;
-                this._executeAdvisorScheme(advisor, target);
-                this.view.renderAdvisors();
-            }
-
-            _findSchemeGoldSource(advisor, cost) {
-                let isDefSide = advisor.clanId === this.model.targetProvince.clanId;
-                if (isDefSide) {
-                    return this.model.targetProvince.gold >= cost ? this.model.targetProvince : null;
-                }
-                return this.model.units.find(u => u.clanId === advisor.clanId && u.gold >= cost) || null;
-            }
-
-            _executeAdvisorScheme(advisor, target) {
-                let chance = (advisor.int * 0.5) / (target.busho.cha + 50) * 100;
-                chance = Math.min(50, Math.max(2, chance));
-                if (Math.random() * 100 < chance) {
-                    this.view.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
-                    officerService.changeClan(target.busho, advisor.clanId);
-                    target.clanId = target.busho.clanId;
-                    if (!this.model.fastForward) this.view.renderUnits();
-                    return true;
-                } else {
-                    this.view.log(`❌ ${advisor.name}の調略失敗...`);
-                    return false;
-                }
-            }
-
-            aiAction(unit) {
-                const action = BattleLogic.decideAction(unit, {
-                    units: this.model.units,
-                    grid: this.model.grid,
-                    weather: this.model.weather,
-                    timePhase: this.model.timePhase,
-                    targetProvince: this.model.targetProvince
-                });
-
-                // Apply movement
-                if (action.r !== unit.r || action.c !== unit.c) {
-                    unit.r = action.r;
-                    unit.c = action.c;
-                    if (action.logMessage) this.view.log(action.logMessage);
-                }
-
-                // Execute action
-                switch (action.type) {
-                    case 'attack':
-                        if (!this.model.fastForward) this.view.renderUnits();
-                        this.delayCall(() => this.executeAttack(unit, action.target), 300);
-                        return;
-
-                    case 'bribe':
-                        unit.gold -= 20;
-                        this._executeBribe(unit.busho, action.target, '[AI] ');
-                        break;
-                    case 'loot':
-                        this._executeLoot(unit, '[AI] ');
-                        break;
-                }
-                unit.acted = true;
-                if (!this.model.fastForward) this.view.renderUnits();
-                this.delayCall(() => this.nextUnit(), 300);
-            }
-
             _actionLoot(u) {
                 this._executeLoot(u);
                 u.acted = true;
@@ -17167,6 +17047,126 @@ const OFFICERS = [
 
             showNextCaptive() {
                 this.view.showNextCaptive(() => this.closeBattle());
+            }
+
+            handleCaptiveAction(action) {
+                let captive = this.model.pendingCaptives.shift();
+                this.view.hideCaptiveOverlay();
+
+                if (action === 'hire') {
+                    officerService.changeClan(captive, PLAYER_ID);
+                    let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
+                    if (playerDaimyo) officerRepository.byId(captive.uid).modRelation(playerDaimyo.uid, -20); // Starts with low relation
+                    officerService.move(captive, this.model.targetProvince.id);
+                    this.view.log(`【録用】${captive.name} を配下に加えました。`);
+                } else if (action === 'release') {
+                    officerService.changeClan(captive, null); // Ronin
+                    officerService.move(captive, this.model.targetProvince.id);
+                    this.view.log(`【解放】${captive.name} を野に放ちました。`);
+                } else if (action === 'execute') {
+                    officerService.changeStatus(captive, 'dead');
+                    this.view.log(`【処断】${captive.name} を斬首しました。`);
+                }
+
+                this.showNextCaptive();
+            }
+
+            closeBattle() {
+                if (this.model.castleAdvisors) {
+                    this.model.castleAdvisors.forEach(b => { b.wartimeActed = false; });
+                    this.model.castleAdvisors = [];
+                }
+                this.view.closeBattle();
+                if (this.model.onComplete) this.model.onComplete();
+            }
+            // Castle advisor performs scheme (bribery)
+            advisorScheme(advisorUid) {
+                let advisor = this.model.castleAdvisors.find(a => a.uid === advisorUid);
+                if (!advisor) return;
+
+                let lastDay = this.model.advisorLastSchemeDay[advisor.uid] || 0;
+                if ((this.model.dayCount - lastDay) < 1) {
+                    this.view.log(`${advisor.name}: 本日は既に計略を実行済みです`);
+                    return;
+                }
+
+                let cost = 20;
+                let goldSource = this._findSchemeGoldSource(advisor, cost);
+                if (!goldSource) {
+                    this.view.log(`${advisor.name}: 軍資金が不足しています (金${cost}必要)`);
+                    return;
+                }
+
+                let enemyUnits = this.model.units.filter(u => u.hp > 0 && this.model.isEnemy(advisor.clanId, u.clanId));
+                if (enemyUnits.length === 0) {
+                    this.view.log(`${advisor.name}: 敵兵がいません`);
+                    return;
+                }
+
+                let target = enemyUnits[Math.floor(Math.random() * enemyUnits.length)];
+                goldSource.gold -= cost;
+                this.model.advisorLastSchemeDay[advisor.uid] = this.model.dayCount;
+                this._executeAdvisorScheme(advisor, target);
+                this.view.renderAdvisors();
+            }
+
+            _findSchemeGoldSource(advisor, cost) {
+                let isDefSide = advisor.clanId === this.model.targetProvince.clanId;
+                if (isDefSide) {
+                    return this.model.targetProvince.gold >= cost ? this.model.targetProvince : null;
+                }
+                return this.model.units.find(u => u.clanId === advisor.clanId && u.gold >= cost) || null;
+            }
+
+            _executeAdvisorScheme(advisor, target) {
+                let chance = (advisor.int * 0.5) / (target.busho.cha + 50) * 100;
+                chance = Math.min(50, Math.max(2, chance));
+                if (Math.random() * 100 < chance) {
+                    this.view.log(`🎉 ${advisor.name}の調略成功！ ${target.busho.name} が寝返りました！`);
+                    officerService.changeClan(target.busho, advisor.clanId);
+                    target.clanId = target.busho.clanId;
+                    if (!this.model.fastForward) this.view.renderUnits();
+                    return true;
+                } else {
+                    this.view.log(`❌ ${advisor.name}の調略失敗...`);
+                    return false;
+                }
+            }
+
+            aiAction(unit) {
+                const action = BattleLogic.decideAction(unit, {
+                    units: this.model.units,
+                    grid: this.model.grid,
+                    weather: this.model.weather,
+                    timePhase: this.model.timePhase,
+                    targetProvince: this.model.targetProvince
+                });
+
+                // Apply movement
+                if (action.r !== unit.r || action.c !== unit.c) {
+                    unit.r = action.r;
+                    unit.c = action.c;
+                    if (action.logMessage) this.view.log(action.logMessage);
+                }
+
+                // Execute action
+                switch (action.type) {
+                    case 'attack':
+                        if (!this.model.fastForward) this.view.renderUnits();
+                        this.delayCall(() => this.executeAttack(unit, action.target), 300);
+                        return;
+
+                    case 'bribe':
+                        unit.gold -= 20;
+                        this._executeBribe(unit.busho, action.target, '[AI] ');
+                        break;
+                    case 'loot':
+                        this._executeLoot(unit, '[AI] ');
+                        break;
+                }
+                unit.acted = true;
+                if (!this.model.fastForward) this.view.renderUnits();
+                this.delayCall(() => this.nextUnit(), 300);
             }
 
             /**
