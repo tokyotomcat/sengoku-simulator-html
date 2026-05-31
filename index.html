@@ -984,263 +984,7 @@
 </head>
 
 <body onload="world.initGame()">
-    <div id="start-screen" class="start-screen">
-        <h1>戦国時代シミュレーション: 勢力選択</h1>
-        <div style="color:#bdc3c7;">操作する大名を選択してください</div>
-        <div id="faction-grid" class="faction-grid"></div>
-    </div>
-
-    <div id="game-container" style="display:none;">
-        <!-- Resource totals (hidden, kept for JS references) -->
-        <div style="display:none;">
-            <span id="total-gold">0</span>
-            <span id="total-rice">0</span>
-            <span id="total-soldiers">0</span>
-        </div>
-
-        <div style="display:flex; flex:1; min-height:0; gap:0; position:relative;">
-            <!-- Left Panel: Map + Log -->
-            <div id="left-panel" style="flex:1; min-width:0; display:flex; flex-direction:column;">
-                <!-- Map (takes all remaining space) -->
-                <div id="map-container" style="flex:1; min-width:0; min-height:0;">
-                    <div id="map-grid"></div>
-                </div>
-
-                <!-- Log Area (below map, inside left panel) -->
-                <div id="log-area" style="height:150px; margin:0; flex-shrink:0; border-top:1px solid #333;">
-            </div>
-            </div> <!-- /left-panel -->
-
-            <!-- Busho Detail Popup (left of sidebar) -->
-            <div id="busho-popup-panel"
-                style="display:none; position:absolute; right:282px; top:0; bottom:0; width:260px;
-                       background:rgba(20,20,40,0.97); border-left:1px solid #444; border-right:1px solid #555;
-                       z-index:50; overflow-y:auto; padding:8px 10px; font-size:0.75em; color:#ccc;
-                       box-shadow:-4px 0 15px rgba(0,0,0,0.5);"></div>
-
-            <!-- Right Sidebar -->
-            <div id="sidebar"
-                style="width:280px; display:flex; flex-direction:column; flex-shrink:0; background:#1e1e1e; border-left:1px solid #333;">
-                <div class="season-display" id="season-display"
-                    style="padding:3px 8px; font-size:0.85em; margin:0; text-align:center; border-bottom:1px solid #333;">
-                    1550年 1月</div>
-
-                <!-- Spy Overview (collapsible) -->
-                <div id="sidebar-spy-overview"
-                    style="display:none; border-bottom:1px solid #333; background:#1a1026; font-size:0.7em;"></div>
-
-                <!-- Estate Tabs (province-wide vs per-clan) -->
-                <div id="sidebar-estate-tabs"
-                    style="display:none; background:#1a1a2e; border-bottom:1px solid #333; padding:2px 4px 0; font-size:0.65em; overflow-x:auto; white-space:nowrap;"></div>
-
-                <!-- Selected Province Info -->
-                <div id="sidebar-province-info"
-                    style="background:#1a1a2e; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
-                </div>
-
-                <!-- Busho List (appears when player province selected) -->
-                <div id="sidebar-busho-section" style="display:none; border-bottom:1px solid #333;">
-                    <div style="padding:2px 6px; font-size:0.75em; font-weight:bold; color:#d4af37; background:#222;">
-                        所在武将 (<span id="sidebar-busho-count">0</span>)</div>
-                    <div id="sidebar-busho-list" style="max-height:150px; overflow-y:auto; padding:2px;"></div>
-                </div>
-
-                <!-- Busho Detail (appears when busho selected) -->
-                <div id="sidebar-busho-detail"
-                    style="display:none; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; color:#ccc; background:#1a1a2e;">
-                </div>
-
-                <!-- Command Area (appears when busho selected) -->
-                <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
-                    <div id="sidebar-tab-bar"></div>
-                    <div id="sidebar-cmd-area" style="padding:4px;"></div>
-                </div>
-
-                <!-- Action Execution Panel -->
-                <div id="sidebar-action-area"
-                    style="display:none; background:#202020; padding:4px 6px; border-bottom:1px solid #333; font-size:0.75em;">
-                </div>
-
-                <!-- Spacer to push buttons to bottom -->
-                <div style="flex:1;"></div>
-
-                <!-- Bottom Controls -->
-                <div id="sidebar-bottom-controls" style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;"></div>
-            </div> <!-- /sidebar -->
-        </div> <!-- /flex row -->
-    </div> <!-- /game-container -->
-
-    <div id="modal-overlay">
-        <div id="modal-content">
-            <h3 id="modal-title" style="margin:0; color:#f1c40f;">国情報</h3>
-            <div class="province-stats" id="province-stats"
-                style="background:#222; padding:5px; margin-bottom:10px; text-align:left;"></div>
-
-            <div class="modal-layout">
-                <div class="right-panel" style="flex:1;">
-                    <div style="font-size:0.8em; color:#aaa;">武将を選択して命令</div>
-                    <div id="busho-container"></div>
-                </div>
-
-                <div class="left-panel" id="command-area" style="display:none; flex:1;">
-                    <div id="selected-busho-name" style="color:#f1c40f; font-weight:bold; margin-bottom:5px;"></div>
-
-                    <div id="cmd-own">
-                        <button class="modal-menu-btn" data-cmd="move">⚔️ 出陣/移動</button>
-                        <button class="modal-menu-btn" data-cmd="recruit">🛡️ 徴兵</button>
-                        <button class="modal-menu-btn" data-cmd="equip">🔫 兵装購入</button>
-                        <button class="modal-menu-btn" data-cmd="market">⚖️ 売買 (米)</button>
-                        <button class="modal-menu-btn" data-cmd="farm">🌾 開墾 (耕地拡張)</button>
-                        <button class="modal-menu-btn" data-cmd="yield">🌱 農法改良 (反収向上)</button>
-                        <button class="modal-menu-btn" data-cmd="kenchi">📏 検地 (税収↑)</button>
-                        <button class="modal-menu-btn" data-cmd="commerce">💰 商業 (商値)</button>
-                        <button class="modal-menu-btn" data-cmd="fortify">🏳 普請 (防御)</button>
-                        <button class="modal-menu-btn" style="background:#e67e22;" data-cmd="charity">🍙
-                            施し (民忠)</button>
-                        <button class="modal-menu-btn" data-cmd="train">🏋️ 訓練</button>
-                        <button class="modal-menu-btn" style="background:#f39c12;" data-cmd="reward">🎁 恩賞
-                            (忠誠)</button>
-                    </div>
-                    <div id="cmd-enemy">
-                        <button class="modal-menu-btn" style="background:#8e44ad;" data-cmd="bribe">🤫
-                            引抜工作</button>
-                        <button class="modal-menu-btn" style="background:#27ae60;" data-cmd="alliance">🤝
-                            同盟打診</button>
-                    </div>
-                </div>
-            </div>
-
-            <div id="action-area">
-                <div id="action-msg" style="color:#f1c40f; margin-bottom:5px;"></div>
-
-                <div id="slider-block">
-                    <div class="preset-btn-container">
-                        <button class="preset-btn" data-preset="0.1">10%</button>
-                        <button class="preset-btn" data-preset="0.5">50%</button>
-                        <button class="preset-btn" data-preset="1.0">Max</button>
-                    </div>
-                    <div class="slider-val-disp" id="slider-val">0</div>
-                    <input type="range" id="amount-slider" min="1" max="100"
-                        oninput="document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value">
-                    <button class="modal-menu-btn" style="background:#e74c3c; margin-top:5px;"
-                        data-static-action="execute">実行</button>
-                </div>
-
-                <div id="move-block" style="display:none;">
-                    <div style="font-size:0.8em; font-weight:bold;">1. 追従武将</div>
-                    <div id="follower-list"
-                        style="max-height:80px; overflow-y:auto; background:#222; padding:5px; margin-bottom:5px;">
-                    </div>
-                    <div style="font-size:0.8em; font-weight:bold;">2. 輸送 (米10消費)</div>
-                    <div>金: <span id="ms-gold-val" class="slider-val-disp">0</span> <input type="range" id="ms-gold"
-                            min="0"
-                            oninput="document.getElementById('ms-gold-val').innerText=document.getElementById('ms-gold').value; document.getElementById('ms-rice-val').innerText=document.getElementById('ms-rice').value">
-                    </div>
-                    <div>米: <span id="ms-rice-val" class="slider-val-disp">0</span> <input type="range" id="ms-rice"
-                            min="0"
-                            oninput="document.getElementById('ms-gold-val').innerText=document.getElementById('ms-gold').value; document.getElementById('ms-rice-val').innerText=document.getElementById('ms-rice').value">
-                    </div>
-                    <button class="modal-menu-btn" style="background:#e74c3c; margin-top:10px;"
-                        data-static-action="move">ターゲット選択へ</button>
-                </div>
-            </div>
-
-            <button class="modal-menu-btn btn-cancel" data-static-action="modal-close">閉じる</button>
-        </div>
-    </div>
-
-
-    <div class="overlay" id="mailbox-list-overlay"
-        style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); justify-content: center; align-items: center; z-index: 2500; display: none;">
-        <div class="modal" id="mailbox-list-modal"
-            style="width: 800px; max-width: 95vw; height: 500px; max-height: 95vh; display: flex; flex-direction: row; padding: 0; overflow: hidden; background: #2d2d2d; border: 1px solid #555; box-sizing: border-box;">
-
-            <!-- Left Pane: Mail List -->
-            <div
-                style="width: 35%; border-right: 1px solid #444; display: flex; flex-direction: column; background: #222;">
-                <div
-                    style="padding: 15px; background: linear-gradient(to right, #333, #222); border-bottom: 1px solid #444; font-weight: bold; color: #f1c40f; font-size: 1.2em; text-align: center;">
-                    受信箱
-                </div>
-                <div id="mailbox-list-container"
-                    style="flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
-                    <!-- List items injected here via JS -->
-                </div>
-            </div>
-
-            <!-- Right Pane: Mail Details -->
-            <div style="width: 65%; display: flex; flex-direction: column; background: #2d2d2d;">
-                <div
-                    style="padding: 15px; background: linear-gradient(to left, #333, #222); border-bottom: 1px solid #444; display: flex; justify-content: space-between; align-items: center;">
-                    <span id="mailbox-detail-title"
-                        style="font-weight: bold; color: #ecf0f1; font-size: 1.2em;">書状を選択してください</span>
-                    <button data-static-action="mailbox-close"
-                        style="background: none; border: none; color: #777; font-size: 1.5em; cursor: pointer; line-height: 1;">×</button>
-                </div>
-
-                <div id="mailbox-detail-body"
-                    style="flex: 1; padding: 20px; font-size: 1.1em; line-height: 1.6; overflow-y: auto; color: #bdc3c7;">
-                    <!-- Mail description injected here -->
-                </div>
-
-                <div id="mailbox-detail-actions"
-                    style="padding: 15px; border-top: 1px solid #444; background: #252525; display: flex; justify-content: flex-end; gap: 10px; min-height: 60px;">
-                    <!-- Action buttons injected here -->
-                </div>
-            </div>
-
-        </div>
-    </div>
-
-    <div id="report-overlay" style="display:none;"></div>
-
-    <!-- Battle Result Overlay -->
-    <div id="battle-result-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2100; justify-content:center; align-items:center; flex-direction:column;"></div>
-
-    <!-- Captive Resolution Overlay -->
-    <div id="captive-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2200; justify-content:center; align-items:center; flex-direction:column;"></div>
-
-    <!-- Battle Overlay -->
-    <div id="battle-overlay">
-        <div id="battle-header">
-            <div><span id="b-title-atk">攻撃軍</span> vs <span id="b-title-def">防衛軍</span></div>
-            <div>Turn: <span id="b-turn">1</span></div>
-        </div>
-        <div id="battle-stage">
-            <!-- Hex Grid Container -->
-            <div id="hex-grid" style="position: absolute; top:20px; left:20px;"></div>
-        </div>
-        <div id="battle-ui">
-            <div class="b-panel" style="width: 200px;">
-                <div id="b-unit-info">選択中: なし</div>
-                <div id="b-unit-stats" style="font-size:0.8em; color:#bdc3c7;"></div>
-            </div>
-            <div class="b-panel" style="width: 150px; display:flex; gap:5px; flex-direction:row; flex-wrap:wrap;">
-                <button id="btn-move" class="b-btn" style="flex:1;" data-battle-action="move" disabled>移動</button>
-                <button id="btn-atk" class="b-btn" style="flex:1; background:#c0392b;" data-battle-action="attack"
-                    disabled>攻撃</button>
-                <button id="btn-loot" class="b-btn" style="flex:1; background:#d35400;" data-battle-action="loot"
-                    disabled>略奪</button>
-                <button id="btn-retreat" class="b-btn" style="flex:1; background:#95a5a6;" data-battle-action="retreat"
-                    disabled>退却</button>
-                <button id="btn-bribe" class="b-btn" style="flex:1; background:#8e44ad;" data-battle-action="bribe"
-                    disabled>引抜</button>
-                <button id="btn-wait" class="b-btn" style="flex:1; background:#2ecc71;" data-battle-action="wait"
-                    disabled>待機</button>
-            </div>
-            <div id="castle-advisors"
-                style="display:none; padding:4px; background:#2c2c2c; border:1px solid #555; border-radius:4px; max-width:180px; font-size:0.8em;">
-                <div style="color:#f39c12; font-weight:bold; margin-bottom:3px;">🏯 城内参謀</div>
-                <div id="advisor-list"></div>
-            </div>
-            <div id="b-msg-log"
-                style="flex:1; overflow-y:auto; font-size:0.85em; padding-left:10px; border-left:1px solid #444;">
-                <div>戦闘開始...</div>
-            </div>
-        </div>
-    </div>
+    <div id="game-app"></div>
 
     <script>
         // --- TACTICAL_MAPS_START ---
@@ -3936,7 +3680,7 @@
                 REWARD: 10,
                 RECRUIT_ASHIGARU: 3,
                 RECRUIT_PEASANT: 1,
-                RECRUIT_POP: 100,
+                RECRUIT_POP: 1,
                 SABOTAGE: 100,
                 ALLIANCE: 50,
                 VASSALIZE: 100,
@@ -5940,10 +5684,11 @@ const OFFICERS = [
                 if (Math.random() >= CONFIG.EVENTS.EPIDEMIC_CHANCE) return;
                 let allProvs = provinceRepository.all;
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
-                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, (target.kawayoke || 0) / 100);
+                let maxKawayoke = target.estates.reduce((m, e) => Math.max(m, e.kawayoke || 0), 0);
+                let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, maxKawayoke / 100);
                 let lossPop = Math.floor(target.population * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
-                    log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果で被害を抑えました(人 - ${lossPop})`, 'warning');
+                    log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果(Lv${maxKawayoke})で被害を抑えました(人 - ${lossPop})`, 'warning');
                 } else {
                     log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
                 }
@@ -7304,7 +7049,13 @@ const OFFICERS = [
                 let base = (busho.int / 10) * prov.terrainEconomicMod('farm');
                 let popBonus = 1 + (prov.population / 50000);
                 let hidenBonus = 1 + (this.hiden / 200);
-                let choGain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
+                
+                // 反収の高さに応じた開墾（耕地拡張）効率の減衰（労働集約度による新規開墾ペースの鈍化）
+                let originalTanshu = prov.static ? prov.static.tanshu : 10;
+                let yieldRatio = prov.tanshu / originalTanshu;
+                let yieldPenalty = 1 / (1 + (yieldRatio - 1) * 1.2); 
+                
+                let choGain = Math.floor(base * popBonus * (investment / 20) * hidenBonus * yieldPenalty);
                 let oldCho = this.cho;
                 // Cannot exceed province maxCho (shared limit)
                 this.cho = Math.min(this.cho + choGain, this.cho + (prov.maxCho - prov.totalCho));
@@ -7312,7 +7063,7 @@ const OFFICERS = [
                 let actualGain = this.cho - oldCho;
                 this.gold -= investment;
                 let kokudakaGain = Math.floor(actualGain * prov.tanshu);
-                return { gain: actualGain, kokudakaGain, hidenBonus, newCho: this.cho, maxCho: prov.maxCho };
+                return { gain: actualGain, kokudakaGain, hidenBonus, yieldPenalty, newCho: this.cho, maxCho: prov.maxCho };
             }
 
             /** Execute kenchi (land survey) — increase omotedakaRitsu */
@@ -7438,11 +7189,12 @@ const OFFICERS = [
                 let prov = this.province;
                 if (this.gold < investment) return { error: '金不足' };
                 
-                // 1回のコマンドで極めて微小に上昇する（知力・投資・技術ボーナスの影響）
-                let base = (busho.int / 100) * 0.005; // 知力100で0.005石/町
+                // かける金額と能力から上昇総量を算出（秘伝書ボーナスも加味）
                 let hidenBonus = 1 + (this.hiden / 200); // 秘伝書（農書）の効果
+                let totalGain = (busho.int / 100) * (investment / 20) * hidenBonus * 50;
                 
-                let gain = base * (investment / 20) * hidenBonus;
+                // 作付け面積（国全体の総耕地）で割ることで、広い国ほど反収が上がりにくくする
+                let gain = totalGain / Math.max(1, prov.totalCho);
                 
                 // 上限は元々の反収の1.5倍
                 let originalTanshu = prov.static ? prov.static.tanshu : 10;
@@ -8253,7 +8005,7 @@ const OFFICERS = [
                 }
 
                 this.data.soldiers -= count;
-                province.population += count * 100;
+                province.population += count;
                 province.civilLoyalty = Math.min(100, province.civilLoyalty + Math.ceil(count / 10));
 
                 return { refundGuns, refundHorses };
@@ -11180,9 +10932,59 @@ const OFFICERS = [
         class MailboxView extends Component {
             constructor() {
                 super(null);
+                this._ensureStructure();
                 this._overlay = null;
                 this._btn = null;
                 this._badge = null;
+            }
+
+            _ensureStructure() {
+                let app = document.getElementById('game-app') || document.body;
+                let el = document.getElementById('mailbox-list-overlay');
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = 'mailbox-list-overlay';
+                    el.className = 'overlay';
+                    el.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); justify-content: center; align-items: center; z-index: 2500; display: none;';
+                    el.innerHTML = `
+                        <div class="modal" id="mailbox-list-modal"
+                            style="width: 800px; max-width: 95vw; height: 500px; max-height: 95vh; display: flex; flex-direction: row; padding: 0; overflow: hidden; background: #2d2d2d; border: 1px solid #555; box-sizing: border-box;">
+
+                            <!-- Left Pane: Mail List -->
+                            <div
+                                style="width: 35%; border-right: 1px solid #444; display: flex; flex-direction: column; background: #222;">
+                                <div
+                                    style="padding: 15px; background: linear-gradient(to right, #333, #222); border-bottom: 1px solid #444; font-weight: bold; color: #f1c40f; font-size: 1.2em; text-align: center;">
+                                    受信箱
+                                </div>
+                                <div id="mailbox-list-container"
+                                    style="flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
+                                </div>
+                            </div>
+
+                            <!-- Right Pane: Mail Details -->
+                            <div style="width: 65%; display: flex; flex-direction: column; background: #2d2d2d;">
+                                <div
+                                    style="padding: 15px; background: linear-gradient(to left, #333, #222); border-bottom: 1px solid #444; display: flex; justify-content: space-between; align-items: center;">
+                                    <span id="mailbox-detail-title"
+                                        style="font-weight: bold; color: #ecf0f1; font-size: 1.2em;">書状を選択してください</span>
+                                    <button data-static-action="mailbox-close"
+                                        style="background: none; border: none; color: #777; font-size: 1.5em; cursor: pointer; line-height: 1;">×</button>
+                                </div>
+
+                                <div id="mailbox-detail-body"
+                                    style="flex: 1; padding: 20px; font-size: 1.1em; line-height: 1.6; overflow-y: auto; color: #bdc3c7;">
+                                </div>
+
+                                <div id="mailbox-detail-actions"
+                                    style="padding: 15px; border-top: 1px solid #444; background: #252525; display: flex; justify-content: flex-end; gap: 10px; min-height: 60px;">
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    app.appendChild(el);
+                }
+                this._container = el;
             }
 
             _ensureChild(name, factory) {
@@ -11417,12 +11219,22 @@ const OFFICERS = [
 
         class ReportView extends Component {
             constructor() {
-                super(document.getElementById('report-overlay'));
+                super(null);
                 this._initialized = false;
+                this._ensureStructure();
             }
 
             _ensureStructure() {
-                if (this._initialized || !this._container) return;
+                if (this._initialized && this._container) return;
+                let app = document.getElementById('game-app') || document.body;
+                let el = document.getElementById('report-overlay');
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = 'report-overlay';
+                    el.style.display = 'none';
+                    app.appendChild(el);
+                }
+                this._container = el;
                 this._container.innerHTML = `
                     <div id="report-content">
                         <div class="report-title">戦闘報告</div>
@@ -11459,6 +11271,7 @@ const OFFICERS = [
 
         class LogAreaComponent extends Component {
             addEntry(msg, type) {
+                if (!this._container) this._container = document.getElementById('log-area');
                 if (!this._container) return;
                 const div = document.createElement('div');
                 div.className = `log-entry ${type}`;
@@ -11468,14 +11281,14 @@ const OFFICERS = [
 
             render() {
                 // LogArea is append-only; render() intentionally left minimal.
-                // Entries are added incrementally via addEntry().
             }
         }
 
-        const logAreaComponent = new LogAreaComponent(document.getElementById('log-area'));
+        const logAreaComponent = new LogAreaComponent(null);
 
         class SeasonDisplayComponent extends Component {
             render() {
+                if (!this._container) this._container = document.getElementById('season-display');
                 if (!this._container) return;
                 const { year, month, lowLoyaltyWarning } = this._state;
                 if (year == null || month == null) return;
@@ -11744,6 +11557,87 @@ const OFFICERS = [
         class MapView extends Component {
             constructor() {
                 super(null);
+                this._ensureStructure();
+            }
+
+            _ensureStructure() {
+                let app = document.getElementById('game-app') || document.body;
+                
+                // 1. #start-screen
+                let startScreen = document.getElementById('start-screen');
+                if (!startScreen) {
+                    startScreen = document.createElement('div');
+                    startScreen.id = 'start-screen';
+                    startScreen.className = 'start-screen';
+                    startScreen.innerHTML = `
+                        <h1>戦国時代シミュレーション: 勢力選択</h1>
+                        <div style="color:#bdc3c7;">操作する大名を選択してください</div>
+                        <div id="faction-grid" class="faction-grid"></div>
+                    `;
+                    app.appendChild(startScreen);
+                }
+
+                // 2. #game-container
+                let gameContainer = document.getElementById('game-container');
+                if (!gameContainer) {
+                    gameContainer = document.createElement('div');
+                    gameContainer.id = 'game-container';
+                    gameContainer.style.display = 'none';
+                    gameContainer.innerHTML = `
+                        <div style="display:none;">
+                            <span id="total-gold">0</span>
+                            <span id="total-rice">0</span>
+                            <span id="total-soldiers">0</span>
+                        </div>
+
+                        <div style="display:flex; flex:1; min-height:0; gap:0; position:relative;">
+                            <div id="left-panel" style="flex:1; min-width:0; display:flex; flex-direction:column;">
+                                <div id="map-container" style="flex:1; min-width:0; min-height:0;">
+                                    <div id="map-grid"></div>
+                                </div>
+                                <div id="log-area" style="height:150px; margin:0; flex-shrink:0; border-top:1px solid #333;"></div>
+                            </div>
+
+                            <div id="busho-popup-panel"
+                                style="display:none; position:absolute; right:282px; top:0; bottom:0; width:260px;
+                                       background:rgba(20,20,40,0.97); border-left:1px solid #444; border-right:1px solid #555;
+                                       z-index:50; overflow-y:auto; padding:8px 10px; font-size:0.75em; color:#ccc;
+                                       box-shadow:-4px 0 15px rgba(0,0,0,0.5);"></div>
+
+                            <div id="sidebar"
+                                style="width:280px; display:flex; flex-direction:column; flex-shrink:0; background:#1e1e1e; border-left:1px solid #333;">
+                                <div class="season-display" id="season-display"
+                                    style="padding:3px 8px; font-size:0.85em; margin:0; text-align:center; border-bottom:1px solid #333;">
+                                    1550年 1月</div>
+                                <div id="sidebar-spy-overview"
+                                    style="display:none; border-bottom:1px solid #333; background:#1a1026; font-size:0.7em;"></div>
+                                <div id="sidebar-estate-tabs"
+                                    style="display:none; background:#1a1a2e; border-bottom:1px solid #333; padding:2px 4px 0; font-size:0.65em; overflow-x:auto; white-space:nowrap;"></div>
+                                <div id="sidebar-province-info"
+                                    style="background:#1a1a2e; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
+                                </div>
+                                <div id="sidebar-busho-section" style="display:none; border-bottom:1px solid #333;">
+                                    <div style="padding:2px 6px; font-size:0.75em; font-weight:bold; color:#d4af37; background:#222;">
+                                        所在武将 (<span id="sidebar-busho-count">0</span>)</div>
+                                    <div id="sidebar-busho-list" style="max-height:150px; overflow-y:auto; padding:2px;"></div>
+                                </div>
+                                <div id="sidebar-busho-detail"
+                                    style="display:none; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; color:#ccc; background:#1a1a2e;">
+                                </div>
+                                <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
+                                    <div id="sidebar-tab-bar"></div>
+                                    <div id="sidebar-cmd-area" style="padding:4px;"></div>
+                                </div>
+                                <div id="sidebar-action-area"
+                                    style="display:none; background:#202020; padding:4px 6px; border-bottom:1px solid #333; font-size:0.75em;">
+                                </div>
+                                <div style="flex:1;"></div>
+                                <div id="sidebar-bottom-controls" style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;"></div>
+                            </div>
+                        </div>
+                    `;
+                    app.appendChild(gameContainer);
+                }
             }
 
             _ensureChild(name, factory) {
@@ -11796,7 +11690,97 @@ const OFFICERS = [
         class ModalView extends Component {
             constructor() {
                 super(null);
+                this._ensureStructure();
                 this._cmdPanel = null;
+            }
+
+            _ensureStructure() {
+                let app = document.getElementById('game-app') || document.body;
+                let el = document.getElementById('modal-overlay');
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = 'modal-overlay';
+                    el.innerHTML = `
+                        <div id="modal-content">
+                            <h3 id="modal-title" style="margin:0; color:#f1c40f;">国情報</h3>
+                            <div class="province-stats" id="province-stats"
+                                style="background:#222; padding:5px; margin-bottom:10px; text-align:left;"></div>
+
+                            <div class="modal-layout">
+                                <div class="right-panel" style="flex:1;">
+                                    <div style="font-size:0.8em; color:#aaa;">武将を選択して命令</div>
+                                    <div id="busho-container"></div>
+                                </div>
+
+                                <div class="left-panel" id="command-area" style="display:none; flex:1;">
+                                    <div id="selected-busho-name" style="color:#f1c40f; font-weight:bold; margin-bottom:5px;"></div>
+
+                                    <div id="cmd-own">
+                                        <button class="modal-menu-btn" data-cmd="move">⚔️ 出陣/移動</button>
+                                        <button class="modal-menu-btn" data-cmd="recruit">🛡️ 徴兵</button>
+                                        <button class="modal-menu-btn" data-cmd="equip">🔫 兵装購入</button>
+                                        <button class="modal-menu-btn" data-cmd="market">⚖️ 売買 (米)</button>
+                                        <button class="modal-menu-btn" data-cmd="farm">🌾 開墾 (耕地拡張)</button>
+                                        <button class="modal-menu-btn" data-cmd="yield">🌱 農法改良 (反収向上)</button>
+                                        <button class="modal-menu-btn" data-cmd="kenchi">📏 検地 (税収↑)</button>
+                                        <button class="modal-menu-btn" data-cmd="commerce">💰 商業 (商値)</button>
+                                        <button class="modal-menu-btn" data-cmd="fortify">🏳 普請 (防御)</button>
+                                        <button class="modal-menu-btn" style="background:#e67e22;" data-cmd="charity">🍙
+                                            施し (民忠)</button>
+                                        <button class="modal-menu-btn" data-cmd="train">🏋️ 訓練</button>
+                                        <button class="modal-menu-btn" style="background:#f39c12;" data-cmd="reward">🎁 恩賞
+                                            (忠誠)</button>
+                                    </div>
+                                    <div id="cmd-enemy">
+                                        <button class="modal-menu-btn" style="background:#8e44ad;" data-cmd="bribe">🤫
+                                            引抜工作</button>
+                                        <button class="modal-menu-btn" style="background:#27ae60;" data-cmd="alliance">🤝
+                                            同盟打診</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="action-area">
+                                <div id="action-msg" style="color:#f1c40f; margin-bottom:5px;"></div>
+
+                                <div id="slider-block">
+                                    <div class="preset-btn-container">
+                                        <button class="preset-btn" data-preset="0.1">10%</button>
+                                        <button class="preset-btn" data-preset="0.5">50%</button>
+                                        <button class="preset-btn" data-preset="1.0">Max</button>
+                                    </div>
+                                    <div class="slider-val-disp" id="slider-val">0</div>
+                                    <input type="range" id="amount-slider" min="1" max="100"
+                                        oninput="document.getElementById('slider-val').innerText = document.getElementById('amount-slider').value">
+                                    <button class="modal-menu-btn" style="background:#e74c3c; margin-top:5px;"
+                                        data-static-action="execute">実行</button>
+                                </div>
+
+                                <div id="move-block" style="display:none;">
+                                    <div style="font-size:0.8em; font-weight:bold;">1. 追従武将</div>
+                                    <div id="follower-list"
+                                        style="max-height:80px; overflow-y:auto; background:#222; padding:5px; margin-bottom:5px;">
+                                    </div>
+                                    <div style="font-size:0.8em; font-weight:bold;">2. 輸送 (米10消費)</div>
+                                    <div>金: <span id="ms-gold-val" class="slider-val-disp">0</span> <input type="range" id="ms-gold"
+                                            min="0"
+                                            oninput="document.getElementById('ms-gold-val').innerText=document.getElementById('ms-gold').value; document.getElementById('ms-rice-val').innerText=document.getElementById('ms-rice').value">
+                                    </div>
+                                    <div>米: <span id="ms-rice-val" class="slider-val-disp">0</span> <input type="range" id="ms-rice"
+                                            min="0"
+                                            oninput="document.getElementById('ms-gold-val').innerText=document.getElementById('ms-gold').value; document.getElementById('ms-rice-val').innerText=document.getElementById('ms-rice').value">
+                                    </div>
+                                    <button class="modal-menu-btn" style="background:#e74c3c; margin-top:10px;"
+                                        data-static-action="move">ターゲット選択へ</button>
+                                </div>
+                            </div>
+
+                            <button class="modal-menu-btn btn-cancel" data-static-action="modal-close">閉じる</button>
+                        </div>
+                    `;
+                    app.appendChild(el);
+                }
+                this._container = el;
             }
 
             _ensureChild(name, factory) {
@@ -12394,15 +12378,15 @@ const OFFICERS = [
 
                             // Pop, Gold & Cap Dynamic Check (Max 100)
                             let maxByGold = Math.floor(est.gold / 3);
-                            let maxByPop = Math.floor(p.population / 100);
+                            let maxByPop = p.population;
                             let recruitAmt = Math.min(100, cap - currentS, maxByGold, maxByPop);
 
                             if (recruitAmt <= 0) {
                                 score = -999;
                             } else {
-                                let popCost = recruitAmt * 100;
+                                let popCost = recruitAmt;
                                 let projectedPop = p.population - popCost;
-                                let projectedMil = (totalSoldiers + recruitAmt) * 100;
+                                let projectedMil = (totalSoldiers + recruitAmt);
                                 let ratio = projectedMil / projectedPop;
                                 if (ratio > 0.3) score -= 50; // High militarization penalty
                                 if (p.civilLoyalty < 40) score -= 50; // Risk of riot
@@ -14082,7 +14066,7 @@ const OFFICERS = [
                     let result = officer.disband(val, provinceRepository.byId(p.id));
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 帰農${val} (人口 + ${val * 100}, 民忠回復)`, 'info');
+                    log(`${busho.name}: 帰農${val} (人口 + ${val}, 民忠回復)`, 'info');
                 }
                 else if (this.uiState.pendingCommand === 'buy_gun' || this.uiState.pendingCommand === 'buy_bow' || this.uiState.pendingCommand === 'buy_horse') {
                     let type = this.uiState.pendingCommand === 'buy_gun' ? 'gun' : this.uiState.pendingCommand === 'buy_bow' ? 'bow' : 'horse';
@@ -14144,7 +14128,8 @@ const OFFICERS = [
                     let result = prov.developFarm(busho, val, PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 開墾(投資${val}) 耕地 + ${result.gain}町 (石高 + ${result.kokudakaGain}, 秘伝効果:${result.hidenBonus.toFixed(2)}x, ${result.newCho}/${result.maxCho}町)`, 'success');
+                    let penaltyStr = result.yieldPenalty < 0.98 ? `, 労働集約負荷: ${Math.round((1 - result.yieldPenalty) * 100)}%減` : '';
+                    log(`${busho.name}: 開墾(投資${val}) 耕地 + ${result.gain}町 (石高 + ${result.kokudakaGain}, 秘伝効果:${result.hidenBonus.toFixed(2)}x${penaltyStr}, ${result.newCho}/${result.maxCho}町)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'yield') {
                     let prov = provinceRepository.byId(p.id);
@@ -16009,8 +15994,8 @@ const OFFICERS = [
                 if (sourceProvince.clanId === PLAYER_ID || targetProvince.clanId === PLAYER_ID) {
                     this.playerClanId = PLAYER_ID;
                 }
-                this.autoPlay = (this.playerClanId === null);
-                this.fastForward = this.autoPlay && PLAYER_ID !== -1;
+                this.autoPlay = (this.playerClanId === null) || !!window.forceAutoPlay;
+                this.fastForward = (this.autoPlay && PLAYER_ID !== -1) || !!window.forceAutoPlay;
 
                 this.logStartIndex = reportLog ? reportLog.length : 0;
                 this.gridModel.init(targetProvince.id);
@@ -16170,9 +16155,11 @@ const OFFICERS = [
 
         // ====================== BattleView ======================
         // UI rendering and DOM interaction. Reads from BattleModel.
-        class BattleView {
+        class BattleView extends Component {
             constructor(model) {
+                super(null);
                 this.model = model;
+                this._ensureStructure();
                 this.gridRenderer = new DOMHexGridRenderer('hex-grid');
                 this._battleResult = null;
                 this._advisorPanel = null;
@@ -16181,6 +16168,74 @@ const OFFICERS = [
                 this._controls = null;
                 this._battleLog = null;
                 this._captiveOverlay = null;
+            }
+
+            _ensureStructure() {
+                let app = document.getElementById('game-app') || document.body;
+                
+                // 1. #battle-result-overlay
+                let resultEl = document.getElementById('battle-result-overlay');
+                if (!resultEl) {
+                    resultEl = document.createElement('div');
+                    resultEl.id = 'battle-result-overlay';
+                    resultEl.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2100; justify-content:center; align-items:center; flex-direction:column;';
+                    app.appendChild(resultEl);
+                }
+
+                // 2. #captive-overlay
+                let captiveEl = document.getElementById('captive-overlay');
+                if (!captiveEl) {
+                    captiveEl = document.createElement('div');
+                    captiveEl.id = 'captive-overlay';
+                    captiveEl.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2200; justify-content:center; align-items:center; flex-direction:column;';
+                    app.appendChild(captiveEl);
+                }
+
+                // 3. #battle-overlay
+                let battleEl = document.getElementById('battle-overlay');
+                if (!battleEl) {
+                    battleEl = document.createElement('div');
+                    battleEl.id = 'battle-overlay';
+                    battleEl.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 2000; display: none; flex-direction: column;';
+                    battleEl.innerHTML = `
+                        <div id="battle-header">
+                            <div><span id="b-title-atk">攻撃軍</span> vs <span id="b-title-def">防衛軍</span></div>
+                            <div>Turn: <span id="b-turn">1</span></div>
+                        </div>
+                        <div id="battle-stage">
+                            <div id="hex-grid" style="position: absolute; top:20px; left:20px;"></div>
+                        </div>
+                        <div id="battle-ui">
+                            <div class="b-panel" style="width: 200px;">
+                                <div id="b-unit-info">選択中: なし</div>
+                                <div id="b-unit-stats" style="font-size:0.8em; color:#bdc3c7;"></div>
+                            </div>
+                            <div class="b-panel" style="width: 150px; display:flex; gap:5px; flex-direction:row; flex-wrap:wrap;">
+                                <button id="btn-move" class="b-btn" style="flex:1;" data-battle-action="move" disabled>移動</button>
+                                <button id="btn-atk" class="b-btn" style="flex:1; background:#c0392b;" data-battle-action="attack"
+                                    disabled>攻撃</button>
+                                <button id="btn-loot" class="b-btn" style="flex:1; background:#d35400;" data-battle-action="loot"
+                                    disabled>略奪</button>
+                                <button id="btn-retreat" class="b-btn" style="flex:1; background:#95a5a6;" data-battle-action="retreat"
+                                    disabled>退却</button>
+                                <button id="btn-bribe" class="b-btn" style="flex:1; background:#8e44ad;" data-battle-action="bribe"
+                                    disabled>引抜</button>
+                                <button id="btn-wait" class="b-btn" style="flex:1; background:#2ecc71;" data-battle-action="wait"
+                                    disabled>待機</button>
+                            </div>
+                            <div id="castle-advisors"
+                                style="display:none; padding:4px; background:#2c2c2c; border:1px solid #555; border-radius:4px; max-width:180px; font-size:0.8em;">
+                                <div style="color:#f39c12; font-weight:bold; margin-bottom:3px;">🏯 城内参謀</div>
+                                <div id="advisor-list"></div>
+                            </div>
+                            <div id="b-msg-log"
+                                style="flex:1; overflow-y:auto; font-size:0.85em; padding-left:10px; border-left:1px solid #444;">
+                                <div>戦闘開始...</div>
+                            </div>
+                        </div>
+                    `;
+                    app.appendChild(battleEl);
+                }
             }
 
             // Lazy UI component getters
@@ -17375,6 +17430,26 @@ const OFFICERS = [
             }
 
             showNextCaptive() {
+                if (this.model.fastForward) {
+                    while (this.model.pendingCaptives && this.model.pendingCaptives.length > 0) {
+                        let captive = this.model.pendingCaptives.shift();
+                        // 70% chance to hire, otherwise release
+                        let action = Math.random() < 0.7 ? 'hire' : 'release';
+                        if (action === 'hire') {
+                            officerService.changeClan(captive, PLAYER_ID);
+                            let playerDaimyo = Clan.daimyoOf(PLAYER_ID);
+                            if (playerDaimyo) officerRepository.byId(captive.uid).modRelation(playerDaimyo.uid, -20);
+                            officerService.move(captive, this.model.targetProvince.id);
+                            this.view.log(`【録用】${captive.name} を配下に加えました。(自動)`);
+                        } else {
+                            officerService.changeClan(captive, null);
+                            officerService.move(captive, this.model.targetProvince.id);
+                            this.view.log(`【解放】${captive.name} を野に放ちました。(自動)`);
+                        }
+                    }
+                    this.closeBattle();
+                    return;
+                }
                 // Wire captive overlay onAction to controller
                 this.view.captiveOverlay.onAction = (action) => this.handleCaptiveAction(action);
                 this.view.showNextCaptive(() => this.closeBattle());
