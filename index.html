@@ -5391,7 +5391,38 @@ const OFFICERS = [
 
         // --- Phase 4: EconomyService ---
         class EconomyService {
+            processLaborShortage() {
+                const PLAYER_ID = 1; // standard player ID
+                provinceRepository.all.forEach(p => {
+                    if (p.estates.length === 0) return;
+                    
+                    // 維持可能な最大耕地 = 現在の農民数 / 1町あたりの必要農民数
+                    let maxMaintainableCho = Math.floor(p.nomin / p.nominPerCho);
+                    
+                    // もし現在の総耕地（totalCho）が維持限界を超えていたら、耕地が荒廃する
+                    if (p.totalCho > maxMaintainableCho) {
+                        let ruinedCho = p.totalCho - maxMaintainableCho;
+                        
+                        // 各領地（estate）の耕地を比率に応じて強制的に減少（荒廃）させる
+                        p.estates.forEach(e => {
+                            let share = e.cho / (p.totalCho || 1);
+                            let loss = Math.floor(ruinedCho * share);
+                            e.cho = Math.max(0, e.cho - loss);
+                        });
+                        
+                        // プレイヤーの領地が含まれる場合のみログを出力
+                        let hasPlayer = p.estates.some(e => e.clanId === PLAYER_ID);
+                        if (hasPlayer) {
+                            log(`【耕地荒廃】${p.name}: 農民不足(必要:${Math.ceil(p.totalCho * p.nominPerCho)}人 / 現在:${Math.floor(p.nomin)}人)により、維持できない田畑が荒れ果てました(耕地 -${ruinedCho}町)`, 'danger');
+                        }
+                    }
+                });
+            }
+
             processSeasonalTax(month) {
+                // 労働力不足による耕地荒廃チェックを毎ターン実行
+                this.processLaborShortage();
+
                 const E = CONFIG.ECONOMY;
                 provinceRepository.all.forEach(p => {
                     let estates = p.estates;
@@ -5421,7 +5452,9 @@ const OFFICERS = [
                             if (estate.clanId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                         });
                         let loyChange = Math.round(weightedLoyChange);
-                        if (p.civilLoyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        let oldNominLoy = p.nominLoyalty;
+                        if (oldNominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        p.nominLoyalty = Math.max(0, Math.min(100, p.nominLoyalty + loyChange));
                         p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
                     }
                     if (month === E.SPRING_TAX_MONTH) {
@@ -5446,7 +5479,9 @@ const OFFICERS = [
                             if (estate.clanId === PLAYER_ID) log(`【春徴税(${E.SPRING_TAX_MONTH}月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                         });
                         let loyChange = Math.round(weightedLoyChange);
-                        if (p.civilLoyalty < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        let oldChominLoy = p.chominLoyalty;
+                        if (oldChominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        p.chominLoyalty = Math.max(0, Math.min(100, p.chominLoyalty + loyChange));
                         p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
                         // Famine check: province-level (total rice across all estates)
                         let totalRice = estates.reduce((s, e) => s + e.rice, 0);
@@ -6119,6 +6154,9 @@ const OFFICERS = [
                         name: hist.name,
                         terrain: hist.terrain,
                         population: hist.population,
+                        nomin: hist.nomin,
+                        chomin: hist.chomin,
+                        nominPerCho: hist.nominPerCho,
                         civil_loyalty: rand(50, 20),
                         maxCho: hist.maxCho,
                         tanshu: hist.tanshu,
@@ -6593,14 +6631,65 @@ const OFFICERS = [
             /** @returns {string} Terrain type */
             get terrain() { return this.data.terrain; }
 
+            /** @returns {number} その国に所属する全武将の兵士の合計 */
+            get totalSoldiers() {
+                return this.commanders.reduce((s, o) => s + (o.soldiers || 0), 0);
+            }
+
             /** @returns {number} Population (shared across all estates) */
-            get population() { return this.data.population; }
+            get population() {
+                return this.nomin + this.chomin + this.totalSoldiers;
+            }
             /** @param {number} val */
-            set population(val) { this.data.population = val; }
+            set population(val) {
+                let oldPop = this.population;
+                let diff = val - oldPop;
+                if (diff !== 0) {
+                    let totalP = this.nomin + this.chomin;
+                    let nRatio = totalP > 0 ? this.nomin / totalP : 0.8;
+                    let nChange = Math.round(diff * nRatio);
+                    let cChange = diff - nChange;
+                    this.nomin = Math.max(0, this.nomin + nChange);
+                    this.chomin = Math.max(0, this.chomin + cChange);
+                }
+            }
+
+            /** @returns {number} Nomin (farmers) */
+            get nomin() { return this.data.nomin ?? 0; }
+            /** @param {number} val */
+            set nomin(val) { this.data.nomin = val; }
+
+            /** @returns {number} Chomin (townspeople) */
+            get chomin() { return this.data.chomin ?? 0; }
+            /** @param {number} val */
+            set chomin(val) { this.data.chomin = val; }
+
+            /** @returns {number} Nomin per Cho (required farmers per cho) */
+            get nominPerCho() { return this.data.nominPerCho ?? 6.5; }
 
             /** @returns {number} Civil loyalty (shared across all estates) */
             get civilLoyalty() { return this.data.civil_loyalty; }
-            set civilLoyalty(val) { this.data.civil_loyalty = val; }
+            set civilLoyalty(val) {
+                let oldVal = this.data.civil_loyalty;
+                let diff = val - oldVal;
+                this.data.civil_loyalty = val;
+                if (diff !== 0) {
+                    if (this.data.nomin_loyalty != null) {
+                        this.nominLoyalty = Math.max(0, Math.min(100, this.nominLoyalty + diff));
+                    }
+                    if (this.data.chomin_loyalty != null) {
+                        this.chominLoyalty = Math.max(0, Math.min(100, this.chominLoyalty + diff));
+                    }
+                }
+            }
+
+            /** @returns {number} 農民忠誠度（農民民忠） */
+            get nominLoyalty() { return this.data.nomin_loyalty ?? this.civilLoyalty; }
+            set nominLoyalty(val) { this.data.nomin_loyalty = Math.max(0, Math.min(100, val)); }
+
+            /** @returns {number} 町民忠誠度（町民民忠） */
+            get chominLoyalty() { return this.data.chomin_loyalty ?? this.civilLoyalty; }
+            set chominLoyalty(val) { this.data.chomin_loyalty = Math.max(0, Math.min(100, val)); }
 
             /** @returns {number} Max cultivable area (町) — geographic limit */
             get maxCho() { return this.data.maxCho || 0; }
@@ -6894,7 +6983,18 @@ const OFFICERS = [
                 else if (saturation < 0.5) growthRate += P.UNDERPOP_BONUS;
                 let totalRate = growthRate + taxFactor;
                 let change = Math.floor(d.population * totalRate);
+                let oldPop = d.population;
                 d.population = Math.max(P.MIN_POPULATION, d.population + change);
+                let actualChange = d.population - oldPop;
+
+                if (actualChange !== 0) {
+                    let totalP = (d.nomin ?? 0) + (d.chomin ?? 0);
+                    let nRatio = totalP > 0 ? (d.nomin ?? 0) / totalP : 0.8;
+                    let nChange = Math.round(actualChange * nRatio);
+                    let cChange = actualChange - nChange;
+                    d.nomin = Math.max(0, (d.nomin ?? 0) + nChange);
+                    d.chomin = Math.max(0, (d.chomin ?? 0) + cChange);
+                }
             }
 
             /** Apply hierarchy morale bonuses to commanders in this province */
@@ -7112,6 +7212,8 @@ const OFFICERS = [
                 if (gain < 1 && riceAmount > 0) gain = 1;
                 gain += Math.floor(busho.cha / 20);
                 prov.civilLoyalty = Math.min(100, prov.civilLoyalty + gain);
+                prov.nominLoyalty = Math.min(100, prov.nominLoyalty + gain);
+                prov.chominLoyalty = Math.min(100, prov.chominLoyalty + Math.max(1, Math.floor(gain * 0.6)));
                 return { gain };
             }
 
@@ -7938,9 +8040,10 @@ const OFFICERS = [
 
                 if (currentSoldiers + count > cap) return { error: `兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}` };
                 if (est.gold < cost) return { error: `金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})` };
-                if (province.population < popCost) return { error: `人口不足(必要${popCost})` };
+                if (province.nomin < popCost) return { error: `農民不足(必要${popCost})` };
 
                 est.gold -= cost;
+                province.nomin -= popCost;
                 province.population -= popCost;
 
                 let newRecMorale = Math.floor((province.civilLoyalty || 50) * 0.5);
@@ -8005,6 +8108,7 @@ const OFFICERS = [
                 }
 
                 this.data.soldiers -= count;
+                province.nomin += count;
                 province.population += count;
                 province.civilLoyalty = Math.min(100, province.civilLoyalty + Math.ceil(count / 10));
 
@@ -8770,19 +8874,36 @@ const OFFICERS = [
                     const totalBows = presentClans ? presentClans.reduce((s, c) => s + c.totalBows, 0) : p.totalBows;
                     const totalCho = presentClans ? presentClans.reduce((s, c) => s + c.totalCho, 0) : p.totalCho;
 
-                    html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
-                <span>🌾米 <b style="color:#e67e22">${totalRice}</b></span>
-                <span>💰金 <b style="color:#f1c40f">${strKan(totalGold)}</b></span>
-                <span>🛡防 <b>${totalDefense}</b></span>
-                <span>📊石高 <b style="color:#d4af37">${p.power}</b> <span style="font-size:0.8em;color:#888">(耕地${totalCho}/${p.maxCho}町 / 反収:${p.tanshu.toFixed(3)})</span></span>
-                <span>👥民 <b style="color:#3498db">${p.population}</b></span>
-                <span>😊忠 <b style="color:#2ecc71">${p.civilLoyalty}</b></span>
-                <span>🏢商 <b style="color:#f39c12">${totalCommerce}</b></span>
-                <span>⚔兵 <b style="color:#e74c3c">${soldiers}</b></span>
-                <span>❤兵忠 <b style="color:${avgMorale >= 80 ? '#2ecc71' : avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${avgMorale}</b></span>
-                <span>🔫砲 <b>${totalGuns}</b></span>
-                <span>🐴馬 <b>${totalHorses}</b></span>
-                <span>🏹弓 <b>${totalBows}</b></span>
+                    html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
+                <!-- 1行目: 共通資源 -->
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid #333; padding-bottom:4px; font-weight:bold;">
+                    <span>👥民 <b style="color:#3498db">${p.population}</b>人</span>
+                    <span>🌾米 <b style="color:#e67e22">${totalRice}</b></span>
+                    <span>💰金 <b style="color:#2ecc71">${strKan(totalGold)}</b></span>
+                    <span>🪙貫高 <b style="color:#f1c40f">${p.power}</b> 貫</span>
+                </div>
+                <!-- 2行目: 農業セクター -->
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span title="農民数">👨‍🌾 <b>${p.nomin}</b>人</span>
+                    <span title="耕地面積" style="color:#bbb; font-size:0.85em;">🌾 <b>${totalCho}</b>町</span>
+                    <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${Math.floor(totalCho * p.tanshu)}</b>石</span>
+                    <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${p.nominLoyalty}</b></span>
+                </div>
+                <!-- 3行目: 商業セクター -->
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span title="町民数">🏙️ <b>${p.chomin}</b>人</span>
+                    <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${Math.ceil(totalCommerce / 5)}</b>町</span>
+                    <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${totalCommerce}</b></span>
+                    <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
+                </div>
+                <!-- 4行目: 軍事セクター -->
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #333; padding-top:4px;">
+                    <span title="兵士数">⚔️ <b>${soldiers}</b>人</span>
+                    <span title="鉄砲" style="color:#bbb; font-size:0.85em;">🔫 <b>${totalGuns}</b></span>
+                    <span title="弓" style="color:#bbb; font-size:0.85em;">🏹 <b>${totalBows}</b></span>
+                    <span title="馬" style="color:#bbb; font-size:0.85em;">🐎 <b>${totalHorses}</b></span>
+                    <span title="兵士忠誠度" style="color:#e67e22;">🧡 <b>${avgMorale}</b></span>
+                </div>
             </div>`;
 
                     // --- Multi-clan distribution summary ---
@@ -8849,20 +8970,38 @@ const OFFICERS = [
                 html += `<div style="font-size:0.75em; color:#777; margin-bottom:4px;">${p.name}における${fc.clanName}の領地</div>`;
 
                 if (intel >= 3 || isMyClan) {
-                    let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
-                    html += `<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px 6px; color:#ccc; font-size:0.9em;">
-                <span>🌾米 <b style="color:#e67e22">${fc.totalRice}</b></span>
-                <span>💰金 <b style="color:#f1c40f">${strKan(fc.totalGold)}</b></span>
-                <span>🛡防 <b>${fc.totalDefense}</b></span>
-                <span>📊石高 <b style="color:#d4af37">${fc.totalPower}</b> <span style="font-size:0.8em;color:#888">(${pct}%)</span></span>
-                <span>📐耕地 <b style="color:#8e44ad">${fc.totalCho}</b>町</span>
-                <span>🏢商 <b style="color:#f39c12">${fc.totalCommerce}</b></span>
-                <span>⚔兵 <b style="color:#e74c3c">${fc.soldiers}</b></span>
-                <span>❤兵忠 <b style="color:${fc.avgMorale >= 80 ? '#2ecc71' : fc.avgMorale >= 50 ? '#f39c12' : '#e74c3c'}">${fc.avgMorale}</b></span>
-                <span>👤武将 <b>${fc.commanderCount}</b></span>
-                <span>🔫砲 <b>${fc.totalGuns}</b></span>
-                <span>🐴馬 <b>${fc.totalHorses}</b></span>
-                <span>🏹弓 <b>${fc.totalBows}</b></span>
+                    let clanPopulation = clanNomin + clanChomin + (fc.soldiers || 0);
+
+                    html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
+                <!-- 1行目: 共通資源 -->
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid #333; padding-bottom:4px; font-weight:bold;">
+                    <span>👥民 <b style="color:#3498db">${clanPopulation}</b>人</span>
+                    <span>🌾米 <b style="color:#e67e22">${fc.totalRice}</b></span>
+                    <span>💰金 <b style="color:#2ecc71">${strKan(fc.totalGold)}</b></span>
+                    <span>🪙貫高 <b style="color:#f1c40f">${fc.totalPower}</b> 貫</span>
+                </div>
+                <!-- 2行目: 農業セクター -->
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span title="所属農民数">👨‍🌾 <b>${clanNomin}</b>人</span>
+                    <span title="耕地面積" style="color:#bbb; font-size:0.85em;">🌾 <b>${fc.totalCho}</b>町 <span style="font-size:0.8em;color:#777">(${pct}%)</span></span>
+                    <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${Math.floor(fc.totalCho * p.tanshu)}</b>石</span>
+                    <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${p.nominLoyalty}</b></span>
+                </div>
+                <!-- 3行目: 商業セクター -->
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span title="所属町民数">🏙️ <b>${clanChomin}</b>人</span>
+                    <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${Math.ceil(fc.totalCommerce / 5)}</b>町</span>
+                    <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${fc.totalCommerce}</b></span>
+                    <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
+                </div>
+                <!-- 4行目: 軍事セクター -->
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #333; padding-top:4px;">
+                    <span title="兵士数">⚔️ <b>${fc.soldiers}</b>人 <span style="font-size:0.85em;color:#777">(${fc.commanderCount}人)</span></span>
+                    <span title="鉄砲" style="color:#bbb; font-size:0.85em;">🔫 <b>${fc.totalGuns}</b></span>
+                    <span title="弓" style="color:#bbb; font-size:0.85em;">🏹 <b>${fc.totalBows}</b></span>
+                    <span title="馬" style="color:#bbb; font-size:0.85em;">🐎 <b>${fc.totalHorses}</b></span>
+                    <span title="兵士忠誠度" style="color:#e67e22;">🧡 <b>${fc.avgMorale}</b></span>
+                </div>
             </div>`;
 
                     // Show other clans' power comparison
@@ -9616,7 +9755,7 @@ const OFFICERS = [
                     let totalSoldiers = pCommanders.reduce((s, c) => s + c.soldiers, 0);
                     let cap = p.power * 2;
                     let room = Math.max(0, cap - totalSoldiers);
-                    let maxByPop = Math.floor(p.population / 100);
+                    let maxByPop = p.nomin;
                     room = Math.min(room, maxByPop);
 
                     if (room <= 0) {
@@ -12377,17 +12516,18 @@ const OFFICERS = [
                             let score = 50 + ((1 - currentS / cap) * 100);
 
                             // Pop, Gold & Cap Dynamic Check (Max 100)
+                            let minRequiredNomin = Math.ceil(p.totalCho * p.nominPerCho);
+                            let availableNomin = Math.max(0, p.nomin - minRequiredNomin);
                             let maxByGold = Math.floor(est.gold / 3);
-                            let maxByPop = p.population;
+                            let maxByPop = availableNomin;
                             let recruitAmt = Math.min(100, cap - currentS, maxByGold, maxByPop);
 
                             if (recruitAmt <= 0) {
                                 score = -999;
                             } else {
                                 let popCost = recruitAmt;
-                                let projectedPop = p.population - popCost;
-                                let projectedMil = (totalSoldiers + recruitAmt);
-                                let ratio = projectedMil / projectedPop;
+                                let projectedNomin = p.nomin - popCost;
+                                let ratio = (totalSoldiers + recruitAmt) / Math.max(1, projectedNomin);
                                 if (ratio > 0.3) score -= 50; // High militarization penalty
                                 if (p.civilLoyalty < 40) score -= 50; // Risk of riot
                             }
@@ -14412,7 +14552,7 @@ const OFFICERS = [
         // --- Helper Functions for UI ---
 
         function strKan(val) {
-            return Number(val).toFixed(3);
+            return Math.floor(Number(val)).toLocaleString();
         }
 
         // Global Modal State
