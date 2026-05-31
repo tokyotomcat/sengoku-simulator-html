@@ -1008,8 +1008,6 @@
 
                 <!-- Log Area (below map, inside left panel) -->
                 <div id="log-area" style="height:150px; margin:0; flex-shrink:0; border-top:1px solid #333;">
-                    <div class="log-entry battle">修正：敗北時に武将が消滅しなくなりました。</div>
-                    <div class="log-entry battle">防衛時や攻撃時に戦闘レポートが表示されます。</div>
             </div>
             </div> <!-- /left-panel -->
 
@@ -1018,17 +1016,7 @@
                 style="display:none; position:absolute; right:282px; top:0; bottom:0; width:260px;
                        background:rgba(20,20,40,0.97); border-left:1px solid #444; border-right:1px solid #555;
                        z-index:50; overflow-y:auto; padding:8px 10px; font-size:0.75em; color:#ccc;
-                       box-shadow:-4px 0 15px rgba(0,0,0,0.5);">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                    <span style="font-weight:bold; color:#d4af37; font-size:1.1em;" id="popup-busho-name"></span>
-                    <span id="popup-close-btn" style="cursor:pointer; color:#888; font-size:1.2em;" title="閉じる">✕</span>
-                </div>
-                <div id="popup-busho-stats" style="margin-bottom:8px;"></div>
-                <hr style="border:none; border-top:1px solid #444; margin:6px 0;">
-                <div id="popup-busho-troops"></div>
-                <hr style="border:none; border-top:1px solid #444; margin:6px 0;">
-                <div id="popup-busho-extra"></div>
-            </div>
+                       box-shadow:-4px 0 15px rgba(0,0,0,0.5);"></div>
 
             <!-- Right Sidebar -->
             <div id="sidebar"
@@ -1064,16 +1052,7 @@
 
                 <!-- Command Area (appears when busho selected) -->
                 <div id="sidebar-cmd-section" style="display:none; border-bottom:1px solid #333;">
-                    <div style="display:flex; background:#222;">
-                        <button class="tab-btn active" data-tab="personnel" id="stab-btn-personnel"
-                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">人事</button>
-                        <button class="tab-btn" data-tab="domestic" id="stab-btn-domestic"
-                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">内政</button>
-                        <button class="tab-btn" data-tab="military" id="stab-btn-military"
-                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">軍事</button>
-                        <button class="tab-btn" data-tab="merchant" id="stab-btn-merchant"
-                            style="flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;">商人</button>
-                    </div>
+                    <div id="sidebar-tab-bar"></div>
                     <div id="sidebar-cmd-area" style="padding:4px;"></div>
                 </div>
 
@@ -1086,24 +1065,7 @@
                 <div style="flex:1;"></div>
 
                 <!-- Bottom Controls -->
-                <div style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;">
-                    <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span
-                            id="val-actions-left">0</span>人</div>
-                    <button id="end-turn-btn" data-static-action="end-turn" style="width:100%;">ターン終了</button>
-                    <div style="display:flex; gap:3px;">
-                        <div style="position:relative; flex:1;">
-                            <button id="sys-mailbox-btn" data-static-action="mailbox-open"
-                                style="background:#8e44ad; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em; width:100%;">書状</button>
-                            <div id="sys-mailbox-badge"
-                                style="position:absolute; top:-5px; right:-5px; background:#e74c3c; color:white; border-radius:50%; width:16px; height:16px; font-size:0.65em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
-                                0</div>
-                        </div>
-                        <button data-static-action="save"
-                            style="flex:1; background:#27ae60; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">💾保存</button>
-                        <button data-static-action="load"
-                            style="flex:1; background:#2980b9; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">📂復元</button>
-                    </div>
-                </div>
+                <div id="sidebar-bottom-controls" style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;"></div>
             </div> <!-- /sidebar -->
         </div> <!-- /flex row -->
     </div> <!-- /game-container -->
@@ -1230,52 +1192,15 @@
         </div>
     </div>
 
-    <div id="report-overlay" style="display:none;">
-        <div id="report-content">
-            <div class="report-title">戦闘報告</div>
-            <div id="report-body"></div>
-            <button class="report-close" data-static-action="report-close">閉じる</button>
-        </div>
-    </div>
+    <div id="report-overlay" style="display:none;"></div>
 
     <!-- Battle Result Overlay -->
     <div id="battle-result-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2100; justify-content:center; align-items:center; flex-direction:column;">
-        <div
-            style="background:#2c3e50; padding:20px; border:2px solid #8e44ad; border-radius:8px; width:80%; max-width:500px; max-height:80%; display:flex; flex-direction:column; box-shadow: 0 0 20px rgba(0,0,0,0.8);">
-            <div id="br-title"
-                style="font-size:1.5em; font-weight:bold; text-align:center; margin-bottom:15px; color:#f1c40f; text-shadow:1px 1px 2px black;">
-                戦闘終了
-            </div>
-            <div id="br-content"
-                style="flex:1; overflow-y:auto; font-size:1em; color:#ecf0f1; margin-bottom:20px; text-align:left; line-height:1.6; padding:10px; background:rgba(0,0,0,0.3); border-radius:4px;">
-                <!-- Results go here -->
-            </div>
-            <button id="br-close-btn"
-                style="padding:10px 20px; font-size:1.1em; background:#c0392b; color:white; border:none; border-radius:4px; cursor:pointer; align-self:center; width:50%;">
-                閉じる
-            </button>
-        </div>
-    </div>
+        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2100; justify-content:center; align-items:center; flex-direction:column;"></div>
 
     <!-- Captive Resolution Overlay -->
     <div id="captive-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2200; justify-content:center; align-items:center; flex-direction:column;">
-        <div
-            style="background:#2c3e50; padding:20px; border:2px solid #e74c3c; border-radius:8px; width:80%; max-width:400px; text-align:center; box-shadow: 0 0 20px rgba(0,0,0,0.8);">
-            <div style="font-size:1.5em; font-weight:bold; color:#f1c40f; margin-bottom:10px;">捕虜の処遇</div>
-            <div id="captive-name" style="font-size:1.3em; color:white; margin-bottom:10px;">武将名</div>
-            <div id="captive-stats" style="color:#bdc3c7; margin-bottom:20px;">統: 0 / 知: 0 / 政: 0</div>
-            <div style="display:flex; justify-content:space-around; gap:10px;">
-                <button class="modal-menu-btn" style="background:#27ae60; flex:1;"
-                    data-captive-action="hire">登用</button>
-                <button class="modal-menu-btn" style="background:#f39c12; flex:1;"
-                    data-captive-action="release">解放</button>
-                <button class="modal-menu-btn" style="background:#c0392b; flex:1;"
-                    data-captive-action="execute">斬首</button>
-            </div>
-        </div>
-    </div>
+        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:2200; justify-content:center; align-items:center; flex-direction:column;"></div>
 
     <!-- Battle Overlay -->
     <div id="battle-overlay">
@@ -9381,14 +9306,34 @@ const OFFICERS = [
         }
 
         class BushoDetailComponent extends Component {
+            _ensureStructure() {
+                if (this._initialized) return;
+                this._container.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <span style="font-weight:bold; color:#d4af37; font-size:1.1em;" id="popup-busho-name"></span>
+                        <span id="popup-close-btn" style="cursor:pointer; color:#888; font-size:1.2em;" title="閉じる">✕</span>
+                    </div>
+                    <div id="popup-busho-stats" style="margin-bottom:8px;"></div>
+                    <hr style="border:none; border-top:1px solid #444; margin:6px 0;">
+                    <div id="popup-busho-troops"></div>
+                    <hr style="border:none; border-top:1px solid #444; margin:6px 0;">
+                    <div id="popup-busho-extra"></div>`;
+                this._container.querySelector('#popup-close-btn').addEventListener('click', () => this.hide());
+                this._initialized = true;
+            }
+
+            hide() {
+                this._container.style.display = 'none';
+            }
+
             render() {
+                this._ensureStructure();
                 const busho = this._state.busho;
-                const popup = document.getElementById('busho-popup-panel');
-                if (!busho) { if (popup) popup.style.display = 'none'; return; }
-                if (popup) popup.style.display = 'block';
+                if (!busho) { this.hide(); return; }
+                this._container.style.display = 'block';
 
                 // Name
-                const nameEl = document.getElementById('popup-busho-name');
+                const nameEl = this._container.querySelector('#popup-busho-name');
                 if (nameEl) {
                     let badges = '';
                     if (busho.isDaimyo) badges += ' 👑';
@@ -9396,7 +9341,7 @@ const OFFICERS = [
                 }
 
                 // Stats
-                const statsEl = document.getElementById('popup-busho-stats');
+                const statsEl = this._container.querySelector('#popup-busho-stats');
                 if (statsEl) {
                     const statColor = (v) => v >= 80 ? '#2ecc71' : v >= 50 ? '#f39c12' : '#e74c3c';
                     statsEl.innerHTML = `
@@ -9412,7 +9357,7 @@ const OFFICERS = [
                 }
 
                 // Troops
-                const troopsEl = document.getElementById('popup-busho-troops');
+                const troopsEl = this._container.querySelector('#popup-busho-troops');
                 if (troopsEl) {
                     const troops = busho.troops || { inf: 0, cav: 0, gun: 0, bow: 0 };
                     const prof = busho.proficiency || { inf: 0, cav: 0, gun: 0, bow: 0 };
@@ -9440,7 +9385,7 @@ const OFFICERS = [
                 }
 
                 // Extra info
-                const extraEl = document.getElementById('popup-busho-extra');
+                const extraEl = this._container.querySelector('#popup-busho-extra');
                 if (extraEl) {
                     let extra = '';
                     if (busho.tactic) extra += `<div style="color:#9b59b6;">⚡ 戦術: <b>${busho.tactic}</b></div>`;
@@ -9451,9 +9396,85 @@ const OFFICERS = [
                     if (busho.acted) extra += `<div style="color:#777; margin-top:2px;">⏳ 行動済み</div>`;
                     extraEl.innerHTML = extra;
                 }
+            }
+        }
 
-                // Hide old sidebar detail
-                this._container.style.display = 'none';
+        class SidebarTabComponent extends Component {
+            static TABS = [
+                { id: 'personnel', label: '人事' },
+                { id: 'domestic', label: '内政' },
+                { id: 'military', label: '軍事' },
+                { id: 'merchant', label: '商人' },
+            ];
+
+            onTabChange = null; // (tabId: string) => void
+
+            _ensureStructure() {
+                if (this._initialized) return;
+                const bar = document.createElement('div');
+                bar.style.cssText = 'display:flex; background:#222;';
+                SidebarTabComponent.TABS.forEach(tab => {
+                    const btn = document.createElement('button');
+                    btn.className = 'tab-btn';
+                    btn.dataset.tab = tab.id;
+                    btn.id = `stab-btn-${tab.id}`;
+                    btn.style.cssText = 'flex:1; padding:4px; font-size:0.65em; border:none; background:none; color:#888; cursor:pointer; border-bottom:2px solid transparent;';
+                    btn.textContent = tab.label;
+                    btn.addEventListener('click', () => {
+                        if (this.onTabChange) this.onTabChange(tab.id);
+                    });
+                    bar.appendChild(btn);
+                });
+                this._container.appendChild(bar);
+                this._initialized = true;
+            }
+
+            render() {
+                this._ensureStructure();
+                const activeTab = this._state.activeTab || 'personnel';
+                SidebarTabComponent.TABS.forEach(tab => {
+                    const btn = this._container.querySelector(`#stab-btn-${tab.id}`);
+                    if (!btn) return;
+                    const isActive = tab.id === activeTab;
+                    btn.style.color = isActive ? '#d4af37' : '#888';
+                    btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
+                });
+            }
+        }
+
+        class BottomControlsComponent extends Component {
+            onAction = null; // (actionId: string) => void
+
+            _ensureStructure() {
+                if (this._initialized) return;
+                this._container.innerHTML = `
+                    <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span id="val-actions-left">0</span>人</div>
+                    <button id="end-turn-btn" style="width:100%;">ターン終了</button>
+                    <div style="display:flex; gap:3px;">
+                        <div style="position:relative; flex:1;">
+                            <button id="sys-mailbox-btn"
+                                style="background:#8e44ad; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em; width:100%;">書状</button>
+                            <div id="sys-mailbox-badge"
+                                style="position:absolute; top:-5px; right:-5px; background:#e74c3c; color:white; border-radius:50%; width:16px; height:16px; font-size:0.65em; font-weight:bold; display:flex; justify-content:center; align-items:center; display:none; box-shadow:0 2px 4px rgba(0,0,0,0.5); border:2px solid #2c3e50;">
+                                0</div>
+                        </div>
+                        <button id="bc-save-btn"
+                            style="flex:1; background:#27ae60; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">💾保存</button>
+                        <button id="bc-load-btn"
+                            style="flex:1; background:#2980b9; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em;">📂復元</button>
+                    </div>`;
+
+                const dispatch = (id) => { if (this.onAction) this.onAction(id); };
+                this._container.querySelector('#end-turn-btn').addEventListener('click', () => dispatch('end-turn'));
+                this._container.querySelector('#sys-mailbox-btn').addEventListener('click', () => dispatch('mailbox-open'));
+                this._container.querySelector('#bc-save-btn').addEventListener('click', () => dispatch('save'));
+                this._container.querySelector('#bc-load-btn').addEventListener('click', () => dispatch('load'));
+                this._initialized = true;
+            }
+
+            render() {
+                this._ensureStructure();
+                // No dynamic rendering needed — badge/actionsLeft updated externally via getElementById
             }
         }
 
@@ -10811,7 +10832,17 @@ const OFFICERS = [
             }
             get bushoDetail() {
                 return this._ensureChild('_bushoDetail',
-                    () => new BushoDetailComponent(document.getElementById('sidebar-busho-detail')));
+                    () => new BushoDetailComponent(document.getElementById('busho-popup-panel')));
+            }
+            get sidebarTab() {
+                return this._ensureChild('_sidebarTab', () => {
+                    const comp = new SidebarTabComponent(document.getElementById('sidebar-tab-bar'));
+                    comp.onTabChange = (tabId) => {
+                        const busho = uiState.activeBushoUid ? officerRepository.byId(uiState.activeBushoUid) : null;
+                        this.switchTab(tabId, busho);
+                    };
+                    return comp;
+                });
             }
             get commandGrid() {
                 return this._ensureChild('_commandGrid', () => {
@@ -10863,8 +10894,7 @@ const OFFICERS = [
                 if (this.cmdSection) this.cmdSection.style.display = 'none';
                 if (this.actionArea) this.actionArea.style.display = 'none';
                 if (this.detailSection) this.detailSection.style.display = 'none';
-                const popup = document.getElementById('busho-popup-panel');
-                if (popup) popup.style.display = 'none';
+                this.bushoDetail.hide();
             }
 
             /** Show sidebar action area panel */
@@ -10996,14 +11026,8 @@ const OFFICERS = [
                 sidebarCurrentTab = tabId;
                 const p = uiState.currentProvince;
 
-                // Update tab buttons
-                ['personnel', 'domestic', 'military', 'merchant'].forEach(t => {
-                    const btn = document.getElementById(`stab-btn-${t}`);
-                    if (!btn) return;
-                    const isActive = t === tabId;
-                    btn.style.color = isActive ? '#d4af37' : '#888';
-                    btn.style.borderBottomColor = isActive ? '#d4af37' : 'transparent';
-                });
+                // Update tab buttons via component
+                this.sidebarTab.setState({ activeTab: tabId });
 
                 if (!busho || !p) return;
                 this.commandGrid.setState({ tabId, busho, province: p });
@@ -11391,17 +11415,97 @@ const OFFICERS = [
 
         const diplomacyView = new DiplomacyView();
 
-        class ReportView {
+        class ReportView extends Component {
             constructor() {
-                this._overlay = null;
-                this._body = null;
+                super(document.getElementById('report-overlay'));
+                this._initialized = false;
             }
-            get overlay() { return this._overlay || (this._overlay = document.getElementById('report-overlay')); }
-            get body() { return this._body || (this._body = document.getElementById('report-body')); }
-            close() { this.overlay.style.display = 'none'; }
+
+            _ensureStructure() {
+                if (this._initialized || !this._container) return;
+                this._container.innerHTML = `
+                    <div id="report-content">
+                        <div class="report-title">戦闘報告</div>
+                        <div id="report-body"></div>
+                        <button class="report-close" id="report-close-btn">閉じる</button>
+                    </div>`;
+                this._container.querySelector('#report-close-btn').addEventListener('click', () => this.close());
+                this._initialized = true;
+            }
+
+            get body() {
+                this._ensureStructure();
+                return this._container.querySelector('#report-body');
+            }
+
+            show(html) {
+                this._ensureStructure();
+                this.body.innerHTML = html;
+                this._container.style.display = '';
+            }
+
+            close() {
+                if (this._container) this._container.style.display = 'none';
+            }
+
+            render() {
+                // Controlled via show()/close()
+            }
         }
 
         const reportView = new ReportView();
+
+        // ===== Phase 1 Components: LogArea / SeasonDisplay / ResourceSummary =====
+
+        class LogAreaComponent extends Component {
+            addEntry(msg, type) {
+                if (!this._container) return;
+                const div = document.createElement('div');
+                div.className = `log-entry ${type}`;
+                div.innerText = `[${world.month}月] ${msg}`;
+                this._container.prepend(div);
+            }
+
+            render() {
+                // LogArea is append-only; render() intentionally left minimal.
+                // Entries are added incrementally via addEntry().
+            }
+        }
+
+        const logAreaComponent = new LogAreaComponent(document.getElementById('log-area'));
+
+        class SeasonDisplayComponent extends Component {
+            render() {
+                if (!this._container) return;
+                const { year, month, lowLoyaltyWarning } = this._state;
+                if (year == null || month == null) return;
+                let html = `${year}年 ${month}月`;
+                if (lowLoyaltyWarning) {
+                    html += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
+                }
+                this._container.innerHTML = html;
+            }
+        }
+
+        const seasonDisplayComponent = new SeasonDisplayComponent(document.getElementById('season-display'));
+
+        class ResourceSummaryComponent extends Component {
+            render() {
+                const { gold, rice, soldiers, actionsLeft } = this._state;
+                if (gold == null) return;
+                const el = (id) => document.getElementById(id);
+                const totalGold = el('total-gold');
+                const totalRice = el('total-rice');
+                const totalSoldiers = el('total-soldiers');
+                const actionsLeftEl = el('val-actions-left');
+                if (totalGold) totalGold.innerText = gold;
+                if (totalRice) totalRice.innerText = rice;
+                if (totalSoldiers) totalSoldiers.innerText = soldiers;
+                if (actionsLeftEl) actionsLeftEl.innerText = actionsLeft;
+            }
+        }
+
+        const resourceSummaryComponent = new ResourceSummaryComponent(null);
 
         class MapGridComponent extends Component {
             constructor(el) {
@@ -11578,16 +11682,11 @@ const OFFICERS = [
                     }
                 });
 
-                // Update resource summary
-                document.getElementById('total-gold').innerText = tGold;
-                document.getElementById('total-rice').innerText = tRice;
-                document.getElementById('total-soldiers').innerText = tSoldiers;
-                document.getElementById('val-actions-left').innerText = acts;
-                document.getElementById('season-display').innerText = `${year}年 ${month}月`;
+                // Update resource summary via component
+                resourceSummaryComponent.setState({ gold: tGold, rice: tRice, soldiers: tSoldiers, actionsLeft: acts });
 
-                if (lowLoyaltyWarning) {
-                    document.getElementById('season-display').innerHTML += ' <span style="color:red; font-size:0.6em;">⚠️一揆注意</span>';
-                }
+                // Update season display via component
+                seasonDisplayComponent.setState({ year, month, lowLoyaltyWarning });
 
                 // Update spy overview
                 const spyData = ViewDataBuilder.buildSpyOverviewData();
@@ -11705,6 +11804,12 @@ const OFFICERS = [
                 return this[name];
             }
 
+            // Lazy-cached DOM references
+            get overlay() { return this._overlay || (this._overlay = document.getElementById('modal-overlay')); }
+            get actionPanel() { return this._actionPanel || (this._actionPanel = document.getElementById('action-execution-panel')); }
+            get sidebarActionArea() { return this._sidebarActionArea || (this._sidebarActionArea = document.getElementById('sidebar-action-area')); }
+            get tabContentArea() { return this._tabContentArea || (this._tabContentArea = document.getElementById('tab-content-area')); }
+
             get modalBushoList() {
                 return this._ensureChild('_modalBushoList', () => {
                     const comp = new ModalBushoListComponent(document.getElementById('busho-list-container'));
@@ -11714,7 +11819,7 @@ const OFFICERS = [
             }
             get bushoTab() {
                 return this._ensureChild('_bushoTab', () => {
-                    const comp = new BushoTabComponent(document.getElementById('tab-content-area'));
+                    const comp = new BushoTabComponent(this.tabContentArea);
                     comp.onPolicyChanged = (pid, uid, value) => actionController.changeBushoPolicy(pid, uid, value);
                     comp.onToggleDelegation = () => {
                         actionController.toggleDelegation();
@@ -11732,7 +11837,7 @@ const OFFICERS = [
             }
             get modalCommandGrid() {
                 return this._ensureChild('_modalCommandGrid', () => {
-                    const comp = new CommandGridComponent(document.getElementById('tab-content-area'));
+                    const comp = new CommandGridComponent(this.tabContentArea);
                     comp.onCommand = (cmd) => this.prepCommand(cmd);
                     return comp;
                 });
@@ -11741,8 +11846,8 @@ const OFFICERS = [
                 return this._cmdPanel || (this._cmdPanel = {});
             }
             _getPanel() {
-                const modalVisible = document.getElementById('modal-overlay').style.display === 'flex';
-                const panel = modalVisible ? document.getElementById('action-execution-panel') : document.getElementById('sidebar-action-area');
+                const modalVisible = this.overlay.style.display === 'flex';
+                const panel = modalVisible ? this.actionPanel : this.sidebarActionArea;
                 if (panel && !modalVisible) panel.style.display = 'block';
                 return panel;
             }
@@ -11765,17 +11870,17 @@ const OFFICERS = [
                 this.switchTab(currentTab, busho, switchData);
 
                 // Clear Action Panel
-                document.getElementById('action-execution-panel').innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
+                this.actionPanel.innerHTML = '<div style="color:#aaa; font-size:0.9em; text-align:center;">コマンドを選択してください</div>';
             }
 
             switchTab(tabId, busho, switchTabData) {
                 currentTab = tabId;
                 // Update Tab UI
-                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-                document.getElementById(`tab-btn-${tabId}`).classList.add('active');
+                this.overlay.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                const activeTabBtn = document.getElementById(`tab-btn-${tabId}`);
+                if (activeTabBtn) activeTabBtn.classList.add('active');
 
-                const container = document.getElementById('tab-content-area');
-                container.innerHTML = '';
+                this.tabContentArea.innerHTML = '';
 
                 const p = uiState.currentProvince;
                 const isOwn = (p.clanId === PLAYER_ID);
@@ -11799,7 +11904,7 @@ const OFFICERS = [
             }
 
             close() {
-                document.getElementById('modal-overlay').style.display = 'none';
+                this.overlay.style.display = 'none';
                 uiState.selectingTarget = false;
                 mapView.render(); // Refresh map visuals
             }
@@ -14231,13 +14336,24 @@ const OFFICERS = [
         // UI更新
         // --- Drag to Scroll Map ---
         function initStaticHandlers() {
-            // Sidebar tab buttons
-            document.querySelectorAll('[data-tab]').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const busho = uiState.activeBushoUid ? officerRepository.byId(uiState.activeBushoUid) : null;
-                    sidebarView.switchTab(btn.dataset.tab, busho);
-                });
-            });
+            // Bottom controls component (ターン終了, 書状, 保存, 復元)
+            const bottomControls = new BottomControlsComponent(document.getElementById('sidebar-bottom-controls'));
+            bottomControls.onAction = (actionId) => {
+                const handlers = {
+                    'end-turn': () => turnController.endTurn(),
+                    'mailbox-open': () => {
+                        const readyCount = ViewDataBuilder.buildMailboxReadyCount ? ViewDataBuilder.buildMailboxReadyCount() : undefined;
+                        mailboxView.open(readyCount, () => {
+                            const playerClan = clanRepository.byId(PLAYER_ID);
+                            if (playerClan && !playerClan.inbox) playerClan.inbox = [];
+                        });
+                    },
+                    'save': () => world.save(),
+                    'load': () => world.load(),
+                };
+                if (handlers[actionId]) handlers[actionId]();
+            };
+            bottomControls.setState({}); // Trigger initial render
 
             // Modal command buttons
             document.querySelectorAll('[data-cmd]').forEach(btn => {
@@ -14254,47 +14370,17 @@ const OFFICERS = [
                 btn.addEventListener('click', () => modalView.setPreset(parseFloat(btn.dataset.preset)));
             });
 
-            // Static action buttons
+            // Static action buttons (remaining non-bottom-controls actions)
             const staticActions = {
-                'end-turn': () => turnController.endTurn(),
-                'mailbox-open': () => {
-                    const readyCount = ViewDataBuilder.buildMailboxReadyCount ? ViewDataBuilder.buildMailboxReadyCount() : undefined;
-                    mailboxView.open(readyCount, () => {
-                        const playerClan = clanRepository.byId(PLAYER_ID);
-                        if (playerClan && !playerClan.inbox) playerClan.inbox = [];
-                    });
-                },
                 'mailbox-close': () => mailboxView.close(),
-                'save': () => world.save(),
-                'load': () => world.load(),
                 'execute': () => actionController.execute(),
                 'move': () => actionController.move(),
                 'modal-close': () => modalView.close(),
-                'report-close': () => reportView.close(),
             };
             document.querySelectorAll('[data-static-action]').forEach(btn => {
                 const handler = staticActions[btn.dataset.staticAction];
                 if (handler) btn.addEventListener('click', handler);
             });
-
-            // Captive action buttons
-            document.querySelectorAll('[data-captive-action]').forEach(btn => {
-                btn.addEventListener('click', () => battleController.handleCaptiveAction(btn.dataset.captiveAction));
-            });
-
-            // Battle action buttons
-            document.querySelectorAll('[data-battle-action]').forEach(btn => {
-                btn.addEventListener('click', () => battleController.battleAction(btn.dataset.battleAction));
-            });
-
-            // Busho popup close button
-            const popupClose = document.getElementById('popup-close-btn');
-            if (popupClose) {
-                popupClose.addEventListener('click', () => {
-                    const popup = document.getElementById('busho-popup-panel');
-                    if (popup) popup.style.display = 'none';
-                });
-            }
         }
 
         document.addEventListener('DOMContentLoaded', () => {
@@ -14335,11 +14421,7 @@ const OFFICERS = [
             });
         });
         function log(msg, type = '') {
-            const area = document.getElementById('log-area');
-            const div = document.createElement('div');
-            div.className = `log-entry ${type}`;
-            div.innerText = `[${world.month}月] ${msg}`;
-            area.prepend(div);
+            logAreaComponent.addEntry(msg, type);
         }
 
         // --- Helper Functions for UI ---
@@ -14404,18 +14486,38 @@ const OFFICERS = [
         }
 
         class BattleControlsComponent extends Component {
-            render() {
-                const { enabled, canRetreat, canBribe, canLoot } = this._state;
-                ['btn-move', 'btn-atk', 'btn-wait'].forEach(id => {
-                    document.getElementById(id).disabled = !enabled;
+            onAction = null; // (actionId: string) => void
+
+            // Lazy-cached button refs
+            get btnMove() { return this._btnMove || (this._btnMove = document.getElementById('btn-move')); }
+            get btnAtk() { return this._btnAtk || (this._btnAtk = document.getElementById('btn-atk')); }
+            get btnWait() { return this._btnWait || (this._btnWait = document.getElementById('btn-wait')); }
+            get btnRetreat() { return this._btnRetreat || (this._btnRetreat = document.getElementById('btn-retreat')); }
+            get btnBribe() { return this._btnBribe || (this._btnBribe = document.getElementById('btn-bribe')); }
+            get btnLoot() { return this._btnLoot || (this._btnLoot = document.getElementById('btn-loot')); }
+
+            _ensureHandlers() {
+                if (this._handlersAttached) return;
+                const dispatch = (id) => { if (this.onAction) this.onAction(id); };
+                document.querySelectorAll('[data-battle-action]').forEach(btn => {
+                    btn.addEventListener('click', () => dispatch(btn.dataset.battleAction));
                 });
-                document.getElementById('btn-retreat').disabled = !canRetreat;
-                document.getElementById('btn-bribe').disabled = !canBribe;
-                document.getElementById('btn-loot').disabled = !canLoot;
+                this._handlersAttached = true;
+            }
+
+            render() {
+                this._ensureHandlers();
+                const { enabled, canRetreat, canBribe, canLoot } = this._state;
+                this.btnMove.disabled = !enabled;
+                this.btnAtk.disabled = !enabled;
+                this.btnWait.disabled = !enabled;
+                this.btnRetreat.disabled = !canRetreat;
+                this.btnBribe.disabled = !canBribe;
+                this.btnLoot.disabled = !canLoot;
             }
 
             disableMove() {
-                document.getElementById('btn-move').disabled = true;
+                this.btnMove.disabled = true;
             }
         }
 
@@ -14433,12 +14535,23 @@ const OFFICERS = [
         }
 
         class BattleResultComponent extends Component {
+            _ensureStructure() {
+                if (this._initialized) return;
+                this._container.innerHTML = `
+                    <div style="background:#2c3e50; padding:20px; border:2px solid #8e44ad; border-radius:8px; width:80%; max-width:500px; max-height:80%; display:flex; flex-direction:column; box-shadow: 0 0 20px rgba(0,0,0,0.8);">
+                        <div id="br-title" style="font-size:1.5em; font-weight:bold; text-align:center; margin-bottom:15px; color:#f1c40f; text-shadow:1px 1px 2px black;">戦闘終了</div>
+                        <div id="br-content" style="flex:1; overflow-y:auto; font-size:1em; color:#ecf0f1; margin-bottom:20px; text-align:left; line-height:1.6; padding:10px; background:rgba(0,0,0,0.3); border-radius:4px;"></div>
+                        <button id="br-close-btn" style="padding:10px 20px; font-size:1.1em; background:#c0392b; color:white; border:none; border-radius:4px; cursor:pointer; align-self:center; width:50%;">閉じる</button>
+                    </div>`;
+                this._initialized = true;
+            }
+
             render() {
                 const { winner, detailLogs, onClose } = this._state;
-                const overlay = this._container;
-                const title = document.getElementById('br-title');
-                const content = document.getElementById('br-content');
-                const closeBtn = document.getElementById('br-close-btn');
+                this._ensureStructure();
+                const title = this._container.querySelector('#br-title');
+                const content = this._container.querySelector('#br-content');
+                const closeBtn = this._container.querySelector('#br-close-btn');
 
                 let winnerName;
                 if (typeof winner === 'number') {
@@ -14458,11 +14571,50 @@ const OFFICERS = [
                 }
 
                 closeBtn.onclick = onClose;
-                overlay.style.display = 'flex';
+                this._container.style.display = 'flex';
             }
 
             hide() {
                 this._container.style.display = 'none';
+            }
+        }
+
+        class CaptiveOverlayComponent extends Component {
+            onAction = null; // (action: string) => void
+
+            _ensureStructure() {
+                if (this._initialized) return;
+                this._container.innerHTML = `
+                    <div style="background:#2c3e50; padding:20px; border:2px solid #e74c3c; border-radius:8px; width:80%; max-width:400px; text-align:center; box-shadow: 0 0 20px rgba(0,0,0,0.8);">
+                        <div style="font-size:1.5em; font-weight:bold; color:#f1c40f; margin-bottom:10px;">捕虜の処遇</div>
+                        <div id="captive-name" style="font-size:1.3em; color:white; margin-bottom:10px;">武将名</div>
+                        <div id="captive-stats" style="color:#bdc3c7; margin-bottom:20px;">統: 0 / 知: 0 / 政: 0</div>
+                        <div style="display:flex; justify-content:space-around; gap:10px;">
+                            <button class="modal-menu-btn" style="background:#27ae60; flex:1;" data-captive-action="hire">登用</button>
+                            <button class="modal-menu-btn" style="background:#f39c12; flex:1;" data-captive-action="release">解放</button>
+                            <button class="modal-menu-btn" style="background:#c0392b; flex:1;" data-captive-action="execute">斬首</button>
+                        </div>
+                    </div>`;
+                // Wire captive action buttons
+                this._container.querySelectorAll('[data-captive-action]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        if (this.onAction) this.onAction(btn.dataset.captiveAction);
+                    });
+                });
+                this._initialized = true;
+            }
+
+            render() {
+                const { captive } = this._state;
+                if (!captive) return;
+                this._ensureStructure();
+                this._container.querySelector('#captive-name').innerText = captive.name;
+                this._container.querySelector('#captive-stats').innerText = `統率: ${captive.war} / 知略: ${captive.int} / 政治: ${captive.cha}`;
+                this._container.style.display = 'flex';
+            }
+
+            hide() {
+                if (this._container) this._container.style.display = 'none';
             }
         }
 
@@ -16028,6 +16180,7 @@ const OFFICERS = [
                 this._unitInfo = null;
                 this._controls = null;
                 this._battleLog = null;
+                this._captiveOverlay = null;
             }
 
             // Lazy UI component getters
@@ -16037,6 +16190,7 @@ const OFFICERS = [
             get unitInfo() { return this._unitInfo || (this._unitInfo = new BattleUnitInfoComponent(null)); }
             get controls() { return this._controls || (this._controls = new BattleControlsComponent(null)); }
             get battleLog() { return this._battleLog || (this._battleLog = new BattleLogComponent(document.getElementById('b-msg-log'))); }
+            get captiveOverlay() { return this._captiveOverlay || (this._captiveOverlay = new CaptiveOverlayComponent(document.getElementById('captive-overlay'))); }
             get overlayEl() { return this._overlayEl || (this._overlayEl = document.getElementById('battle-overlay')); }
             get stageEl() { return this._stageEl || (this._stageEl = document.getElementById('battle-stage')); }
 
@@ -16250,14 +16404,11 @@ const OFFICERS = [
                     return;
                 }
                 let captive = this.model.pendingCaptives[0];
-                document.getElementById('captive-name').innerText = captive.name;
-                document.getElementById('captive-stats').innerText = `統率: ${captive.war} / 知略: ${captive.int} / 政治: ${captive.cha}`;
-                document.getElementById('captive-overlay').style.display = 'flex';
+                this.captiveOverlay.setState({ captive });
             }
 
             hideCaptiveOverlay() {
-                const el = document.getElementById('captive-overlay');
-                if (el) el.style.display = 'none';
+                this.captiveOverlay.hide();
             }
 
             // Close battle screen (View-only: hide UI elements)
@@ -16272,6 +16423,7 @@ const OFFICERS = [
             constructor() {
                 this.model = new BattleModel();
                 this.view = new BattleView(this.model);
+                this.view.controls.onAction = (actionId) => this.battleAction(actionId);
             }
             delayCall(fn, ms) {
                 if (this.model.fastForward) {
@@ -17223,6 +17375,8 @@ const OFFICERS = [
             }
 
             showNextCaptive() {
+                // Wire captive overlay onAction to controller
+                this.view.captiveOverlay.onAction = (action) => this.handleCaptiveAction(action);
                 this.view.showNextCaptive(() => this.closeBattle());
             }
 
