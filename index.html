@@ -8874,6 +8874,10 @@ const OFFICERS = [
                     const totalBows = presentClans ? presentClans.reduce((s, c) => s + c.totalBows, 0) : p.totalBows;
                     const totalCho = presentClans ? presentClans.reduce((s, c) => s + c.totalCho, 0) : p.totalCho;
 
+                    let density = 100 + Math.floor((p.coeff - 0.4) * 400);
+                    density = Math.max(100, Math.min(300, density)); // クランプ (100〜300人/町)
+                    let commerceArea = Math.ceil(p.chomin / density);
+
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
                 <!-- 1行目: 共通資源 -->
                 <div style="display:flex; justify-content:space-between; border-bottom:1px solid #333; padding-bottom:4px; font-weight:bold;">
@@ -8892,7 +8896,7 @@ const OFFICERS = [
                 <!-- 3行目: 商業セクター -->
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="町民数">🏙️ <b>${p.chomin}</b>人</span>
-                    <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${Math.ceil(totalCommerce / 5)}</b>町</span>
+                    <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${commerceArea}</b>町 <span style="font-size:0.75em;color:#777">(${density}人/町)</span></span>
                     <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${totalCommerce}</b></span>
                     <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
                 </div>
@@ -8970,6 +8974,9 @@ const OFFICERS = [
                 html += `<div style="font-size:0.75em; color:#777; margin-bottom:4px;">${p.name}における${fc.clanName}の領地</div>`;
 
                 if (intel >= 3 || isMyClan) {
+                    let density = 100 + Math.floor((p.coeff - 0.4) * 400);
+                    density = Math.max(100, Math.min(300, density));
+                    let clanCommerceArea = Math.ceil(clanChomin / density);
                     let clanPopulation = clanNomin + clanChomin + (fc.soldiers || 0);
 
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
@@ -8990,7 +8997,7 @@ const OFFICERS = [
                 <!-- 3行目: 商業セクター -->
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="所属町民数">🏙️ <b>${clanChomin}</b>人</span>
-                    <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${Math.ceil(fc.totalCommerce / 5)}</b>町</span>
+                    <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${clanCommerceArea}</b>町 <span style="font-size:0.75em;color:#777">(${density}人/町)</span></span>
                     <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${fc.totalCommerce}</b></span>
                     <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
                 </div>
