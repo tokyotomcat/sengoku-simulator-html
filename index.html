@@ -5392,7 +5392,6 @@ const OFFICERS = [
         // --- Phase 4: EconomyService ---
         class EconomyService {
             processLaborShortage() {
-                const PLAYER_ID = 1; // standard player ID
                 provinceRepository.all.forEach(p => {
                     if (p.estates.length === 0) return;
                     
@@ -5805,9 +5804,18 @@ const OFFICERS = [
                             stealRice += eRice; stealGold += eGold;
                         });
                         log(`【一揆】${p.name} で農民が一揆を起こしました！ 鎮圧してください！`, 'danger');
-                        if (!battleCtrl.model.active) {
-                            battleCtrl.startBattle(ikkiUnits, p, stealGold, stealRice, p, false, null, true);
-                        }
+                        if (!world.pendingBattles) world.pendingBattles = [];
+                        world.pendingBattles.push({
+                            targetProvinceId: p.id,
+                            sourceProvinceId: p.id,
+                            targetClanId: p.clanId,
+                            attackerUids: [],
+                            carriedGold: stealGold,
+                            carriedRice: stealRice,
+                            isCivilWar: false,
+                            isIkki: true,
+                            ikkiUnits: ikkiUnits
+                        });
                     }
                 });
             }
@@ -8137,9 +8145,9 @@ const OFFICERS = [
                 if (count > this.data.soldiers) return { error: '兵数が足りません' };
 
                 let remaining = count;
-                let refundGuns = 0, refundHorses = 0;
+                let refundGuns = 0, refundHorses = 0, refundBows = 0;
 
-                // Order: Peasant -> Infantry -> Guns -> Cavalry
+                // Order: Peasant -> Infantry -> Bows -> Guns -> Cavalry
                 let peasReduce = Math.min(remaining, this.data.troops.peasant || 0);
                 this.data.troops.peasant = (this.data.troops.peasant || 0) - peasReduce;
                 remaining -= peasReduce;
@@ -8147,6 +8155,13 @@ const OFFICERS = [
                 let infReduce = Math.min(remaining, this.data.troops.inf);
                 this.data.troops.inf -= infReduce;
                 remaining -= infReduce;
+
+                if (remaining > 0) {
+                    let bowReduce = Math.min(remaining, this.data.troops.bow || 0);
+                    this.data.troops.bow = (this.data.troops.bow || 0) - bowReduce;
+                    refundBows = bowReduce;
+                    remaining -= bowReduce;
+                }
 
                 if (remaining > 0) {
                     let gunReduce = Math.min(remaining, this.data.troops.gun);
@@ -8165,6 +8180,7 @@ const OFFICERS = [
                 if (_dEst) {
                     if (refundGuns > 0) _dEst.guns = (_dEst.guns || 0) + refundGuns;
                     if (refundHorses > 0) _dEst.horses = (_dEst.horses || 0) + refundHorses;
+                    if (refundBows > 0) _dEst.bows = (_dEst.bows || 0) + refundBows;
                 }
 
                 this.data.soldiers -= count;
@@ -8172,7 +8188,7 @@ const OFFICERS = [
                 province.population += count;
                 province.civilLoyalty = Math.min(100, province.civilLoyalty + Math.ceil(count / 10));
 
-                return { refundGuns, refundHorses };
+                return { refundGuns, refundHorses, refundBows };
             }
 
             /**
@@ -8234,6 +8250,12 @@ const OFFICERS = [
                 if (d.age >= 15 || d.status !== 'alive') return null;
                 d.age++;
                 if (d.age < 15) return null;
+
+                // --- 修正箇所: すでに活動中の武将は、元服初期化処理を行わず終了 ---
+                if (d.isDiscovered || d.clanId !== null) {
+                    return null;
+                }
+
                 let logPrefix = '';
                 let assignedFactionId = null;
                 let parent = d.parentId ? officerRepository.byId(d.parentId) : null;
@@ -11815,10 +11837,13 @@ const OFFICERS = [
                     gameContainer.id = 'game-container';
                     gameContainer.style.display = 'none';
                     gameContainer.innerHTML = `
-                        <div style="display:none;">
-                            <span id="total-gold">0</span>
-                            <span id="total-rice">0</span>
-                            <span id="total-soldiers">0</span>
+                        <div class="status-box">
+                            <h1>戦国時代シミュレーション: 国別マップ</h1>
+                            <div style="display:flex; gap:20px; font-weight:bold; font-size:0.95em; align-items:center;">
+                                <span>💰家臣総金: <span id="total-gold" class="val-gold">0</span> 貫</span>
+                                <span>🌾家臣総米: <span id="total-rice" class="val-rice">0</span> 石</span>
+                                <span>👥総兵士数: <span id="total-soldiers" class="val-soldier">0</span> 人</span>
+                            </div>
                         </div>
 
                         <div style="display:flex; flex:1; min-height:0; gap:0; position:relative;">
@@ -14726,6 +14751,9 @@ const OFFICERS = [
 
         class BattleControlsComponent extends Component {
             onAction = null; // (actionId: string) => void
+            
+            // クリーナップ用にバインドした関数参照を保持
+            _boundHandler = null;
 
             // Lazy-cached button refs
             get btnMove() { return this._btnMove || (this._btnMove = document.getElementById('btn-move')); }
@@ -14737,11 +14765,31 @@ const OFFICERS = [
 
             _ensureHandlers() {
                 if (this._handlersAttached) return;
-                const dispatch = (id) => { if (this.onAction) this.onAction(id); };
-                document.querySelectorAll('[data-battle-action]').forEach(btn => {
-                    btn.addEventListener('click', () => dispatch(btn.dataset.battleAction));
-                });
+                
+                this._boundHandler = (e) => {
+                    const btn = e.target.closest('[data-battle-action]');
+                    if (btn && this.onAction) {
+                        this.onAction(btn.dataset.battleAction);
+                    }
+                };
+
+                // コントロールコンテナにイベント委譲 (Event Delegation) して1つだけバインドする
+                this._container.addEventListener('click', this._boundHandler);
                 this._handlersAttached = true;
+            }
+
+            /**
+             * コンポーネント破棄時にイベントリスナーを安全に解除する
+             */
+            destroy() {
+                if (this._handlersAttached && this._boundHandler) {
+                    this._container.removeEventListener('click', this._boundHandler);
+                    this._handlersAttached = false;
+                    this._boundHandler = null;
+                }
+                // キャッシュしたDOM参照のクリア
+                this._btnMove = null; this._btnAtk = null; this._btnWait = null;
+                this._btnRetreat = null; this._btnBribe = null; this._btnLoot = null;
             }
 
             render() {
@@ -16503,6 +16551,19 @@ const OFFICERS = [
             get overlayEl() { return this._overlayEl || (this._overlayEl = document.getElementById('battle-overlay')); }
             get stageEl() { return this._stageEl || (this._stageEl = document.getElementById('battle-stage')); }
 
+            destroy() {
+                if (this._controls) {
+                    this._controls.destroy();
+                }
+                this._battleResult = null;
+                this._advisorPanel = null;
+                this._battleHeader = null;
+                this._unitInfo = null;
+                this._controls = null;
+                this._battleLog = null;
+                this._captiveOverlay = null;
+            }
+
             // Overlay
             showOverlay() { this.overlayEl.style.display = 'flex'; }
             hideOverlay() { this.overlayEl.style.display = 'none'; this.overlayEl.onclick = null; }
@@ -16748,6 +16809,10 @@ const OFFICERS = [
             }
 
             startBattle(attackers, targetProvince, carriedGold, carriedRice, sourceProvince, isCivilWar = false, onComplete = null, isIkki = false, explicitDefenders = null) {
+                // --- 修正箇所: 既存のビューがあれば安全に破棄（リスナー解除）する ---
+                if (this.view) {
+                    this.view.destroy();
+                }
                 this._initBattleCommon({ targetProvince, sourceProvince, carriedGold, carriedRice, isCivilWar, isIkki, onComplete, explicitDefenders, turn: 1 });
                 this.model.updateTimePhase();
 
@@ -18150,34 +18215,69 @@ const OFFICERS = [
                 for (let b of world.pendingBattles) {
                     // Civil wars targeting different clans in same province are separate battles
                     let key = b.isCivilWar ? `${b.targetProvinceId}_cw_${b.targetClanId}` : `${b.targetProvinceId}`;
+                    if (b.isIkki) key = `${b.targetProvinceId}_ikki`; // 一揆戦用のキー分離
                     if (!battlesByKey[key]) battlesByKey[key] = [];
                     battlesByKey[key].push(b);
                 }
 
-                // Resolve each battle group sequentially
+                // Resolve each battle group sequentially (sequenced via async-await loop)
                 for (let key in battlesByKey) {
                     let group = battlesByKey[key];
                     let targetProv = provinceRepository.byId(group[0].targetProvinceId);
-                    let isCivilWar = group[0].isCivilWar || false;
-                    let targetClanId = group[0].targetClanId || null;
+                    
+                    let isIkki = group[0].isIkki || false;
 
-                    // Combine attackers, gold, rice
-                    let jointAttackers = [];
-                    let jointGold = 0;
-                    let jointRice = 0;
-                    let primarySource = provinceRepository.byId(group[0].sourceProvinceId);
+                    if (isIkki) {
+                        // 一揆戦の順次解決
+                        let ikki = group[0];
+                        log(`【一揆鎮圧戦】${targetProv.name}にて農民一揆との戦闘が開始されます！`, 'danger');
+                        
+                        await new Promise((resolve) => {
+                            this.startBattle(
+                                ikki.ikkiUnits, 
+                                targetProv, 
+                                ikki.carriedGold, 
+                                ikki.carriedRice, 
+                                targetProv, 
+                                false, 
+                                () => resolve(), // 戦闘完了時に Promise を解決して次の合戦へ進む
+                                true
+                            );
+                        });
+                    } else {
+                        // 通常の合戦の解決
+                        let isCivilWar = group[0].isCivilWar || false;
+                        let targetClanId = group[0].targetClanId || null;
+                        let jointAttackers = [];
+                        let jointGold = 0;
+                        let jointRice = 0;
+                        let primarySource = provinceRepository.byId(group[0].sourceProvinceId);
 
-                    for (let b of group) {
-                        let bAttackers = (b.attackerUids || []).map(uid => officerRepository.byId(uid)).filter(Boolean);
-                        jointAttackers.push(...bAttackers);
-                        jointGold += b.carriedGold;
-                        jointRice += b.carriedRice;
-                    }
+                        for (let b of group) {
+                            let bAttackers = (b.attackerUids || []).map(uid => officerRepository.byId(uid)).filter(Boolean);
+                            jointAttackers.push(...bAttackers);
+                            jointGold += b.carriedGold;
+                            jointRice += b.carriedRice;
+                        }
 
-                    if (jointAttackers.length > 0) {
-                        let label = isCivilWar ? '【国内戦開始】' : '【合戦開始】';
-                        log(`${label}${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
-                        await this.process(jointAttackers, targetProv, jointGold, jointRice, primarySource, isCivilWar, null, null, targetClanId);
+                        if (jointAttackers.length > 0) {
+                            let label = isCivilWar ? '【国内戦開始】' : '【合戦開始】';
+                            log(`${label}${targetProv.name}にて合戦が発生 (${jointAttackers.length}部隊の侵攻)`, 'warning');
+                            
+                            await new Promise((resolve) => {
+                                this.process(
+                                    jointAttackers, 
+                                    targetProv, 
+                                    jointGold, 
+                                    jointRice, 
+                                    primarySource, 
+                                    isCivilWar, 
+                                    null, 
+                                    null, 
+                                    targetClanId
+                                ).then(() => resolve());
+                            });
+                        }
                     }
                 }
 
