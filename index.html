@@ -6700,6 +6700,10 @@ const OFFICERS = [
 
             /** @returns {number} Commerce coefficient — geographic attribute */
             get coeff() { return this.data.coeff || 0.65; }
+            set coeff(val) { this.data.coeff = Math.max(0.40, Math.min(1.50, val)); }
+
+            /** @returns {number} Max commerce capacity */
+            get maxCommerce() { return Math.floor(this.maxCho * 0.8); }
 
             /** @returns {Array<number>} Allied clan IDs */
             get allies() { return this.data.allies; }
@@ -6946,7 +6950,7 @@ const OFFICERS = [
                     if (terrain === '山地') return 0.8;
                     if (terrain === '要害') return 0.9;
                     return 1.0;
-                } else if (type === 'commerce') {
+                } else if (type === 'commerce' || type === 'active_commerce') {
                     if (terrain === '河川') return 1.3;
                     if (terrain === '平地') return 1.0;
                     if (terrain === '山地') return 0.8;
@@ -7028,6 +7032,10 @@ const OFFICERS = [
             developCommerce(busho, investment, clanId) {
                 let e = this._resolveEstate(clanId);
                 return e ? e.developCommerce(busho, investment) : { error: '領地なし' };
+            }
+            activeCommerce(busho, investment, clanId) {
+                let e = this._resolveEstate(clanId);
+                return e ? e.activeCommerce(busho, investment) : { error: '領地なし' };
             }
             fortify(busho, investment, clanId) {
                 let e = this._resolveEstate(clanId);
@@ -7181,14 +7189,30 @@ const OFFICERS = [
             /** Develop commerce — increase commerce value */
             developCommerce(busho, investment) {
                 let prov = this.province;
+                if (!prov) return { error: '領地なし' };
+                if (this.commerce >= prov.maxCommerce) return { error: `既に商業地が上限(${prov.maxCommerce})に達しています` };
                 if (this.gold < investment) return { error: '金不足' };
                 let base = (busho.int / 10) * prov.terrainEconomicMod('commerce');
                 let popBonus = 1 + (prov.population / 50000);
                 let hidenBonus = 1 + (this.hiden / 200);
                 let gain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
                 this.gold -= investment;
-                this.commerce += gain;
+                this.commerce = Math.min(prov.maxCommerce, this.commerce + gain);
                 return { gain, hidenBonus };
+            }
+
+            /** Active commerce (Rakuichi Rakuaza) — increase commerce coefficient */
+            activeCommerce(busho, investment) {
+                let prov = this.province;
+                if (!prov) return { error: '領地なし' };
+                if (prov.coeff >= 1.50) return { error: '既に商業発展係数が上限(1.50)に達しています' };
+                if (this.gold < investment) return { error: '金不足' };
+                let base = (busho.int / 300) * prov.terrainEconomicMod('active_commerce');
+                let gain = base * (investment / 100) * 0.05;
+                if (gain < 0.001) gain = 0.001;
+                this.gold -= investment;
+                prov.coeff = Math.min(1.50, prov.coeff + gain);
+                return { gain, newCoeff: prov.coeff };
             }
 
             /** Fortify castle defense */
@@ -9388,7 +9412,8 @@ const OFFICERS = [
                 { id: 'farm', label: '開墾', icon: '🌾' },
                 { id: 'yield', label: '農法改良', icon: '🌱' },
                 { id: 'kenchi', label: '検地', icon: '📏' },
-                { id: 'commerce', label: '商業', icon: '💰' },
+                { id: 'commerce', label: '商業（拡大）', icon: '💰' },
+                { id: 'active_commerce', label: '商業（活性）', icon: '⚡' },
                 { id: 'charity', label: '施し', icon: '🍲' },
                 { id: 'suiri', label: '水利', icon: '🌊' },
                 { id: 'fortify', label: '普請', icon: '🧱' },
@@ -9404,7 +9429,7 @@ const OFFICERS = [
                 { id: 'market', label: '売買', icon: '⚖️' },
                 { id: 'buy_bow', label: '弓矢', icon: '🏹' },
             ];
-            static WARTIME_BLOCKED = ['farm', 'commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'suiri', 'succession', 'move', 'yield'];
+            static WARTIME_BLOCKED = ['farm', 'commerce', 'active_commerce', 'kenchi', 'search', 'disband', 'train', 'equip', 'buy_bow', 'fortify', 'suiri', 'succession', 'move', 'yield'];
 
             render() {
                 const { tabId, busho, province, bushoInBattle, hasVassals } = this._state;
@@ -9820,13 +9845,34 @@ const OFFICERS = [
                 else if (cmd === 'commerce') {
                     let max = est ? est.gold : 0;
                     let minCost = CONFIG.ACTION_COST.COMMERCE;
-                    if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
+                    let pObj = provinceRepository.byId(province.id);
+                    let maxComm = pObj ? pObj.maxCommerce : 99999;
+                    let curComm = est ? est.commerce : 0;
+                    if (curComm >= maxComm) { html = `<span style="color:#e74c3c">既に商業地が上限(${maxComm})に達しています</span>`; }
+                    else if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
                     else {
-                        html = `<div class="action-desc">商業発展 (金投資) 最小${minCost} 最大${max}</div>
+                        html = `<div class="action-desc">商業地拡大 (金投資) 最小${minCost} 最大${max} [上限:${maxComm} / 現在:${curComm}]</div>
                                 <div class="action-controls">
                                     <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-cm').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">${minCost}</span></span>
-                                    <button class="confirm-btn" data-action="execute">発展</button>
+                                    <button class="confirm-btn" data-action="execute">開発</button>
+                                </div>`;
+                    }
+                }
+                else if (cmd === 'active_commerce') {
+                    let max = est ? est.gold : 0;
+                    let minCost = CONFIG.ACTION_COST.COMMERCE;
+                    let pObj = provinceRepository.byId(province.id);
+                    let curCoeff = pObj ? pObj.coeff : 0.65;
+                    if (curCoeff >= 1.50) { html = `<span style="color:#e74c3c">既に商業発展係数が上限(1.50)に達しています</span>`; }
+                    else if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
+                    else {
+                        html = `<div class="action-desc">楽市楽座 (商業活性) 最小${minCost} 最大${max} [現在係数:${curCoeff.toFixed(2)} / 上限:1.50]</div>
+                                <div style="color:#f1c40f;font-size:0.85em;">⚡ 商業生産性（発展係数）を永続的に向上させます</div>
+                                <div class="action-controls">
+                                    <input type="range" id="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-ac').innerText = this.value">
+                                    <span style="font-weight:bold; width:50px;"><span id="slider-val-ac">${minCost}</span></span>
+                                    <button class="confirm-btn" data-action="execute">活性</button>
                                 </div>`;
                     }
                 }
@@ -12599,7 +12645,13 @@ const OFFICERS = [
                             // Skip commercial actions if province is under attack
                             let isUnderAttack = (this.model.pendingBattles && this.model.pendingBattles.some(b => b.targetProvinceId === p.id)) || (this.model.activeWars && this.model.activeWars.some(w => w.targetProvinceId === p.id));
                             if (!isUnderAttack) {
-                                submitAction('commerce', cScore, c);
+                                if (est.commerce < p.maxCommerce) {
+                                    submitAction('commerce', cScore, c);
+                                }
+                                if (p.coeff < 1.50) {
+                                    let acScore = cScore - 10 + (p.coeff < 0.8 ? 20 : 0);
+                                    submitAction('active_commerce', acScore, c);
+                                }
                             }
 
                             // Kufu
@@ -13051,7 +13103,16 @@ const OFFICERS = [
                         let result = provinceRepository.byId(p.id).developCommerce(actor, invest, p.clanId);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が商業発展を実行(商値 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
+                            log(`[AI] ${actor.name} が商業地拡大を実行(商値 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
+                            this.mapView.render();
+                        }
+                    }
+                    else if (bestAction.type === 'active_commerce') {
+                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.COMMERCE, bestAction.score);
+                        let result = provinceRepository.byId(p.id).activeCommerce(actor, invest, p.clanId);
+                        if (!result.error) {
+                            actor.acted = true;
+                            log(`[AI] ${actor.name} が楽市楽座（商業活性）を実行(係数 + ${result.gain.toFixed(3)}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -14247,7 +14308,14 @@ const OFFICERS = [
                     let result = prov.developCommerce(busho, val, PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 商業発展(投資${val}) 商値 + ${result.gain} (秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
+                    log(`${busho.name}: 商業地拡大(投資${val}) 商値 + ${result.gain} (最大容量: ${prov.maxCommerce} / 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
+                }
+                else if (this.uiState.pendingCommand === 'active_commerce') {
+                    let prov = provinceRepository.byId(p.id);
+                    let result = prov.activeCommerce(busho, val, PLAYER_ID);
+                    if (result.error) { alert(result.error); return; }
+                    busho.acted = true;
+                    log(`${busho.name}: 楽市楽座(投資${val}) 商業発展係数 + ${result.gain.toFixed(3)} (現在: ${result.newCoeff.toFixed(3)} / 上限: 1.50)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'fortify') {
                     let prov = provinceRepository.byId(p.id);
