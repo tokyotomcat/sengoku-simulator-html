@@ -3811,12 +3811,12 @@
                 INDEPENDENCE_POWER_BONUS2: 10,
             },
             POPULATION: {
-                BASE_GROWTH_RATE: 0.02,
-                CAPACITY_POWER_MULT: 100,
-                CAPACITY_COMMERCE_MULT: 50,
-                OVERSATURATED_PENALTY: 0.05,
-                SATURATED_PENALTY: 0.02,
-                UNDERPOP_BONUS: 0.02,
+                BASE_GROWTH_RATE: 0.02 / 12,
+                CAPACITY_POWER_MULT: 1.2,
+                CAPACITY_COMMERCE_MULT: 0.6,
+                OVERSATURATED_PENALTY: 0.05 / 12,
+                SATURATED_PENALTY: 0.02 / 12,
+                UNDERPOP_BONUS: 0.02 / 12,
                 TAX_GROWTH_BONUS: 0.0005,
                 TAX_GROWTH_PENALTY: 0.001,
                 MIN_POPULATION: 1000,
@@ -6964,8 +6964,17 @@ const OFFICERS = [
             calculatePopulationGrowth() {
                 const P = CONFIG.POPULATION;
                 let d = this.data;
+                
+                // 1. 物理的な土地収容量 (Capacity) による飽和判定
                 let capacity = (this.power * P.CAPACITY_POWER_MULT) + (this.totalCommerce * P.CAPACITY_COMMERCE_MULT);
-                // Weighted average tax rate across all estates
+                let saturation = d.population / Math.max(1, capacity);
+                
+                let growthRate = P.BASE_GROWTH_RATE;
+                if (saturation > 1.2) growthRate -= P.OVERSATURATED_PENALTY;
+                else if (saturation > 1.0) growthRate -= P.SATURATED_PENALTY;
+                else if (saturation < 0.5) growthRate += P.UNDERPOP_BONUS;
+
+                // 2. 税率による成長補正 (Tax Factor)
                 let estates = this.estates;
                 let totalCho = this.totalCho || 1;
                 let avgTax = 40;
@@ -6978,15 +6987,42 @@ const OFFICERS = [
                     avgTax = Math.round(weightedTax);
                 }
                 let taxFactor = 0;
-                if (avgTax <= CONFIG.ECONOMY.NEUTRAL_TAX_RATE) taxFactor = (CONFIG.ECONOMY.NEUTRAL_TAX_RATE - avgTax) * P.TAX_GROWTH_BONUS;
-                if (avgTax >= 60) taxFactor = -(avgTax - 60) * P.TAX_GROWTH_PENALTY;
-                let growthRate = P.BASE_GROWTH_RATE;
-                let saturation = d.population / Math.max(1, capacity);
-                if (saturation > 1.2) growthRate -= P.OVERSATURATED_PENALTY;
-                else if (saturation > 1.0) growthRate -= P.SATURATED_PENALTY;
-                else if (saturation < 0.5) growthRate += P.UNDERPOP_BONUS;
-                let totalRate = growthRate + taxFactor;
+                if (avgTax <= CONFIG.ECONOMY.NEUTRAL_TAX_RATE) {
+                    taxFactor = (CONFIG.ECONOMY.NEUTRAL_TAX_RATE - avgTax) * P.TAX_GROWTH_BONUS;
+                }
+                if (avgTax >= 60) {
+                    taxFactor = -(avgTax - 60) * P.TAX_GROWTH_PENALTY;
+                }
+
+                // 3. 【新設】「石高 vs 人口」による食糧需給（コメ余剰率）の計算
+                // 年間コメ生産力 (石高)
+                let kokudaka = Math.floor(this.totalCho * this.tanshu);
+                // 民の年間必要コメ量 (1人1年1石)
+                let foodRequired = d.population;
+                let foodRatio = kokudaka / Math.max(1, foodRequired);
+                
+                let foodFactor = 0;
+                if (foodRatio >= 1.0) {
+                    // コメ余剰: 人口が増えやすくなる（最大で年+1.2%相当のボーナス）
+                    foodFactor = Math.min(0.012 / 12, (foodRatio - 1.0) * 0.005 / 12);
+                } else {
+                    // コメ不足: 飢餓・他国逃亡が発生し、人口が減少（不足割合に応じて最大で年-12%のペナルティ）
+                    foodFactor = -(1.0 - foodRatio) * 0.12 / 12;
+                }
+
+                // 総増加（減少）率の決定
+                let totalRate = growthRate + taxFactor + foodFactor;
                 let change = Math.floor(d.population * totalRate);
+                
+                // 飢餓による減少が発生した場合のログ出力 (プレイヤー領地のみ、激しい減少時に警告)
+                if (foodRatio < 0.95 && change < 0 && this.clanId === PLAYER_ID) {
+                    let deficitPct = Math.round((1.0 - foodRatio) * 100);
+                    // 3ヶ月に1回程度ログを出力してプレイヤーに警告
+                    if (world.month % 3 === 0) {
+                        log(`【食糧危機】${this.name}では食糧（石高）が人口に対して${deficitPct}%不足しており、飢餓が発生しています！ (人口が減少中)`, 'error');
+                    }
+                }
+
                 let oldPop = d.population;
                 d.population = Math.max(P.MIN_POPULATION, d.population + change);
                 let actualChange = d.population - oldPop;
