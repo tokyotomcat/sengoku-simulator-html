@@ -8921,7 +8921,7 @@ const OFFICERS = [
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="町民数">🏙️ <b>${p.chomin}</b>人</span>
                     <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${commerceArea}</b>町 <span style="font-size:0.75em;color:#777">(${density}人/町)</span></span>
-                    <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${totalCommerce}</b></span>
+                    <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${Math.floor(totalCommerce * p.coeff)}</b></span>
                     <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
                 </div>
                 <!-- 4行目: 軍事セクター -->
@@ -9000,6 +9000,9 @@ const OFFICERS = [
                 if (intel >= 3 || isMyClan) {
                     let density = 100 + Math.floor((p.coeff - 0.4) * 400);
                     density = Math.max(100, Math.min(300, density));
+                    let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
+                    let clanNomin = p.totalCho > 0 ? Math.round(p.nomin * (fc.totalCho / p.totalCho)) : 0;
+                    let clanChomin = p.totalCommerce > 0 ? Math.round(p.chomin * (fc.totalCommerce / p.totalCommerce)) : 0;
                     let clanCommerceArea = Math.ceil(clanChomin / density);
                     let clanPopulation = clanNomin + clanChomin + (fc.soldiers || 0);
 
@@ -9022,7 +9025,7 @@ const OFFICERS = [
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="所属町民数">🏙️ <b>${clanChomin}</b>人</span>
                     <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${clanCommerceArea}</b>町 <span style="font-size:0.75em;color:#777">(${density}人/町)</span></span>
-                    <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${fc.totalCommerce}</b></span>
+                    <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${Math.floor(fc.totalCommerce * p.coeff)}</b></span>
                     <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
                 </div>
                 <!-- 4行目: 軍事セクター -->
