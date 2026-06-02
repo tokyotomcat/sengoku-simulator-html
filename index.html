@@ -13101,7 +13101,8 @@ const OFFICERS = [
 
                                     // 2. 武将の能力偏差値に基づいた必要資金の算出
                                     let bribeAmount = Math.max(5, 20 + Math.floor((targetOfficer.totalDeviation - 50) * 1.5));
-                                    if (est.gold < bribeAmount) return; // 資金不足
+                                    let fee = 2; // 密使派遣手数料
+                                    if (est.gold < (bribeAmount + fee)) return; // 資金不足
 
                                     // 3. 外交・友好関係のチェック
                                     let isAlly = p.allies.includes(n.clanId);
@@ -13572,8 +13573,9 @@ const OFFICERS = [
                     else if (bestAction.type === 'bribe') {
                         let { target, province, amount } = bestAction.data;
                         let bribeAmount = amount;
-                        if (est.gold >= bribeAmount) {
-                            est.gold -= bribeAmount;
+                        let fee = 2; // 密使派遣手数料
+                        if (est.gold >= (bribeAmount + fee)) {
+                            est.gold -= (bribeAmount + fee);
 
                             let dist = this.model.getProvinceDistance(p.id, province.id);
                             let delay = Math.max(1, dist);
@@ -14469,12 +14471,13 @@ const OFFICERS = [
                         sA.acted = false;
                         return;
                     }
-                    if (sEst.gold < val) { alert("資金不足"); sA.acted = false; return; }
-                    sEst.gold -= val;
+                    let fee = 2; // 密使派遣手数料(金2貫)
+                    if (sEst.gold < (val + fee)) { alert(`資金不足（手引金${val}貫とは別に密使派遣手数料として金${fee}貫が必要です）`); sA.acted = false; return; }
+                    sEst.gold -= (val + fee);
                     let delay = Math.max(0, this.model.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
                     this.model.queueMail({ type: 'bribe_req', fromClanId: PLAYER_ID, fromProvId: sP.id, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val } }, delay);
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
-                    log(`[\u5de5\u4f5c\u958b\u59cb] ${sA.name} \u304c ${tB.name} \u3078\u306e\u5f15\u629c\u5de5\u4f5c\u3092\u958b\u59cb\u3057\u307e\u3057\u305f\u3002(\u7d50\u679c\u5224\u660e: ${delayStr}\u4ee5\u964d)`, 'info');
+                    log(`[工作開始] ${sA.name} が ${tB.name} への引抜工作を開始しました。密使手数料として金${fee}貫を支払いました。(結果判明: ${delayStr}以降)`, 'info');
                 }
                 this.mapView.render();
                 this.sidebarView.hideActionPanel();
