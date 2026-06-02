@@ -5707,6 +5707,67 @@ const OFFICERS = [
                 return { bushoName: busho.name, movedSubs };
             }
 
+            /** Process spontaneous bribe offers from low loyalty / high ambition officers */
+            processBribeOffers(model) {
+                let liveOfficers = model.officers.filter(o => o.status === 'alive' && !o.isDaimyo && o.clanId != null);
+                liveOfficers.forEach(o => {
+                    // 基礎条件: 忠誠度が低く（35未満）、野心が高い（65以上）
+                    if (o.loyalty >= 35 || o.amb < 65) return;
+                    
+                    let locId = o.locationId;
+                    if (locId == null) return;
+                    let neighbors = PROVINCES[locId]?.adj || [];
+                    
+                    let candidateClans = [];
+                    neighbors.forEach(nId => {
+                        let neighborProv = provinceRepository.byId(nId);
+                        if (!neighborProv || neighborProv.clanId == null || neighborProv.clanId === o.clanId) return;
+                        if (candidateClans.includes(neighborProv.clanId)) return;
+                        candidateClans.push(neighborProv.clanId);
+                    });
+                    
+                    if (candidateClans.length === 0) return;
+                    
+                    let currentDaimyo = Clan.daimyoOf(o.clanId);
+                    let currentDaimyoDev = currentDaimyo ? currentDaimyo.totalDeviation : 50;
+                    let currentProvsCount = provinceRepository.byClan(o.clanId).length;
+                    
+                    let targetClanId = null;
+                    let maxDaimyoDev = 0;
+                    
+                    candidateClans.forEach(cId => {
+                        let targetDaimyo = Clan.daimyoOf(cId);
+                        if (!targetDaimyo) return;
+                        let targetDaimyoDev = targetDaimyo.totalDeviation;
+                        let targetProvsCount = provinceRepository.byClan(cId).length;
+                        
+                        if (targetDaimyoDev > currentDaimyoDev || targetProvsCount > currentProvsCount || cId === PLAYER_ID) {
+                            if (targetDaimyoDev > maxDaimyoDev) {
+                                maxDaimyoDev = targetDaimyoDev;
+                                targetClanId = cId;
+                            }
+                        }
+                    });
+                    
+                    if (targetClanId == null) return;
+                    
+                    // ターン毎の発生確率 (約 3%)
+                    if (Math.random() < 0.03) {
+                        let amount = 50 + (o.totalDeviation - 50) * 3 + Math.floor(Math.random() * 10);
+                        model.queueMail({
+                            type: 'bribe_offer',
+                            fromClanId: o.clanId,
+                            fromProvId: o.locationId,
+                            toClanId: targetClanId,
+                            toProvId: -1,
+                            actorUid: o.uid,
+                            targetUid: o.uid,
+                            data: { amount: amount }
+                        }, 1);
+                    }
+                });
+            }
+
             /** Confiscate a province from a vassal */
             confiscateProvince(provinceId, vassalClanId, playerClanId) {
                 let p = provinceRepository.byId(provinceId);
@@ -11254,10 +11315,17 @@ const OFFICERS = [
                     titleElem.innerText = '調略の報告';
                     if (mail.data.accepted) {
                         bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「${senderName}殿の調略、見事成功致しました。これより当家に加わるとのこと！」<br><br><span style="color:#f1c40f; font-weight:bold;">${senderName}が当家に寝返りました！</span>`;
+                        actionsElem.innerHTML = `<button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true">確認</button>`;
+                    } else if (mail.data.counterAmount > 0) {
+                        bodyElem.innerHTML = `${targetName}より密書が届きました。<br><br>「${senderName}殿は寝返り自体には前向きですが、提示額では不足とのこと。<br><br>『<span style="color:#f1c40f; font-weight:bold;">金 ${mail.data.counterAmount}貫</span> を用意していただければ、即座に貴家にお味方いたそう』と申しております。」`;
+                        actionsElem.innerHTML = `<button class="modal-menu-btn" data-mail-idx="${index}" data-mail-accept="false">断る</button><button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true" style="background:#2ecc71;">金 ${mail.data.counterAmount}貫で登用</button>`;
+                    } else if (mail.data.reported) {
+                        bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「痛恨！${senderName}殿への調略が露見し、先方の主君に密告されました！当家との外交関係が急速に悪化しています！」<br><br><span style="color:#e74c3c; font-weight:bold;">工作が露見し、外交関係が悪化しました。</span>`;
+                        actionsElem.innerHTML = `<button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true">確認</button>`;
                     } else {
-                        bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「遺憾ながら、${senderName}殿の説得に失敗致しました。工作は露見せぬうちに引き揚げます。」`;
+                        bodyElem.innerHTML = `${targetName}より報告が届きました。<br><br>「遺憾ながら、${senderName}殿の説得に失敗致しました。しかし、工作は露見せず秘密裏に引き揚げました。」`;
+                        actionsElem.innerHTML = `<button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true">確認</button>`;
                     }
-                    actionsElem.innerHTML = `<button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true">確認</button>`;
                 } else if (mail.type === 'vassalize_req') {
                     titleElem.innerText = '臣従の使者の到来';
                     bodyElem.innerHTML = `${senderClanName}の使者、${senderName}が参りました。<br><br>「我が殿より、貴家におかれましては、当家の舎下に加わるよう、伏してお願い申し上げます。」<br><br>臣従を受け入れますか？`;
@@ -11270,6 +11338,10 @@ const OFFICERS = [
                         bodyElem.innerHTML = `${senderClanName}より返書が届きました。<br><br>「貴家の臣従要求、誠に遺憾ながらお断り申し上げる。」`;
                     }
                     actionsElem.innerHTML = `<button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true">確認</button>`;
+                } else if (mail.type === 'bribe_offer') {
+                    titleElem.innerText = '内応の売り込み';
+                    bodyElem.innerHTML = `${senderClanName}に仕える武将、${senderName}より密書が届きました。<br><br>「現主君に対する不満は募るばかり。もし金 ${mail.data.amount}貫 の支度金を用意してくださるなら、即座に貴家にお味方いたそう」と申しております。`;
+                    actionsElem.innerHTML = `<button class="modal-menu-btn" data-mail-idx="${index}" data-mail-accept="false">断る</button><button class="confirm-btn" data-mail-idx="${index}" data-mail-accept="true" style="background:#2ecc71;">金 ${mail.data.amount}貫で登用</button>`;
                 } else if (mail.type === 'volunteer_req') {
                     titleElem.innerText = '士官の志願';
                     let roninData = mail.data;
@@ -12409,9 +12481,10 @@ const OFFICERS = [
                     // Troop Loyalty Auto-Variation & Peasant Departure
                     militaryService.processTroopMorale(this.model.month);
 
-                    // Vassal Tribute + Independence
+                    // Vassal Tribute + Independence + Spontaneous Bribe Offers
                     diplomacyService.processVassalTributes();
                     diplomacyService.processVassalIndependence(allianceService);
+                    diplomacyService.processBribeOffers(this.model);
 
                     // Prepare Turn Order
                     turnService.prepareTurnOrder(this.model);
@@ -13013,18 +13086,39 @@ const OFFICERS = [
                                 });
                             }
 
-                            // Bribe
-                            if (est.gold >= 50) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== p.clanId);
-                                neighbors.forEach(n => {
-                                    provinceRepository.byId(n.id).clanCommanders(n.clanId).forEach(targetC => {
-                                        let loy = officerRepository.byId(targetC.uid).loyalty;
-                                        if (loy < 40 && !targetC.isDaimyo) {
-                                            submitAction('bribe', 80 - spendingPenalty, c, { target: targetC, province: n });
-                                        }
-                                    });
+                            // Bribe (調略)
+                            let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== p.clanId);
+                            neighbors.forEach(n => {
+                                // 1. スパイが潜入しており情報レベルが 3 以上である場合のみ検知可能
+                                if (world.getIntelLevel(n.id) < 3) return;
+
+                                provinceRepository.byId(n.id).clanCommanders(n.clanId).forEach(targetC => {
+                                    if (targetC.isDaimyo) return;
+                                    let targetOfficer = officerRepository.byId(targetC.uid);
+                                    let loy = targetOfficer.loyalty;
+                                    if (loy >= 50) return; // 忠誠が半分以上ある武将はターゲット外
+
+                                    // 2. 武将の能力偏差値に基づいた必要資金の算出
+                                    let bribeAmount = 50 + (targetOfficer.totalDeviation - 50) * 3;
+                                    if (est.gold < bribeAmount) return; // 資金不足
+
+                                    // 3. 外交・友好関係のチェック
+                                    let isAlly = p.allies.includes(n.clanId);
+                                    let myDaimyo = Clan.daimyoOf(p.clanId);
+                                    let targetDaimyo = Clan.daimyoOf(n.clanId);
+                                    let relation = 50;
+                                    if (myDaimyo && targetDaimyo) {
+                                        relation = officerRepository.byId(myDaimyo.uid).getRelation(targetDaimyo.uid);
+                                    }
+
+                                    // 窮地度（残り領国が少ない）または大名の野心が高ければ、外交リスクを無視して強行
+                                    let isDesperate = (provinceRepository.byClan(p.clanId).length <= 2) || (c.amb >= 70);
+                                    if ((isAlly || relation >= 50) && !isDesperate) return; // 平時は友好国への調略を避ける
+
+                                    let score = isDesperate ? (90 - spendingPenalty) : (65 - spendingPenalty);
+                                    submitAction('bribe', score, c, { target: targetC, province: n, amount: bribeAmount });
                                 });
-                            }
+                            });
 
                             // Spy Deployment (AI uses busho command like player)
                             if (est.gold >= 20 && c.int >= 50) {
@@ -13475,8 +13569,8 @@ const OFFICERS = [
                         this.mapView.render();
                     }
                     else if (bestAction.type === 'bribe') {
-                        let { target, province } = bestAction.data;
-                        let bribeAmount = 30; // standard bribe amount
+                        let { target, province, amount } = bestAction.data;
+                        let bribeAmount = amount;
                         if (est.gold >= bribeAmount) {
                             est.gold -= bribeAmount;
 
@@ -13493,7 +13587,7 @@ const OFFICERS = [
                                 targetUid: target.uid,
                                 data: { amount: bribeAmount }
                             }, delay);
-                            log(`[AI] ${actor.name} が ${target.name} (勢力: ${clanRepository.byId(province.clanId).name}) への引抜工作を開始しました。`, 'info');
+                            log(`[AI] ${actor.name} が ${target.name} (勢力: ${clanRepository.byId(province.clanId).name}) への引抜工作を開始しました。(手引金: ${bribeAmount}貫)`, 'info');
                         }
 
                         actor.acted = true;
@@ -13730,10 +13824,56 @@ const OFFICERS = [
             evaluateBushoInbox(targetBusho, mail) {
                 let senderBusho = officerRepository.byId(mail.actorUid);
                 if (!senderBusho) return;
-                let loyalty = officerRepository.byId(targetBusho.uid).loyalty;
+                let targetOfficer = officerRepository.byId(targetBusho.uid);
+                let loyalty = targetOfficer.loyalty;
                 let goldFactor = mail.data.amount / 2;
+                
+                // 1. 成功確率計算
                 let chance = (senderBusho.cha - loyalty) + (targetBusho.amb / 2) + goldFactor;
                 let accepted = (Math.random() * 100 < chance);
+                
+                let counterAmount = 0;
+                let reported = false;
+
+                // 2. 失敗時の逆提案および密告判定
+                if (!accepted) {
+                    let senderDaimyo = Clan.daimyoOf(mail.fromClanId);
+                    let senderDaimyoDev = senderDaimyo ? senderDaimyo.totalDeviation : 50;
+                    let minRequired = 50 + (targetOfficer.totalDeviation - 50) * 3;
+                    if (targetBusho.amb >= 50 && loyalty < 65 && mail.data.amount < minRequired) {
+                        if (Math.random() < 0.40) {
+                            counterAmount = minRequired + Math.floor(Math.random() * 20);
+                        }
+                    }
+
+                    // B. 密告（露見）確率の判定 (逆提案にならなかった場合のみ)
+                    if (counterAmount === 0) {
+                        let baseReport = 60;
+                        let comp1 = -(senderBusho.cha - 50) * 0.5; // 使者の魅力
+
+                        // 打算の沈黙 vs 恐怖の密告 (大名偏差値による対象武将の心理分岐)
+                        let comp2 = 0;
+                        if (loyalty >= 60) {
+                            comp2 = +(senderDaimyoDev - 50) * 0.8; // 忠臣は恐怖で密告
+                        } else if (loyalty < 40) {
+                            comp2 = -(senderDaimyoDev - 50) * 1.0; // 日和見は打算で沈黙
+                        }
+
+                        // 対象と仕掛ける大名の関係値補正
+                        let relation = 50;
+                        if (senderDaimyo) {
+                            relation = targetOfficer.getRelation(senderDaimyo.uid);
+                        }
+                        let comp3 = -(relation - 50) * 0.6;
+
+                        // 対象武将自身の忠誠度補正
+                        let comp4 = +(loyalty - 50) * 0.5;
+
+                        let reportChance = Math.max(5, Math.min(95, baseReport + comp1 + comp2 + comp3 + comp4));
+                        reported = (Math.random() * 100 < reportChance);
+                    }
+                }
+
                 this.model.queueMail({
                     type: 'bribe_reply',
                     fromClanId: targetBusho.clanId,
@@ -13742,7 +13882,12 @@ const OFFICERS = [
                     toProvId: mail.fromProvId,
                     actorUid: targetBusho.uid,
                     targetUid: mail.actorUid,
-                    data: { accepted: accepted, amount: mail.data.amount }
+                    data: { 
+                        accepted: accepted, 
+                        amount: mail.data.amount,
+                        counterAmount: counterAmount,
+                        reported: reported
+                    }
                 }, Math.max(0, this.model.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
             }
 
@@ -13845,6 +13990,16 @@ const OFFICERS = [
                         let targetP = provinceRepository.byId(mail.fromProvId);
                         if (!targetP) targetP = provinceRepository.byId(officerRepository.byId(targetBusho.uid).locationId);
                         if (!targetP || targetBusho.status !== 'alive') return;
+                        
+                        // 元の主君から裏切った武将への怒り（有能な武将ほど怒りが和らぎ、再登用の余地を残す）
+                        let targetBoss = Clan.daimyoOf(fromFaction);
+                        if (targetBoss) {
+                            let baseDrop = -60;
+                            let bonus = Math.floor((targetBusho.totalDeviation - 45) * 2.5);
+                            let drop = Math.min(0, baseDrop + Math.max(0, bonus));
+                            officerRepository.byId(targetBusho.uid).modRelation(targetBoss.uid, drop);
+                        }
+
                         let isLast = provinceRepository.byId(targetP.id).clanCommanders(targetBusho.clanId).length === 1;
                         if (isLast) {
                             targetP.clanId = toClan;
@@ -13857,15 +14012,103 @@ const OFFICERS = [
                             let newDaimyo = Clan.daimyoOf(toClan);
                             if (newDaimyo) officerRepository.byId(targetBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
                         }
-                    } else {
-                        if (toClan === PLAYER_ID) {
-                            log(`[調略失敗] 報告によれば、${targetBusho.name} は当家の誘いを撥ね退けたようです。`, 'warning');
+                    } else if (mail.data.counterAmount > 0) {
+                        let p = provinceRepository.byClan(toClan)[0];
+                        let sEst = p ? p.estate(toClan) : null;
+                        if (sEst && sEst.gold >= mail.data.counterAmount && Math.random() < 0.7) {
+                            sEst.gold -= mail.data.counterAmount;
+
+                            if (fromFaction === PLAYER_ID) {
+                                log(`[離反] 痛恨！ ${targetBusho.name} が ${clanRepository.byId(toClan).name} の逆提案（金${mail.data.counterAmount}貫）に応じ、寝返りました！`, 'danger');
+                            } else if (toClan === PLAYER_ID) {
+                                // プレイヤーの場合は handleAction で処理されるのでここでは無視
+                            } else {
+                                log(`[寝返り] ${targetBusho.name} が ${clanRepository.byId(toClan).name} の逆提案に応じ、寝返りました。`, 'info');
+                            }
+                            
+                            let targetP = provinceRepository.byId(mail.fromProvId);
+                            if (!targetP) targetP = provinceRepository.byId(officerRepository.byId(targetBusho.uid).locationId);
+                            if (!targetP || targetBusho.status !== 'alive') return;
+
+                            let isLast = provinceRepository.byId(targetP.id).clanCommanders(targetBusho.clanId).length === 1;
+                            if (isLast) {
+                                targetP.clanId = toClan;
+                                officerService.changeClan(targetBusho, toClan);
+                            } else {
+                                officerService.changeClan(targetBusho, toClan);
+                                officerService.move(targetBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
+                            }
+                            let newDaimyo = Clan.daimyoOf(toClan);
+                            if (newDaimyo) officerRepository.byId(targetBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
+                        } else {
+                            let targetBoss = Clan.daimyoOf(fromFaction);
+                            if (targetBoss) officerRepository.byId(targetBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
                         }
-                        let targetBoss = Clan.daimyoOf(fromFaction);
-                        if (targetBoss) officerRepository.byId(targetBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
+                    } else {
+                        // 密告（露見）時のペナルティ処理
+                        if (mail.data.reported) {
+                            let senderDaimyo = Clan.daimyoOf(toClan);
+                            let targetDaimyo = Clan.daimyoOf(fromFaction);
+                            
+                            // A. 大名間の外交破綻 (双方 -30)
+                            if (senderDaimyo && targetDaimyo) {
+                                officerRepository.byId(senderDaimyo.uid).modRelation(targetDaimyo.uid, -30);
+                                officerRepository.byId(targetDaimyo.uid).modRelation(senderDaimyo.uid, -30);
+                            }
+                            // B. 仕掛けた大名と、対象武将自身の関係悪化 (-20)
+                            if (senderDaimyo) {
+                                officerRepository.byId(targetBusho.uid).modRelation(senderDaimyo.uid, -20);
+                            }
+                            // C. 密告した忠臣は、自家の主君との関係が向上 (+10)
+                            let targetBoss = Clan.daimyoOf(fromFaction);
+                            if (targetBoss) {
+                                officerRepository.byId(targetBusho.uid).modRelation(targetBoss.uid, 10);
+                            }
+
+                            if (toClan === PLAYER_ID) {
+                                log(`[工作露見] 痛恨！${targetBusho.name} への工作が露見し、${clanRepository.byId(fromFaction).name} との外交関係が急速に悪化しました！`, 'danger');
+                            } else if (fromFaction === PLAYER_ID) {
+                                log(`[密告] ${clanRepository.byId(toClan).name} が当家の ${targetBusho.name} への寝返りを促す工作を行っていたことが判明しました！`, 'warning');
+                            }
+                        } else {
+                            // 秘密裏の拒否
+                            if (toClan === PLAYER_ID) {
+                                log(`[調略失敗] 報告によれば、${targetBusho.name} は当家の誘いを秘密裏に撥ね退けたようです。`, 'warning');
+                            }
+                        }
                     }
-                }
-                else if (mail.type === 'volunteer_req') {
+                } else if (mail.type === 'bribe_offer') {
+                    // AI evaluates spontaneous bribe offer from another faction's officer
+                    let p = provinceRepository.byClan(toClan)[0];
+                    let sEst = p ? p.estate(toClan) : null;
+                    if (sEst && sEst.gold >= mail.data.amount) {
+                        let accepted = (senderBusho.totalDeviation > 45 || Math.random() < 0.4);
+                        if (accepted) {
+                            sEst.gold -= mail.data.amount;
+                            
+                            let targetP = provinceRepository.byId(mail.fromProvId);
+                            if (!targetP) targetP = provinceRepository.byId(officerRepository.byId(senderBusho.uid).locationId);
+                            let isLast = targetP ? provinceRepository.byId(targetP.id).clanCommanders(senderBusho.clanId).length === 1 : false;
+                            
+                            if (isLast && targetP) {
+                                targetP.clanId = toClan;
+                                officerService.changeClan(senderBusho, toClan);
+                            } else {
+                                officerService.changeClan(senderBusho, toClan);
+                                officerService.move(senderBusho, p.id);
+                            }
+                            
+                            let newDaimyo = Clan.daimyoOf(toClan);
+                            if (newDaimyo) officerRepository.byId(senderBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
+
+                            if (fromFaction === PLAYER_ID) {
+                                log(`[離反] 痛恨！ ${senderBusho.name} が支度金を受け取り、${clanRepository.byId(toClan).name} へ内応・仕官しました！`, 'danger');
+                            } else {
+                                log(`[内応仕官] ${clanRepository.byId(fromFaction).name} の ${senderBusho.name} が ${clanRepository.byId(toClan).name} に内応仕官しました。`, 'info');
+                            }
+                        }
+                    }
+                } else if (mail.type === 'volunteer_req') {
                     // AI evaluates ronin volunteer request
                     let ronin = officerRepository.byId(mail.actorUid);
                     if (!ronin || ronin.status !== 'alive' || ronin.clanId != null) return; // Already hired or dead
@@ -14006,9 +14249,61 @@ const OFFICERS = [
                         }
                         let newDaimyo = Clan.daimyoOf(toClan);
                         if (newDaimyo) officerRepository.byId(senderBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
+                    } else if (mail.data.counterAmount > 0) {
+                        if (accept) {
+                            // 逆提案の承諾: 資金を差し引いて登用
+                            let p = provinceRepository.byId(mail.toProvId) || provinceRepository.byClan(toClan)[0];
+                            let sEst = p ? p.estate(toClan) : null;
+                            if (!sEst || sEst.gold < mail.data.counterAmount) {
+                                alert("手引金を支払うための資金が不足しています");
+                                return; // 送信トレイを破棄させずに残すために早期リターン
+                            }
+                            sEst.gold -= mail.data.counterAmount;
+
+                            log(`[逆調略成功] 逆提案に応じ、金${mail.data.counterAmount}貫を支払って ${senderBusho.name} を寝返らせました！`, 'success');
+                            let targetP = provinceRepository.byId(mail.fromProvId);
+                            if (!targetP) targetP = provinceRepository.byId(officerRepository.byId(senderBusho.uid).locationId);
+                            let isLast = targetP ? provinceRepository.byId(targetP.id).clanCommanders(senderBusho.clanId).length === 1 : false;
+                            if (isLast && targetP) {
+                                targetP.clanId = toClan;
+                                officerService.changeClan(senderBusho, toClan);
+                            } else if (targetP) {
+                                officerService.changeClan(senderBusho, toClan);
+                                officerService.move(senderBusho, mail.toProvId !== -1 ? mail.toProvId : targetP.id);
+                            }
+                            let newDaimyo = Clan.daimyoOf(toClan);
+                            if (newDaimyo) officerRepository.byId(senderBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
+                        } else {
+                            log(`[逆提案拒否] ${senderBusho.name} からの逆提案を断りました。`, 'info');
+                        }
+                    }
+                } else if (mail.type === 'bribe_offer') {
+                    if (accept) {
+                        let p = provinceRepository.byClan(toClan)[0];
+                        let sEst = p ? p.estate(toClan) : null;
+                        if (!sEst || sEst.gold < mail.data.amount) {
+                            alert("仕官要求に応じるための資金が不足しています");
+                            return; // メールを破棄せず残す
+                        }
+                        sEst.gold -= mail.data.amount;
+
+                        log(`[内応仕官] 仕官の売り込みに応じ、金${mail.data.amount}貫を支払って ${senderBusho.name} を当家に迎えました！`, 'success');
+                        
+                        let targetP = provinceRepository.byId(mail.fromProvId);
+                        if (!targetP) targetP = provinceRepository.byId(officerRepository.byId(senderBusho.uid).locationId);
+                        let isLast = targetP ? provinceRepository.byId(targetP.id).clanCommanders(senderBusho.clanId).length === 1 : false;
+                        if (isLast && targetP) {
+                            targetP.clanId = toClan;
+                            officerService.changeClan(senderBusho, toClan);
+                        } else if (targetP) {
+                            officerService.changeClan(senderBusho, toClan);
+                            // 自分の領地のいずれかに移動させる
+                            officerService.move(senderBusho, p.id);
+                        }
+                        let newDaimyo = Clan.daimyoOf(toClan);
+                        if (newDaimyo) officerRepository.byId(senderBusho.uid).modRelation(newDaimyo.uid, CONFIG.DIPLOMACY.REL_BRIBE_SUCCESS);
                     } else {
-                        let targetBoss = Clan.daimyoOf(fromFaction);
-                        if (targetBoss) officerRepository.byId(senderBusho.uid).modRelation(targetBoss.uid, CONFIG.DIPLOMACY.REL_BRIBE_LOYALTY_LOSS);
+                        log(`[内応拒否] ${senderBusho.name} からの内応の売り込みを断りました。`, 'info');
                     }
                 } else if (mail.type === 'volunteer_req') {
                     let ronin = officerRepository.byId(mail.actorUid);
@@ -14160,7 +14455,20 @@ const OFFICERS = [
                     let delayStr = (delay === 0) ? '\u5373\u5ea7(\u6708\u672b)' : (delay === 1) ? '\u7fcc\u6708\u521d' : `${Math.floor(delay / 2)}\u30f6\u6708\u5f8c`;
                     log(`[\u4f7f\u7bc0\u51fa\u767a] ${sA.name} \u304c ${tB.name} (\u52e2\u529b: ${clanRepository.byId(diploTarget.province.clanId).name}) \u3078\u81e3\u5f93\u3092\u8981\u6c42\u3059\u308b\u305f\u3081\u51fa\u767a\u3057\u307e\u3057\u305f\u3002(\u5230\u7740\u4e88\u5b9a: ${delayStr})`, 'info');
                 } else {
-                    if (sEst.gold < val) { alert("\u8cc7\u91d1\u4e0d\u8db3"); sA.acted = false; return; }
+                    // スパイ情報レベルの検証
+                    if (this.model.getIntelLevel(diploTarget.province.id) < 3) {
+                        alert("対象国の情報が不足しています（スパイの潜入が必要です）");
+                        sA.acted = false;
+                        return;
+                    }
+                    let targetOfficer = officerRepository.byId(tB.uid);
+                    let minRequired = 50 + (targetOfficer.totalDeviation - 50) * 3;
+                    if (val < minRequired) {
+                        alert(`手引金が不足しています。この武将を引き抜くには最低金${minRequired}貫が必要です。`);
+                        sA.acted = false;
+                        return;
+                    }
+                    if (sEst.gold < val) { alert("資金不足"); sA.acted = false; return; }
                     sEst.gold -= val;
                     let delay = Math.max(0, this.model.getProvinceDistance(sP.id, diploTarget.province.id) - 1);
                     this.model.queueMail({ type: 'bribe_req', fromClanId: PLAYER_ID, fromProvId: sP.id, toProvId: diploTarget.province.id, actorUid: sA.uid, targetUid: tB.uid, data: { amount: val } }, delay);
