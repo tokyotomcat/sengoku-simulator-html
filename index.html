@@ -5753,7 +5753,8 @@ const OFFICERS = [
                     
                     // ターン毎の発生確率 (約 3%)
                     if (Math.random() < 0.03) {
-                        let amount = 50 + (o.totalDeviation - 50) * 3 + Math.floor(Math.random() * 10);
+                        let baseMin = Math.max(5, 20 + Math.floor((o.totalDeviation - 50) * 1.5));
+                        let amount = baseMin + Math.floor(Math.random() * 5);
                         model.queueMail({
                             type: 'bribe_offer',
                             fromClanId: o.clanId,
@@ -13099,7 +13100,7 @@ const OFFICERS = [
                                     if (loy >= 50) return; // 忠誠が半分以上ある武将はターゲット外
 
                                     // 2. 武将の能力偏差値に基づいた必要資金の算出
-                                    let bribeAmount = 50 + (targetOfficer.totalDeviation - 50) * 3;
+                                    let bribeAmount = Math.max(5, 20 + Math.floor((targetOfficer.totalDeviation - 50) * 1.5));
                                     if (est.gold < bribeAmount) return; // 資金不足
 
                                     // 3. 外交・友好関係のチェック
@@ -13839,7 +13840,7 @@ const OFFICERS = [
                 if (!accepted) {
                     let senderDaimyo = Clan.daimyoOf(mail.fromClanId);
                     let senderDaimyoDev = senderDaimyo ? senderDaimyo.totalDeviation : 50;
-                    let minRequired = 50 + (targetOfficer.totalDeviation - 50) * 3;
+                    let minRequired = Math.max(5, 20 + Math.floor((targetOfficer.totalDeviation - 50) * 1.5));
                     if (targetBusho.amb >= 50 && loyalty < 65 && mail.data.amount < minRequired) {
                         if (Math.random() < 0.40) {
                             counterAmount = minRequired + Math.floor(Math.random() * 20);
@@ -14462,7 +14463,7 @@ const OFFICERS = [
                         return;
                     }
                     let targetOfficer = officerRepository.byId(tB.uid);
-                    let minRequired = 50 + (targetOfficer.totalDeviation - 50) * 3;
+                    let minRequired = Math.max(5, 20 + Math.floor((targetOfficer.totalDeviation - 50) * 1.5));
                     if (val < minRequired) {
                         alert(`手引金が不足しています。この武将を引き抜くには最低金${minRequired}貫が必要です。`);
                         sA.acted = false;
