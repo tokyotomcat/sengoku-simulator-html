@@ -6378,9 +6378,15 @@ const OFFICERS = [
                         console.warn(`人口不整合: ${hist.name} (bushi=${hist.bushi} + chomin=${hist.chomin} + nomin=${hist.nomin} = ${hist.bushi + hist.chomin + hist.nomin}, pop=${hist.population})`);
                     }
 
-                    // Compute initial resources
-                    let totalGold = Math.floor(hist.chomin * 5 + (hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.001);
-                    let totalRice = Math.floor((hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.4);
+                    // Compute initial resources based on expected annual tax revenue
+                    // Expected Annual Rice Tax = total stone * 0.75 (omotedaka) * 0.4 (tax rate)
+                    // Expected Annual Gold Tax = chomin * 10 (commerce multiplier) * 0.4 (tax rate)
+                    // Initial Rice = 8 months worth of annual rice tax (to cover upkeep until September harvest)
+                    // Initial Gold = 2 months worth of annual gold tax (to cover upkeep until March spring tax)
+                    const annualRiceTax = (hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.75 * 0.4;
+                    const annualGoldTax = (hist.chomin * 10) * 0.4;
+                    let totalGold = Math.floor(annualGoldTax * (2 / 12));
+                    let totalRice = Math.floor(annualRiceTax * (8 / 12));
 
                     // Find daimyos in this province
                     let localDaimyos = officerRepository.byProvince(provinceId).filter(o => o.isDaimyo);
