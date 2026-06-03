@@ -15258,9 +15258,6 @@ const OFFICERS = [
                 window.isDragging = false;
                 scrollLeft = container.scrollLeft;
                 scrollTop = container.scrollTop;
-                try {
-                    container.setPointerCapture(e.pointerId);
-                } catch(err) {}
             });
 
             container.addEventListener('pointercancel', (e) => {
@@ -15292,6 +15289,9 @@ const OFFICERS = [
                 const dist = Math.sqrt(Math.pow(e.pageX - dragStartX, 2) + Math.pow(e.pageY - dragStartY, 2));
                 if (dist > 15) {
                     window.isDragging = true;
+                    try {
+                        container.setPointerCapture(e.pointerId);
+                    } catch(err) {}
                 }
             });
         });
