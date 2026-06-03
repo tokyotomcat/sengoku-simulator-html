@@ -5386,6 +5386,77 @@ const OFFICERS = [
                 this.changeClan(busho, clanId);
                 return { cost: hireCost };
             }
+
+            /**
+             * Evaluate the punishment for a treasonous officer (bribe or rebellion).
+             * @param {Officer} daimyo The lord Daimyo
+             * @param {Officer} busho The treasonous officer
+             * @returns {string} 'execute' | 'exile' | 'mercy'
+             */
+            evaluateTreasonPunishment(daimyo, busho) {
+                if (!daimyo || !busho) return 'execute';
+                
+                let daimyoName = daimyo.name || '';
+                let bushoName = busho.name || '';
+                let isFamily = (daimyoName.substring(0, 2) === bushoName.substring(0, 2) || busho.parentId === daimyo.id);
+                if (isFamily) return 'exile';
+
+                let bribeCount = busho.data.bribeCount || 0;
+
+                let daimyoToBushoRel = daimyo.getRelation(busho.id);
+                if (daimyoToBushoRel >= 80 && bribeCount < 3) {
+                    return 'mercy';
+                }
+
+                if (busho.totalDeviation >= 70 && daimyo.intDeviation >= 60 && bribeCount < 2) {
+                    return 'mercy';
+                }
+
+                if (bribeCount === 0 && busho.totalDeviation >= 55 && daimyo.cha >= 60) {
+                    return 'mercy';
+                }
+
+                return 'execute';
+            }
+
+            /**
+             * Apply political fallout on other vassals in the clan.
+             * @param {number} clanId Faction ID
+             * @param {string} action 'execute' | 'mercy' | 'exile'
+             * @param {Officer} targetBusho The treasonous officer (excluded from list)
+             */
+            applyTreasonEffects(clanId, action, targetBusho = null) {
+                let clan = clanRepository.byId(clanId);
+                if (!clan) return;
+                let daimyo = clan.daimyo;
+                if (!daimyo) return;
+
+                let targetUid = targetBusho ? targetBusho.id : null;
+                let officers = officerRepository.byClan(clanId).filter(o => o.id !== daimyo.id && o.id !== targetUid);
+
+                officers.forEach(o => {
+                    let loyalty = o.loyalty;
+                    let amb = o.amb;
+
+                    if (action === 'execute') {
+                        if (loyalty >= 60) {
+                            o.modRelation(daimyo.id, 5);
+                        } else if (loyalty < 45 && amb >= 65) {
+                            o.modRelation(daimyo.id, -15);
+                        }
+                    } else if (action === 'mercy') {
+                        if (loyalty >= 60) {
+                            o.modRelation(daimyo.id, -10);
+                        } else if (loyalty < 45 && amb >= 65) {
+                            o.modRelation(daimyo.id, -15);
+                        }
+
+                        if (targetBusho && daimyo.getRelation(targetBusho.id) >= 80) {
+                            o.modRelation(daimyo.id, -5);
+                        }
+                    }
+                });
+            }
         }
 
         const officerService = new OfficerService();
@@ -13983,6 +14054,68 @@ const OFFICERS = [
                 }
                 else if (mail.type === 'bribe_reply') {
                     if (mail.data.accepted) {
+                        let targetBoss = Clan.daimyoOf(fromFaction);
+                        let senderDaimyo = Clan.daimyoOf(toClan); // 仕掛けた側
+                        
+                        // 1. 寝返り（裏切り）の事前発覚チェック
+                        let detected = false;
+                        if (targetBoss) {
+                            let intel = this.model.getIntelLevel(mail.fromProvId, fromFaction) || 0; // 主君側の情報レベル
+                            let targetOfficer = officerRepository.byId(targetBusho.uid);
+                            let detectionChance = (targetBoss.intDeviation - targetOfficer.int) * 1.5 + (intel * 10);
+                            detectionChance = Math.max(5, Math.min(95, detectionChance));
+                            detected = (Math.random() * 100 < detectionChance);
+                        }
+
+                        if (detected && targetBoss) {
+                            let targetOfficer = officerRepository.byId(targetBusho.uid);
+                            let punishment = officerService.evaluateTreasonPunishment(targetBoss, targetOfficer);
+                            
+                            if (punishment === 'execute') {
+                                officerService.changeStatus(targetBusho, 'dead');
+                                if (fromFaction === PLAYER_ID) {
+                                    log(`[成敗] 痛恨！当家への内応（寝返り）が露見し、${targetBusho.name} が主君 ${targetBoss.name} に成敗（斬首）されました！`, 'danger');
+                                } else if (toClan === PLAYER_ID) {
+                                    log(`[謀略露見] 当家への内応（寝返り）が露見し、対象の ${targetBusho.name} が成敗（斬首）されました。`, 'warning');
+                                } else {
+                                    log(`[成敗] ${clanRepository.byId(fromFaction).name} の ${targetBusho.name} は内応が発覚し、成敗されました。`, 'info');
+                                }
+                                officerService.applyTreasonEffects(fromFaction, 'execute', targetOfficer);
+                            } else if (punishment === 'exile') {
+                                officerService.changeClan(targetBusho, null); // 浪人化
+                                if (fromFaction === PLAYER_ID) {
+                                    log(`[改易] 当家への内応が露見し、${targetBusho.name} は改易の上、勢力から追放されました。`, 'warning');
+                                } else {
+                                    log(`[改易] 内応が発覚した ${targetBusho.name} は ${targetBoss.name} によって改易・追放処分となりました。`, 'info');
+                                }
+                                officerService.applyTreasonEffects(fromFaction, 'exile', targetOfficer);
+                            } else {
+                                targetBusho.acted = true; // 行動済みに
+                                targetBoss.modRelation(targetBusho.uid, -40);
+                                if (targetBoss.totalDeviation >= 65) {
+                                    targetOfficer.modRelation(targetBoss.uid, 15);
+                                    if (fromFaction === PLAYER_ID) {
+                                        log(`[誓詞提出] ${targetBusho.name} の内応が発覚しましたが、${targetBoss.name} の器量に心服し、誓詞を提出して留まりました。`, 'info');
+                                    }
+                                } else if (targetBoss.totalDeviation < 50) {
+                                    targetOfficer.modRelation(targetBoss.uid, -20);
+                                    if (fromFaction === PLAYER_ID) {
+                                        log(`[誓詞提出] ${targetBusho.name} の内応が発覚し、誓詞を提出しましたが、主君 ${targetBoss.name} の甘さを見透かしています。`, 'warning');
+                                    }
+                                } else {
+                                    targetOfficer.modRelation(targetBoss.uid, -10);
+                                    if (fromFaction === PLAYER_ID) {
+                                        log(`[蟄居] ${targetBusho.name} の内応が発覚し、蟄居を命じられました。`, 'warning');
+                                    }
+                                }
+                                officerService.applyTreasonEffects(fromFaction, 'mercy', targetOfficer);
+                            }
+                            return; // 寝返りは不成立
+                        }
+
+                        let targetOfficer = officerRepository.byId(targetBusho.uid);
+                        targetOfficer.data.bribeCount = (targetOfficer.data.bribeCount || 0) + 1;
+
                         if (fromFaction === PLAYER_ID) {
                             log(`[離反] 痛恨！ ${targetBusho.name} が ${clanRepository.byId(toClan).name} の調略に応じ、寝返りました！`, 'danger');
                         } else if (toClan === PLAYER_ID) {
@@ -13994,8 +14127,6 @@ const OFFICERS = [
                         if (!targetP) targetP = provinceRepository.byId(officerRepository.byId(targetBusho.uid).locationId);
                         if (!targetP || targetBusho.status !== 'alive') return;
                         
-                        // 元の主君から裏切った武将への怒り（有能な武将ほど怒りが和らぎ、再登用の余地を残す）
-                        let targetBoss = Clan.daimyoOf(fromFaction);
                         if (targetBoss) {
                             let baseDrop = -60;
                             let bonus = Math.floor((targetBusho.totalDeviation - 45) * 2.5);
@@ -18253,9 +18384,36 @@ const OFFICERS = [
                     if (this.model.isCivilWar && (this.model.sourceProvince.id === this.model.targetProvince.id || this.model.sourceProvince.id === -1)) {
                         if (returners.length > 0) {
                             log(`鎮圧軍(反乱)は壊滅しました...`, 'danger');
+                            let daimyo = Clan.daimyoOf(this.model.targetProvince.clanId); // 勝者大名
                             returners.forEach(c => {
-                                this.view.log(`${c.name} は処刑されました`);
-                                officerService.changeStatus(c, 'dead');
+                                let officer = officerRepository.byId(c.uid);
+                                if (daimyo && officer) {
+                                    let punishment = officerService.evaluateTreasonPunishment(daimyo, officer);
+                                    if (punishment === 'execute') {
+                                        this.view.log(`${c.name} は成敗されました`);
+                                        officerService.changeStatus(c, 'dead');
+                                        officerService.applyTreasonEffects(this.model.targetProvince.clanId, 'execute', officer);
+                                    } else if (punishment === 'exile') {
+                                        this.view.log(`${c.name} は改易の上、追放されました`);
+                                        officerService.changeClan(c, null); // 浪人化
+                                        officerService.applyTreasonEffects(this.model.targetProvince.clanId, 'exile', officer);
+                                    } else {
+                                        this.view.log(`${c.name} は罪を許され、誓詞を提出して留まりました`);
+                                        c.acted = true;
+                                        daimyo.modRelation(c.uid, -40); // 大名信頼 -40
+                                        if (daimyo.totalDeviation >= 65) {
+                                            officer.modRelation(daimyo.uid, 15); // 心服
+                                        } else if (daimyo.totalDeviation < 50) {
+                                            officer.modRelation(daimyo.uid, -20); // 侮り
+                                        } else {
+                                            officer.modRelation(daimyo.uid, -10);
+                                        }
+                                        officerService.applyTreasonEffects(this.model.targetProvince.clanId, 'mercy', officer);
+                                    }
+                                } else {
+                                    this.view.log(`${c.name} は処刑されました`);
+                                    officerService.changeStatus(c, 'dead');
+                                }
                             });
                         }
                     } else {
