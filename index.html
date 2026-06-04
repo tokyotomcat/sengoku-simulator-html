@@ -3985,74 +3985,74 @@
         Object.freeze(ROLE);
 
         const PROVINCES = {
-            0: { name: "山城", x: 52, y: 60, adj: [1, 2, 4, 5, 20, 35], power: 212579, population: 219981, bushi: 10999, chomin: 48396, nomin: 160586, tanshu: 11.7, nominPerCho: 12, coeff: 1.16, kawayoke: 77, hiden: 87, cho: 13382, maxCho: 17447, terrain: "平地" },
-            1: { name: "大和", x: 53, y: 65, adj: [0, 2, 5, 6, 51], power: 433483, population: 494679, bushi: 24734, chomin: 59361, nomin: 410584, tanshu: 12.7, nominPerCho: 13.5, coeff: 0.8, kawayoke: 79, hiden: 83, cho: 30414, maxCho: 34209, terrain: "要害" },
-            2: { name: "河内", x: 50, y: 63, adj: [0, 1, 3, 4, 51], power: 231758, population: 251625, bushi: 12581, chomin: 37744, nomin: 201300, tanshu: 11.7, nominPerCho: 12, coeff: 0.94, kawayoke: 66, hiden: 55, cho: 16775, maxCho: 22370, terrain: "平地" },
-            3: { name: "和泉", x: 48, y: 66, adj: [2, 4, 51], power: 134749, population: 146300, bushi: 7315, chomin: 21945, nomin: 117040, tanshu: 11.7, nominPerCho: 12, coeff: 0.94, kawayoke: 50, hiden: 85, cho: 9753, maxCho: 11609, terrain: "要害" },
-            4: { name: "摂津", x: 48, y: 58, adj: [0, 2, 3, 35, 43], power: 333070, population: 344667, bushi: 17233, chomin: 75827, nomin: 251607, tanshu: 11.7, nominPerCho: 12, coeff: 1.16, kawayoke: 56, hiden: 79, cho: 20967, maxCho: 32616, terrain: "河川" },
-            5: { name: "伊賀", x: 55, y: 60, adj: [0, 1, 6, 20], power: 86265, population: 62537, bushi: 5003, chomin: 4378, nomin: 53156, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 25, cho: 8178, maxCho: 8737, terrain: "山地" },
-            6: { name: "伊勢", x: 57, y: 65, adj: [1, 5, 7, 8, 20, 21, 51], power: 487272, population: 344996, bushi: 27600, chomin: 41399, nomin: 275997, tanshu: 10.7, nominPerCho: 6.7, coeff: 0.8, kawayoke: 50, hiden: 49, cho: 42461, maxCho: 54691, terrain: "平地" },
-            7: { name: "志摩", x: 60, y: 68, adj: [6], power: 15846, population: 11488, bushi: 919, chomin: 804, nomin: 9765, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 14, hiden: 28, cho: 1502, maxCho: 1707, terrain: "山地" },
-            8: { name: "尾張", x: 58, y: 58, adj: [6, 9, 21], power: 502115, population: 340662, bushi: 27253, chomin: 40879, nomin: 272530, tanshu: 11.2, nominPerCho: 6.5, coeff: 0.8, kawayoke: 44, hiden: 39, cho: 41928, maxCho: 46020, terrain: "河川" },
-            9: { name: "三河", x: 62, y: 58, adj: [8, 10, 23], power: 256402, population: 185877, bushi: 14870, chomin: 13011, nomin: 157996, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 38, hiden: 29, cho: 24307, maxCho: 41263, terrain: "平地" },
-            10: { name: "遠江", x: 66, y: 58, adj: [9, 11, 23], power: 218906, population: 158695, bushi: 12695, chomin: 11109, nomin: 134891, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 39, hiden: 27, cho: 20753, maxCho: 35993, terrain: "平地" },
-            11: { name: "駿河", x: 70, y: 55, adj: [10, 12, 13, 14], power: 133670, population: 98952, bushi: 7916, chomin: 11874, nomin: 79162, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.8, kawayoke: 34, hiden: 70, cho: 12179, maxCho: 26627, terrain: "要害" },
-            12: { name: "伊豆", x: 71, y: 61, adj: [11, 14], power: 61894, population: 44870, bushi: 3590, chomin: 3141, nomin: 38139, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 21, hiden: 33, cho: 5868, maxCho: 8115, terrain: "平地" },
-            13: { name: "甲斐", x: 71, y: 48, adj: [11, 14, 15, 23], power: 196802, population: 142671, bushi: 11414, chomin: 9987, nomin: 121270, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 43, cho: 18657, maxCho: 45095, terrain: "要害" },
-            14: { name: "相模", x: 76, y: 55, adj: [11, 12, 13, 15], power: 141512, population: 102589, bushi: 8207, chomin: 7181, nomin: 87201, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 40, cho: 13416, maxCho: 42529, terrain: "要害" },
-            15: { name: "武蔵", x: 78, y: 48, adj: [13, 14, 18, 24, 25], power: 485900, population: 352251, bushi: 28180, chomin: 24658, nomin: 299413, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 22, hiden: 13, cho: 46064, maxCho: 201870, terrain: "河川" },
-            16: { name: "安房", x: 82, y: 60, adj: [17], power: 32969, population: 23901, bushi: 1912, chomin: 1673, nomin: 20316, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 24, hiden: 13, cho: 3126, maxCho: 9397, terrain: "平地" },
-            17: { name: "上総", x: 83, y: 53, adj: [16, 18], power: 279782, population: 202827, bushi: 16226, chomin: 14198, nomin: 172403, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 32, hiden: 29, cho: 26524, maxCho: 48329, terrain: "平地" },
-            18: { name: "下総", x: 82, y: 45, adj: [15, 17, 19, 25], power: 289310, population: 209734, bushi: 16779, chomin: 14681, nomin: 178274, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 19, hiden: 11, cho: 27427, maxCho: 80163, terrain: "河川" },
-            19: { name: "常陸", x: 87, y: 42, adj: [18, 25, 26], power: 387716, population: 281073, bushi: 22486, chomin: 19675, nomin: 238912, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 25, hiden: 16, cho: 36756, maxCho: 115628, terrain: "河川" },
-            20: { name: "近江", x: 54, y: 53, adj: [0, 5, 6, 21, 28, 29], power: 681250, population: 681902, bushi: 54552, chomin: 102285, nomin: 525065, tanshu: 11.7, nominPerCho: 10.5, coeff: 0.94, kawayoke: 81, hiden: 68, cho: 50006, maxCho: 62876, terrain: "平地" },
-            21: { name: "美濃", x: 58, y: 51, adj: [6, 8, 20, 22, 23, 29], power: 465521, population: 322205, bushi: 25777, chomin: 22554, nomin: 273874, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 14, cho: 42135, maxCho: 55954, terrain: "河川" },
-            22: { name: "飛騨", x: 61, y: 43, adj: [21, 23, 32], power: 32962, population: 23383, bushi: 1871, chomin: 701, nomin: 20811, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.43, kawayoke: 14, hiden: 13, cho: 3202, maxCho: 6776, terrain: "山地" },
-            23: { name: "信濃", x: 66, y: 43, adj: [9, 10, 13, 21, 22, 24, 32, 33], power: 355277, population: 257556, bushi: 20604, chomin: 18029, nomin: 218923, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 33681, maxCho: 69738, terrain: "河川" },
-            24: { name: "上野", x: 74, y: 39, adj: [15, 23, 25, 33], power: 365529, population: 264989, bushi: 21199, chomin: 18549, nomin: 225241, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 14, cho: 34653, maxCho: 87505, terrain: "山地" },
-            25: { name: "下野", x: 79, y: 34, adj: [15, 18, 19, 24, 26], power: 279106, population: 202337, bushi: 16187, chomin: 14164, nomin: 171986, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 26, cho: 26459, maxCho: 108584, terrain: "平地" },
-            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27], power: 957933, population: 546447, bushi: 54645, chomin: 16393, nomin: 475409, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 18, hiden: 8, cho: 118852, maxCho: 337750, terrain: "要害" },
-            27: { name: "出羽", x: 79, y: 15, adj: [26, 33], power: 184477, population: 105234, bushi: 10523, chomin: 3157, nomin: 91554, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 14, hiden: 7, cho: 22889, maxCho: 119962, terrain: "山地" },
-            28: { name: "若狭", x: 49, y: 48, adj: [20, 29, 35, 36], power: 71926, population: 52142, bushi: 4171, chomin: 3650, nomin: 44321, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 34, cho: 6819, maxCho: 7258, terrain: "平地" },
-            29: { name: "越前", x: 53, y: 45, adj: [20, 21, 28, 30], power: 413402, population: 292695, bushi: 23416, chomin: 35123, nomin: 234156, tanshu: 10.7, nominPerCho: 6.7, coeff: 0.8, kawayoke: 50, hiden: 48, cho: 36024, maxCho: 37195, terrain: "要害" },
-            30: { name: "加賀", x: 56, y: 38, adj: [29, 31, 32], power: 301061, population: 218253, bushi: 17460, chomin: 15278, nomin: 185515, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 39, hiden: 12, cho: 28541, maxCho: 31741, terrain: "平地" },
-            31: { name: "能登", x: 58, y: 31, adj: [30, 32], power: 174712, population: 126657, bushi: 10133, chomin: 8866, nomin: 107658, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 22, hiden: 20, cho: 16563, maxCho: 19007, terrain: "平地" },
-            32: { name: "越中", x: 62, y: 36, adj: [22, 23, 30, 31, 33], power: 315042, population: 228388, bushi: 18271, chomin: 15987, nomin: 194130, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 20, cho: 29866, maxCho: 51299, terrain: "平地" },
-            33: { name: "越後", x: 72, y: 30, adj: [23, 24, 27, 32, 34], power: 272483, population: 211207, bushi: 16897, chomin: 31681, nomin: 162629, tanshu: 9.7, nominPerCho: 6.5, coeff: 0.94, kawayoke: 14, hiden: 9, cho: 25020, maxCho: 106805, terrain: "河川" },
-            34: { name: "佐渡", x: 69, y: 20, adj: [33], power: 14625, population: 10602, bushi: 848, chomin: 742, nomin: 9012, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 28, cho: 1387, maxCho: 10724, terrain: "山地" },
-            35: { name: "丹波", x: 47, y: 52, adj: [0, 4, 28, 36, 37, 43], power: 225221, population: 163273, bushi: 13062, chomin: 11429, nomin: 138782, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 38, hiden: 21, cho: 21351, maxCho: 27854, terrain: "平地" },
-            36: { name: "丹後", x: 46, y: 45, adj: [28, 35, 37], power: 92669, population: 67180, bushi: 5374, chomin: 4703, nomin: 57103, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 33, cho: 8785, maxCho: 12106, terrain: "平地" },
-            37: { name: "但馬", x: 41, y: 45, adj: [35, 36, 38, 43], power: 94759, population: 68695, bushi: 5495, chomin: 4809, nomin: 58391, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 18, hiden: 48, cho: 8983, maxCho: 11995, terrain: "山地" },
-            38: { name: "因幡", x: 35, y: 45, adj: [37, 39, 43, 44], power: 75162, population: 54488, bushi: 4359, chomin: 3814, nomin: 46315, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 23, hiden: 35, cho: 7125, maxCho: 12195, terrain: "山地" },
-            39: { name: "伯耆", x: 29, y: 45, adj: [38, 40, 44, 46], power: 84902, population: 61549, bushi: 4924, chomin: 4308, nomin: 52317, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 25, hiden: 21, cho: 8049, maxCho: 16381, terrain: "山地" },
-            40: { name: "出雲", x: 23, y: 46, adj: [39, 41, 42, 46, 47], power: 154981, population: 112353, bushi: 8988, chomin: 7865, nomin: 95500, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 20, hiden: 23, cho: 14692, maxCho: 20411, terrain: "山地" },
-            41: { name: "石見", x: 17, y: 48, adj: [40, 47, 48, 49], power: 94212, population: 63993, bushi: 5119, chomin: 9599, nomin: 49275, tanshu: 10.2, nominPerCho: 5.9, coeff: 0.94, kawayoke: 19, hiden: 42, cho: 8352, maxCho: 23719, terrain: "山地" },
-            42: { name: "隠岐", x: 25, y: 38, adj: [40], power: 4120, population: 2923, bushi: 234, chomin: 88, nomin: 2601, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.43, kawayoke: 9, hiden: 11, cho: 400, maxCho: 3970, terrain: "山地" },
-            43: { name: "播磨", x: 41, y: 54, adj: [4, 35, 37, 38, 44, 45, 52], power: 318740, population: 289097, bushi: 23128, chomin: 34692, nomin: 231277, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.8, kawayoke: 48, hiden: 22, cho: 27209, maxCho: 48635, terrain: "要害" },
-            44: { name: "美作", x: 35, y: 51, adj: [38, 39, 43, 45, 46], power: 161139, population: 116817, bushi: 9345, chomin: 8177, nomin: 99295, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 29, hiden: 37, cho: 15276, maxCho: 19169, terrain: "山地" },
-            45: { name: "備前", x: 34, y: 57, adj: [43, 44, 46], power: 196995, population: 178675, bushi: 14294, chomin: 21441, nomin: 142940, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.8, kawayoke: 44, hiden: 33, cho: 16817, maxCho: 24151, terrain: "平地" },
-            46: { name: "備中", x: 29, y: 54, adj: [39, 40, 44, 45, 47], power: 153592, population: 137681, bushi: 11014, chomin: 9638, nomin: 117029, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 29, hiden: 30, cho: 13768, maxCho: 30099, terrain: "山地" },
-            47: { name: "備後", x: 23, y: 53, adj: [40, 41, 46, 48], power: 162954, population: 146073, bushi: 11686, chomin: 10225, nomin: 124162, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 14607, maxCho: 33044, terrain: "山地" },
-            48: { name: "安芸", x: 18, y: 55, adj: [41, 47, 49], power: 170138, population: 152512, bushi: 12201, chomin: 10676, nomin: 129635, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 28, hiden: 23, cho: 15251, maxCho: 28629, terrain: "要害" },
-            49: { name: "周防", x: 12, y: 56, adj: [41, 48, 50], power: 144940, population: 129925, bushi: 10394, chomin: 9095, nomin: 110436, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 33, hiden: 62, cho: 12993, maxCho: 29580, terrain: "平地" },
-            50: { name: "長門", x: 7, y: 54, adj: [49, 57, 59], power: 116434, population: 104372, bushi: 8350, chomin: 7306, nomin: 88716, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 29, hiden: 45, cho: 10437, maxCho: 23837, terrain: "平地" },
-            51: { name: "紀伊", x: 48, y: 73, adj: [1, 2, 3, 6], power: 215375, population: 171172, bushi: 13694, chomin: 11982, nomin: 145496, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 33, hiden: 31, cho: 19400, maxCho: 33956, terrain: "河川" },
-            52: { name: "淡路", x: 42, y: 64, adj: [43, 53], power: 55277, population: 43932, bushi: 3515, chomin: 3075, nomin: 37342, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 21, hiden: 16, cho: 4979, maxCho: 8617, terrain: "平地" },
-            53: { name: "阿波", x: 37, y: 68, adj: [52, 54, 56], power: 163040, population: 129578, bushi: 10366, chomin: 9071, nomin: 110141, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 30, hiden: 40, cho: 14686, maxCho: 32258, terrain: "河川" },
-            54: { name: "讃岐", x: 31, y: 63, adj: [53, 55], power: 110818, population: 88074, bushi: 7046, chomin: 6165, nomin: 74863, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 23, hiden: 17, cho: 9982, maxCho: 29087, terrain: "平地" },
-            55: { name: "伊予", x: 22, y: 67, adj: [54, 56, 58], power: 325716, population: 263352, bushi: 21068, chomin: 31602, nomin: 210682, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.8, kawayoke: 33, hiden: 23, cho: 28091, maxCho: 51262, terrain: "平地" },
-            56: { name: "土佐", x: 27, y: 73, adj: [53, 55], power: 84481, population: 61244, bushi: 4900, chomin: 4287, nomin: 52057, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 26, hiden: 20, cho: 8009, maxCho: 33003, terrain: "山地" },
-            57: { name: "豊前", x: 15, y: 64, adj: [50, 58, 59], power: 121601, population: 88154, bushi: 7052, chomin: 6171, nomin: 74931, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 31, cho: 11528, maxCho: 32129, terrain: "平地" },
-            58: { name: "豊後", x: 16, y: 72, adj: [55, 57, 59, 60, 62, 63], power: 364265, population: 252122, bushi: 20170, chomin: 17648, nomin: 214304, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.65, kawayoke: 36, hiden: 25, cho: 32970, maxCho: 53250, terrain: "平地" },
-            59: { name: "筑前", x: 9, y: 64, adj: [50, 57, 58, 60, 61, 66], power: 290058, population: 214371, bushi: 17150, chomin: 47161, nomin: 150060, tanshu: 10.2, nominPerCho: 6.5, coeff: 1.16, kawayoke: 35, hiden: 29, cho: 23086, maxCho: 49874, terrain: "平地" },
-            60: { name: "筑後", x: 10, y: 70, adj: [58, 59, 61, 62], power: 228433, population: 165602, bushi: 13248, chomin: 11592, nomin: 140762, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 19, cho: 21656, maxCho: 30158, terrain: "平地" },
-            61: { name: "肥前", x: 4, y: 68, adj: [59, 60], power: 268617, population: 190700, bushi: 15256, chomin: 28605, nomin: 146839, tanshu: 10.7, nominPerCho: 6.8, coeff: 0.94, kawayoke: 37, hiden: 16, cho: 22591, maxCho: 68645, terrain: "平地" },
-            62: { name: "肥後", x: 8, y: 78, adj: [58, 60, 63, 65], power: 302386, population: 219213, bushi: 17537, chomin: 15345, nomin: 186331, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 32, hiden: 20, cho: 28666, maxCho: 74201, terrain: "平地" },
-            63: { name: "日向", x: 15, y: 81, adj: [58, 62, 64, 65], power: 81789, population: 50747, bushi: 8120, chomin: 1522, nomin: 41105, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 22, hiden: 27, cho: 10817, maxCho: 41826, terrain: "山地" },
-            64: { name: "大隅", x: 11, y: 88, adj: [63, 65], power: 118863, population: 73750, bushi: 11800, chomin: 2213, nomin: 59737, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 17, hiden: 12, cho: 15720, maxCho: 24308, terrain: "山地" },
-            65: { name: "薩摩", x: 5, y: 86, adj: [62, 63, 64], power: 194517, population: 120690, bushi: 19310, chomin: 3621, nomin: 97759, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 31, hiden: 35, cho: 25726, maxCho: 33000, terrain: "要害" },
-            66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 8500, population: 6162, bushi: 493, chomin: 431, nomin: 5238, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 10, cho: 806, maxCho: 2194, terrain: "山地" },
-            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地" }
+            0: { name: "山城", x: 52, y: 60, adj: [1, 2, 4, 5, 20, 35], power: 212579, population: 219981, bushi: 10999, chomin: 48396, nomin: 160586, tanshu: 11.7, nominPerCho: 12, coeff: 1.16, kawayoke: 77, hiden: 87, cho: 13382, maxCho: 17447, terrain: "平地", soldierRatio: 0.050 },
+            1: { name: "大和", x: 53, y: 65, adj: [0, 2, 5, 6, 51], power: 433483, population: 494679, bushi: 24734, chomin: 59361, nomin: 410584, tanshu: 12.7, nominPerCho: 13.5, coeff: 0.8, kawayoke: 79, hiden: 83, cho: 30414, maxCho: 34209, terrain: "要害", soldierRatio: 0.050 },
+            2: { name: "河内", x: 50, y: 63, adj: [0, 1, 3, 4, 51], power: 231758, population: 251625, bushi: 12581, chomin: 37744, nomin: 201300, tanshu: 11.7, nominPerCho: 12, coeff: 0.94, kawayoke: 66, hiden: 55, cho: 16775, maxCho: 22370, terrain: "平地", soldierRatio: 0.045 },
+            3: { name: "和泉", x: 48, y: 66, adj: [2, 4, 51], power: 134749, population: 146300, bushi: 7315, chomin: 21945, nomin: 117040, tanshu: 11.7, nominPerCho: 12, coeff: 0.94, kawayoke: 50, hiden: 85, cho: 9753, maxCho: 11609, terrain: "要害", soldierRatio: 0.040 },
+            4: { name: "摂津", x: 48, y: 58, adj: [0, 2, 3, 35, 43], power: 333070, population: 344667, bushi: 17233, chomin: 75827, nomin: 251607, tanshu: 11.7, nominPerCho: 12, coeff: 1.16, kawayoke: 56, hiden: 79, cho: 20967, maxCho: 32616, terrain: "河川", soldierRatio: 0.045 },
+            5: { name: "伊賀", x: 55, y: 60, adj: [0, 1, 6, 20], power: 86265, population: 62537, bushi: 5003, chomin: 4378, nomin: 53156, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 25, cho: 8178, maxCho: 8737, terrain: "山地", soldierRatio: 0.040 },
+            6: { name: "伊勢", x: 57, y: 65, adj: [1, 5, 7, 8, 20, 21, 51], power: 487272, population: 344996, bushi: 27600, chomin: 41399, nomin: 275997, tanshu: 10.7, nominPerCho: 6.7, coeff: 0.8, kawayoke: 50, hiden: 49, cho: 42461, maxCho: 54691, terrain: "平地", soldierRatio: 0.035 },
+            7: { name: "志摩", x: 60, y: 68, adj: [6], power: 15846, population: 11488, bushi: 919, chomin: 804, nomin: 9765, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 14, hiden: 28, cho: 1502, maxCho: 1707, terrain: "山地", soldierRatio: 0.010 },
+            8: { name: "尾張", x: 58, y: 58, adj: [6, 9, 21], power: 502115, population: 340662, bushi: 27253, chomin: 40879, nomin: 272530, tanshu: 11.2, nominPerCho: 6.5, coeff: 0.8, kawayoke: 44, hiden: 39, cho: 41928, maxCho: 46020, terrain: "河川", soldierRatio: 0.012 },
+            9: { name: "三河", x: 62, y: 58, adj: [8, 10, 23], power: 256402, population: 185877, bushi: 14870, chomin: 13011, nomin: 157996, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 38, hiden: 29, cho: 24307, maxCho: 41263, terrain: "平地", soldierRatio: 0.030 },
+            10: { name: "遠江", x: 66, y: 58, adj: [9, 11, 23], power: 218906, population: 158695, bushi: 12695, chomin: 11109, nomin: 134891, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 39, hiden: 27, cho: 20753, maxCho: 35993, terrain: "平地", soldierRatio: 0.030 },
+            11: { name: "駿河", x: 70, y: 55, adj: [10, 12, 13, 14], power: 133670, population: 98952, bushi: 7916, chomin: 11874, nomin: 79162, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.8, kawayoke: 34, hiden: 70, cho: 12179, maxCho: 26627, terrain: "要害", soldierRatio: 0.030 },
+            12: { name: "伊豆", x: 71, y: 61, adj: [11, 14], power: 61894, population: 44870, bushi: 3590, chomin: 3141, nomin: 38139, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 21, hiden: 33, cho: 5868, maxCho: 8115, terrain: "平地", soldierRatio: 0.020 },
+            13: { name: "甲斐", x: 71, y: 48, adj: [11, 14, 15, 23], power: 196802, population: 142671, bushi: 11414, chomin: 9987, nomin: 121270, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 43, cho: 18657, maxCho: 45095, terrain: "要害", soldierRatio: 0.055 },
+            14: { name: "相模", x: 76, y: 55, adj: [11, 12, 13, 15], power: 141512, population: 102589, bushi: 8207, chomin: 7181, nomin: 87201, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 40, cho: 13416, maxCho: 42529, terrain: "要害", soldierRatio: 0.030 },
+            15: { name: "武蔵", x: 78, y: 48, adj: [13, 14, 18, 24, 25], power: 485900, population: 352251, bushi: 28180, chomin: 24658, nomin: 299413, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 22, hiden: 13, cho: 46064, maxCho: 201870, terrain: "河川", soldierRatio: 0.020 },
+            16: { name: "安房", x: 82, y: 60, adj: [17], power: 32969, population: 23901, bushi: 1912, chomin: 1673, nomin: 20316, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 24, hiden: 13, cho: 3126, maxCho: 9397, terrain: "平地", soldierRatio: 0.025 },
+            17: { name: "上総", x: 83, y: 53, adj: [16, 18], power: 279782, population: 202827, bushi: 16226, chomin: 14198, nomin: 172403, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 32, hiden: 29, cho: 26524, maxCho: 48329, terrain: "平地", soldierRatio: 0.025 },
+            18: { name: "下総", x: 82, y: 45, adj: [15, 17, 19, 25], power: 289310, population: 209734, bushi: 16779, chomin: 14681, nomin: 178274, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 19, hiden: 11, cho: 27427, maxCho: 80163, terrain: "河川", soldierRatio: 0.025 },
+            19: { name: "常陸", x: 87, y: 42, adj: [18, 25, 26], power: 387716, population: 281073, bushi: 22486, chomin: 19675, nomin: 238912, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 25, hiden: 16, cho: 36756, maxCho: 115628, terrain: "河川", soldierRatio: 0.030 },
+            20: { name: "近江", x: 54, y: 53, adj: [0, 5, 6, 21, 28, 29], power: 681250, population: 681902, bushi: 54552, chomin: 102285, nomin: 525065, tanshu: 11.7, nominPerCho: 10.5, coeff: 0.94, kawayoke: 81, hiden: 68, cho: 50006, maxCho: 62876, terrain: "平地", soldierRatio: 0.040 },
+            21: { name: "美濃", x: 58, y: 51, adj: [6, 8, 20, 22, 23, 29], power: 465521, population: 322205, bushi: 25777, chomin: 22554, nomin: 273874, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 14, cho: 42135, maxCho: 55954, terrain: "河川", soldierRatio: 0.035 },
+            22: { name: "飛騨", x: 61, y: 43, adj: [21, 23, 32], power: 32962, population: 23383, bushi: 1871, chomin: 701, nomin: 20811, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.43, kawayoke: 14, hiden: 13, cho: 3202, maxCho: 6776, terrain: "山地", soldierRatio: 0.020 },
+            23: { name: "信濃", x: 66, y: 43, adj: [9, 10, 13, 21, 22, 24, 32, 33], power: 355277, population: 257556, bushi: 20604, chomin: 18029, nomin: 218923, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 33681, maxCho: 69738, terrain: "河川", soldierRatio: 0.035 },
+            24: { name: "上野", x: 74, y: 39, adj: [15, 23, 25, 33], power: 365529, population: 264989, bushi: 21199, chomin: 18549, nomin: 225241, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 14, cho: 34653, maxCho: 87505, terrain: "山地", soldierRatio: 0.035 },
+            25: { name: "下野", x: 79, y: 34, adj: [15, 18, 19, 24, 26], power: 279106, population: 202337, bushi: 16187, chomin: 14164, nomin: 171986, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 26, cho: 26459, maxCho: 108584, terrain: "平地", soldierRatio: 0.030 },
+            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27], power: 957933, population: 546447, bushi: 54645, chomin: 16393, nomin: 475409, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 18, hiden: 8, cho: 118852, maxCho: 337750, terrain: "要害", soldierRatio: 0.025 },
+            27: { name: "出羽", x: 79, y: 15, adj: [26, 33], power: 184477, population: 105234, bushi: 10523, chomin: 3157, nomin: 91554, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 14, hiden: 7, cho: 22889, maxCho: 119962, terrain: "山地", soldierRatio: 0.025 },
+            28: { name: "若狭", x: 49, y: 48, adj: [20, 29, 35, 36], power: 71926, population: 52142, bushi: 4171, chomin: 3650, nomin: 44321, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 34, cho: 6819, maxCho: 7258, terrain: "平地", soldierRatio: 0.030 },
+            29: { name: "越前", x: 53, y: 45, adj: [20, 21, 28, 30], power: 413402, population: 292695, bushi: 23416, chomin: 35123, nomin: 234156, tanshu: 10.7, nominPerCho: 6.7, coeff: 0.8, kawayoke: 50, hiden: 48, cho: 36024, maxCho: 37195, terrain: "要害", soldierRatio: 0.030 },
+            30: { name: "加賀", x: 56, y: 38, adj: [29, 31, 32], power: 301061, population: 218253, bushi: 17460, chomin: 15278, nomin: 185515, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 39, hiden: 12, cho: 28541, maxCho: 31741, terrain: "平地", soldierRatio: 0.045 },
+            31: { name: "能登", x: 58, y: 31, adj: [30, 32], power: 174712, population: 126657, bushi: 10133, chomin: 8866, nomin: 107658, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 22, hiden: 20, cho: 16563, maxCho: 19007, terrain: "平地", soldierRatio: 0.025 },
+            32: { name: "越中", x: 62, y: 36, adj: [22, 23, 30, 31, 33], power: 315042, population: 228388, bushi: 18271, chomin: 15987, nomin: 194130, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 20, cho: 29866, maxCho: 51299, terrain: "平地", soldierRatio: 0.030 },
+            33: { name: "越後", x: 72, y: 30, adj: [23, 24, 27, 32, 34], power: 272483, population: 211207, bushi: 16897, chomin: 31681, nomin: 162629, tanshu: 9.7, nominPerCho: 6.5, coeff: 0.94, kawayoke: 14, hiden: 9, cho: 25020, maxCho: 106805, terrain: "河川", soldierRatio: 0.038 },
+            34: { name: "佐渡", x: 69, y: 20, adj: [33], power: 14625, population: 10602, bushi: 848, chomin: 742, nomin: 9012, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 28, cho: 1387, maxCho: 10724, terrain: "山地", soldierRatio: 0.010 },
+            35: { name: "丹波", x: 47, y: 52, adj: [0, 4, 28, 36, 37, 43], power: 225221, population: 163273, bushi: 13062, chomin: 11429, nomin: 138782, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 38, hiden: 21, cho: 21351, maxCho: 27854, terrain: "平地", soldierRatio: 0.030 },
+            36: { name: "丹後", x: 46, y: 45, adj: [28, 35, 37], power: 92669, population: 67180, bushi: 5374, chomin: 4703, nomin: 57103, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 33, cho: 8785, maxCho: 12106, terrain: "平地", soldierRatio: 0.025 },
+            37: { name: "但馬", x: 41, y: 45, adj: [35, 36, 38, 43], power: 94759, population: 68695, bushi: 5495, chomin: 4809, nomin: 58391, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 18, hiden: 48, cho: 8983, maxCho: 11995, terrain: "山地", soldierRatio: 0.025 },
+            38: { name: "因幡", x: 35, y: 45, adj: [37, 39, 43, 44], power: 75162, population: 54488, bushi: 4359, chomin: 3814, nomin: 46315, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 23, hiden: 35, cho: 7125, maxCho: 12195, terrain: "山地", soldierRatio: 0.025 },
+            39: { name: "伯耆", x: 29, y: 45, adj: [38, 40, 44, 46], power: 84902, population: 61549, bushi: 4924, chomin: 4308, nomin: 52317, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 25, hiden: 21, cho: 8049, maxCho: 16381, terrain: "山地", soldierRatio: 0.025 },
+            40: { name: "出雲", x: 23, y: 46, adj: [39, 41, 42, 46, 47], power: 154981, population: 112353, bushi: 8988, chomin: 7865, nomin: 95500, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 20, hiden: 23, cho: 14692, maxCho: 20411, terrain: "山地", soldierRatio: 0.035 },
+            41: { name: "石見", x: 17, y: 48, adj: [40, 47, 48, 49], power: 94212, population: 63993, bushi: 5119, chomin: 9599, nomin: 49275, tanshu: 10.2, nominPerCho: 5.9, coeff: 0.94, kawayoke: 19, hiden: 42, cho: 8352, maxCho: 23719, terrain: "山地", soldierRatio: 0.030 },
+            42: { name: "隠岐", x: 25, y: 38, adj: [40], power: 4120, population: 2923, bushi: 234, chomin: 88, nomin: 2601, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.43, kawayoke: 9, hiden: 11, cho: 400, maxCho: 3970, terrain: "山地", soldierRatio: 0.010 },
+            43: { name: "播磨", x: 41, y: 54, adj: [4, 35, 37, 38, 44, 45, 52], power: 318740, population: 289097, bushi: 23128, chomin: 34692, nomin: 231277, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.8, kawayoke: 48, hiden: 22, cho: 27209, maxCho: 48635, terrain: "要害", soldierRatio: 0.030 },
+            44: { name: "美作", x: 35, y: 51, adj: [38, 39, 43, 45, 46], power: 161139, population: 116817, bushi: 9345, chomin: 8177, nomin: 99295, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 29, hiden: 37, cho: 15276, maxCho: 19169, terrain: "山地", soldierRatio: 0.030 },
+            45: { name: "備前", x: 34, y: 57, adj: [43, 44, 46], power: 196995, population: 178675, bushi: 14294, chomin: 21441, nomin: 142940, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.8, kawayoke: 44, hiden: 33, cho: 16817, maxCho: 24151, terrain: "平地", soldierRatio: 0.035 },
+            46: { name: "備中", x: 29, y: 54, adj: [39, 40, 44, 45, 47], power: 153592, population: 137681, bushi: 11014, chomin: 9638, nomin: 117029, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 29, hiden: 30, cho: 13768, maxCho: 30099, terrain: "山地", soldierRatio: 0.030 },
+            47: { name: "備後", x: 23, y: 53, adj: [40, 41, 46, 48], power: 162954, population: 146073, bushi: 11686, chomin: 10225, nomin: 124162, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 14607, maxCho: 33044, terrain: "山地", soldierRatio: 0.030 },
+            48: { name: "安芸", x: 18, y: 55, adj: [41, 47, 49], power: 170138, population: 152512, bushi: 12201, chomin: 10676, nomin: 129635, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 28, hiden: 23, cho: 15251, maxCho: 28629, terrain: "要害", soldierRatio: 0.035 },
+            49: { name: "周防", x: 12, y: 56, adj: [41, 48, 50], power: 144940, population: 129925, bushi: 10394, chomin: 9095, nomin: 110436, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 33, hiden: 62, cho: 12993, maxCho: 29580, terrain: "平地", soldierRatio: 0.030 },
+            50: { name: "長門", x: 7, y: 54, adj: [49, 57, 59], power: 116434, population: 104372, bushi: 8350, chomin: 7306, nomin: 88716, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 29, hiden: 45, cho: 10437, maxCho: 23837, terrain: "平地", soldierRatio: 0.025 },
+            51: { name: "紀伊", x: 48, y: 73, adj: [1, 2, 3, 6], power: 215375, population: 171172, bushi: 13694, chomin: 11982, nomin: 145496, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 33, hiden: 31, cho: 19400, maxCho: 33956, terrain: "河川", soldierRatio: 0.045 },
+            52: { name: "淡路", x: 42, y: 64, adj: [43, 53], power: 55277, population: 43932, bushi: 3515, chomin: 3075, nomin: 37342, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 21, hiden: 16, cho: 4979, maxCho: 8617, terrain: "平地", soldierRatio: 0.020 },
+            53: { name: "阿波", x: 37, y: 68, adj: [52, 54, 56], power: 163040, population: 129578, bushi: 10366, chomin: 9071, nomin: 110141, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 30, hiden: 40, cho: 14686, maxCho: 32258, terrain: "河川", soldierRatio: 0.030 },
+            54: { name: "讃岐", x: 31, y: 63, adj: [53, 55], power: 110818, population: 88074, bushi: 7046, chomin: 6165, nomin: 74863, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 23, hiden: 17, cho: 9982, maxCho: 29087, terrain: "平地", soldierRatio: 0.030 },
+            55: { name: "伊予", x: 22, y: 67, adj: [54, 56, 58], power: 325716, population: 263352, bushi: 21068, chomin: 31602, nomin: 210682, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.8, kawayoke: 33, hiden: 23, cho: 28091, maxCho: 51262, terrain: "平地", soldierRatio: 0.025 },
+            56: { name: "土佐", x: 27, y: 73, adj: [53, 55], power: 84481, population: 61244, bushi: 4900, chomin: 4287, nomin: 52057, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 26, hiden: 20, cho: 8009, maxCho: 33003, terrain: "山地", soldierRatio: 0.025 },
+            57: { name: "豊前", x: 15, y: 64, adj: [50, 58, 59], power: 121601, population: 88154, bushi: 7052, chomin: 6171, nomin: 74931, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 31, cho: 11528, maxCho: 32129, terrain: "平地", soldierRatio: 0.030 },
+            58: { name: "豊後", x: 16, y: 72, adj: [55, 57, 59, 60, 62, 63], power: 364265, population: 252122, bushi: 20170, chomin: 17648, nomin: 214304, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.65, kawayoke: 36, hiden: 25, cho: 32970, maxCho: 53250, terrain: "平地", soldierRatio: 0.035 },
+            59: { name: "筑前", x: 9, y: 64, adj: [50, 57, 58, 60, 61, 66], power: 290058, population: 214371, bushi: 17150, chomin: 47161, nomin: 150060, tanshu: 10.2, nominPerCho: 6.5, coeff: 1.16, kawayoke: 35, hiden: 29, cho: 23086, maxCho: 49874, terrain: "平地", soldierRatio: 0.030 },
+            60: { name: "筑後", x: 10, y: 70, adj: [58, 59, 61, 62], power: 228433, population: 165602, bushi: 13248, chomin: 11592, nomin: 140762, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 19, cho: 21656, maxCho: 30158, terrain: "平地", soldierRatio: 0.030 },
+            61: { name: "肥前", x: 4, y: 68, adj: [59, 60], power: 268617, population: 190700, bushi: 15256, chomin: 28605, nomin: 146839, tanshu: 10.7, nominPerCho: 6.8, coeff: 0.94, kawayoke: 37, hiden: 16, cho: 22591, maxCho: 68645, terrain: "平地", soldierRatio: 0.035 },
+            62: { name: "肥後", x: 8, y: 78, adj: [58, 60, 63, 65], power: 302386, population: 219213, bushi: 17537, chomin: 15345, nomin: 186331, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 32, hiden: 20, cho: 28666, maxCho: 74201, terrain: "平地", soldierRatio: 0.030 },
+            63: { name: "日向", x: 15, y: 81, adj: [58, 62, 64, 65], power: 81789, population: 50747, bushi: 8120, chomin: 1522, nomin: 41105, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 22, hiden: 27, cho: 10817, maxCho: 41826, terrain: "山地", soldierRatio: 0.025 },
+            64: { name: "大隅", x: 11, y: 88, adj: [63, 65], power: 118863, population: 73750, bushi: 11800, chomin: 2213, nomin: 59737, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 17, hiden: 12, cho: 15720, maxCho: 24308, terrain: "山地", soldierRatio: 0.025 },
+            65: { name: "薩摩", x: 5, y: 86, adj: [62, 63, 64], power: 194517, population: 120690, bushi: 19310, chomin: 3621, nomin: 97759, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 31, hiden: 35, cho: 25726, maxCho: 33000, terrain: "要害", soldierRatio: 0.030 },
+            66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 8500, population: 6162, bushi: 493, chomin: 431, nomin: 5238, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 10, cho: 806, maxCho: 2194, terrain: "山地", soldierRatio: 0.010 },
+            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地", soldierRatio: 0.010 }
         };
         const MAJOR_FACTIONS = {
             0: "羽柴", 8: "織田", 9: "徳川", 13: "武田", 14: "北条",
@@ -6527,9 +6527,22 @@ const OFFICERS = [
                 let commanders = provinceRepository.byId(provinceId).commanders;
                 if (commanders.length === 0) return;
 
-                let total = Math.floor(population * 0.05);
+                const prov = world.provinces[provinceId];
+                if (!prov) return;
+
+                // 1. Custom troop ratio (default 3% if not specified)
+                const ratio = PROVINCES[provinceId]?.soldierRatio !== undefined ? PROVINCES[provinceId].soldierRatio : 0.03;
+                let total = Math.floor(prov.population * ratio);
                 let per = Math.floor(total / commanders.length);
                 let remainder = total % commanders.length;
+
+                // 2. Base troop level (5.0%)
+                let baseTotal = Math.floor(prov.population * 0.05);
+
+                // 3. Peasant buffer calculation: add/subtract the difference between base 5% troops
+                // and custom ratio troops to/from farmers (nomin).
+                // If ratio < 0.05 (like Oda 1.2%), the surplus becomes positive and increases initial farmers.
+                let surplus = baseTotal - total;
 
                 commanders.forEach((c, i) => {
                     let soldiers = per + (i < remainder ? 1 : 0);
@@ -6546,6 +6559,10 @@ const OFFICERS = [
                         c.troops = { inf, cav: 0, gun: soldiers - inf, bow: 0 };
                     }
                 });
+
+                // Apply the surplus/shortage of farmers directly to prov.nomin,
+                // while keeping prov.population unchanged from the master data.
+                prov.nomin = Math.max(0, prov.nomin + surplus);
             }
 
             /**
@@ -8357,7 +8374,8 @@ const OFFICERS = [
 
                 est.gold -= cost;
                 province.nomin -= popCost;
-                province.population -= popCost;
+                // Only subtract from agricultural population (farmers), not the total population
+                // as soldiers are still a part of the total population.
 
                 let newRecMorale = Math.floor((province.civilLoyalty || 50) * 0.5);
                 let oldSoldiers = this.data.soldiers;
@@ -8371,10 +8389,26 @@ const OFFICERS = [
                 this.data.soldiers += count;
                 this.data.morale = Math.round((oldSoldiers * oldMorale + count * newRecMorale) / this.data.soldiers);
 
-                let totalSoldiersNew = currentSoldiers + count;
-                let militaryPop = totalSoldiersNew * 100;
-                let ratio = militaryPop / (province.population || 1);
-                let loyaltyDrop = Math.ceil(ratio * 15);
+                let loyaltyDrop = 1;
+                if (!isPeasant) {
+                    // Ashigaru (professional soldiers): minimal impact on agriculture, lighter loyalty drop
+                    loyaltyDrop = Math.ceil((count / (province.population || 1)) * 10);
+                } else {
+                    // Peasant soldiers (conscripted farmers): direct impact on agricultural workforce
+                    // base drop relative to the conscription ratio of farmers
+                    let prevNomin = province.nomin + popCost;
+                    let baseDrop = Math.ceil((popCost / (prevNomin || 1)) * 15);
+                    loyaltyDrop = baseDrop;
+
+                    // Add severe penalty if remaining farmers fall below the minimum required for cultivation
+                    let required = Math.floor((province.static?.cho || 0) * province.nominPerCho);
+                    if (province.nomin < required && required > 0) {
+                        let shortage = (required - province.nomin) / required;
+                        let penalty = baseDrop * (shortage * 3.0);
+                        loyaltyDrop = Math.ceil(baseDrop + penalty);
+                    }
+                }
+                loyaltyDrop = Math.max(1, loyaltyDrop);
                 province.civilLoyalty = Math.max(0, province.civilLoyalty - loyaltyDrop);
 
                 return { cost, popCost, loyaltyDrop, morale: this.data.morale };
