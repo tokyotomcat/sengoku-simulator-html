@@ -12944,6 +12944,20 @@ const OFFICERS = [
                         let cap = aiProv.power * 2;
                         let totalSoldiers = currentS;
 
+                        // 地政学的脅威度の計算
+                        let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid));
+                        let enemyNeighbors = neighbors.filter(n => n.clanId !== p.clanId && !p.allies.includes(n.clanId));
+                        let isFrontline = enemyNeighbors.length > 0;
+
+                        // 隣接する敵勢力の総兵力
+                        let enemyTroops = enemyNeighbors.reduce((sum, n) => {
+                            return sum + provinceRepository.byId(n.id).clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0);
+                        }, 0);
+
+                        // 自国の総兵力に対する敵の兵力比（脅威比率）
+                        let threatRatio = enemyTroops / Math.max(1, currentS);
+                        let daimyo = Clan.daimyoOf(p.clanId);
+
                         // Dynamic Thresholds
                         let turnsToHarvest = (this.model.month <= 9) ? (9 - this.model.month) : (12 - this.model.month + 9);
                         if (turnsToHarvest === 0) turnsToHarvest = 12;
@@ -12968,7 +12982,14 @@ const OFFICERS = [
 
                         // 1. Recruit
                         if (currentS < cap && est.gold >= 3) {
-                            let score = 50 + ((1 - currentS / cap) * 100);
+                            let score = 40 + ((1 - currentS / cap) * 70);
+                            score += Math.max(0, (c.war - 60) * 0.4); // 武力による軍事適性 (+0〜+16)
+                            if (daimyo) {
+                                score += Math.max(0, (daimyo.amb - 50) * 0.3); // 大名の野心による影響
+                            }
+                            if (isFrontline) {
+                                score += Math.min(80, Math.floor(threatRatio * 25)); // 敵の脅威に応じた加算
+                            }
 
                             // Pop, Gold & Cap Dynamic Check (Max 100)
                             let minRequiredNomin = Math.ceil(p.totalCho * p.nominPerCho);
@@ -13006,7 +13027,11 @@ const OFFICERS = [
                         // 1. Charity (Ikki Prevention)
                         if (p.civilLoyalty < 50 && est.rice > 300) {
                             let risk = 50 - p.civilLoyalty;
-                            let score = 80 + risk * 2;
+                            let score = 70 + risk * 2.5;
+                            if (daimyo) {
+                                score += Math.max(0, (daimyo.cha - 50) * 0.4); // 大名の魅力による影響
+                            }
+                            if (isFrontline) score += 20; // 前線では一揆のダメージが大きいため治安を重視
                             if (est.rice < 100) score = -999;
                             submitAction('charity', score, c);
                         }
@@ -13014,8 +13039,11 @@ const OFFICERS = [
                         // 2. Economy
                         if (aiBudget >= CONFIG.ACTION_COST.FARM || aiBudget >= CONFIG.ACTION_COST.COMMERCE) {
                             // Farm
-                            let fScore = 60 + (est.commerce > aiProv.power * 1.5 ? 30 : 0);
-                            if (currentS > cap * 0.8) fScore += 40;
+                            let farmPotential = Math.max(0, (p.maxCho - est.cho) / p.maxCho);
+                            let fScore = 40 + Math.floor(farmPotential * 40);
+                            fScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
+                            if (!isFrontline) fScore += 30; // 安全なら内政に注力
+                            if (est.rice < safeRice) fScore += 40; // 米不足時の緊急度
                             fScore -= spendingPenalty;
                             fScore += getPolicyBonus('farm');
                             submitAction('farm', fScore, c);
@@ -13039,8 +13067,11 @@ const OFFICERS = [
                             }
 
                             // Commerce
-                            let cScore = 60 + (aiProv.power > est.commerce * 1.5 ? 30 : 0);
-                            if (est.gold < 100) cScore += 50;
+                            let commPotential = Math.max(0, (p.maxCommerceArea - est.commerceArea) / p.maxCommerceArea);
+                            let cScore = 40 + Math.floor(commPotential * 40);
+                            cScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
+                            if (!isFrontline) cScore += 30; // 安全なら内政に注力
+                            if (est.gold < (totalSoldiers * 1.5 + 200)) cScore += 40; // 資金難時の緊急度
                             cScore -= spendingPenalty;
                             cScore += getPolicyBonus('commerce');
 
@@ -13125,9 +13156,14 @@ const OFFICERS = [
 
                         // Fortify
                         if (aiBudget >= CONFIG.ACTION_COST.FORTIFY && est.defense < 300) {
-                            let defScore = 40;
-                            let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== p.clanId);
-                            if (neighbors.length > 0) defScore += 40; // Frontline
+                            let defScore = 30;
+                            if (isFrontline) {
+                                defScore += Math.min(80, Math.floor(threatRatio * 20));
+                                if (est.defense < 100) defScore += 40; // 防御が紙なら最優先
+                                else if (est.defense > 250) defScore -= 40; // 十分堅牢なら優先度を下げる
+                            } else {
+                                defScore = -999; // 敵がいないなら築城しない
+                            }
                             defScore -= spendingPenalty;
                             submitAction('fortify', defScore, c);
                         }
@@ -13198,7 +13234,11 @@ const OFFICERS = [
 
                         // 4. Talent (Reward)
                         if (est.gold >= 100 && officerRepository.byId(c.uid).loyalty < 70) {
-                            let score = 60 + ((100 - officerRepository.byId(c.uid).loyalty) / 2) + (c.war / 5);
+                            let targetOfficer = officerRepository.byId(c.uid);
+                            let score = 50 + (100 - targetOfficer.loyalty);
+                            let valCoeff = Math.max(0.5, targetOfficer.totalDeviation / 50);
+                            score = Math.floor(score * valCoeff);
+                            score += Math.max(0, (targetOfficer.amb - 50) * 0.3); // 野心の高い家臣はケア
                             score -= spendingPenalty;
                             submitAction('reward', score, c);
                         }
@@ -13348,8 +13388,14 @@ const OFFICERS = [
                                 let defPower = provinceRepository.byId(target.id).clanCommanders(target.clanId).reduce((s, cm) => s + cm.soldiers, 0) + (target.power / 5) + (target.defense);
                                 let ratio = atkPower / (defPower + 1);
                                 if (ratio > 1.0) {
-                                    let score = 100 + (ratio > 1.3 ? 50 : 0);
-                                    if (target.defense < 50) score += 30;
+                                    let score = 80 + (ratio > 1.3 ? 40 : 0);
+                                    if (daimyo) {
+                                        score += Math.floor((daimyo.amb - 50) * 0.8); // 大名の野心を反映
+                                    }
+                                    if (world.getIntelLevel(target.id) >= 2) {
+                                        if (target.civilLoyalty < 40) score += 30; // 治安崩壊中の敵を狙う
+                                        if (target.defense < 50) score += 20; // 防壁の低い敵を狙う
+                                    }
 
                                     // Vassal bonus: prioritize attacking overlord's enemies
                                     let myOverlord = (p.clanId != null && clanRepository.byId(p.clanId)) ? ((_o => _o ? _o.id : null)(clanRepository.byId(p.clanId).overlord)) : null;
@@ -18215,7 +18261,7 @@ const OFFICERS = [
                     if (winnerEstate && loserEstates.length > 0) {
                         loserEstates.forEach(le => {
                             winnerEstate.cho += le.cho;
-                            winnerEstate.commerce += le.commerce;
+                            winnerEstate.commerceArea += le.commerceArea;
                             winnerEstate.gold += le.gold;
                             winnerEstate.rice += le.rice;
                             winnerEstate.defense = Math.max(winnerEstate.defense, le.defense);
