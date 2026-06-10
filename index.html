@@ -3884,7 +3884,7 @@
                 BURDEN_PENALTY_EXPONENT: 1.5,
                 KENCHI_INCREMENT: 0.05,
                 KENCHI_LOYALTY_DROP: 10,
-                COMMERCE_TAX_BASE_MULT: 10,
+                COMMERCE_TAX_BASE_MULT: 1,
                 COMMERCE_POWER_BONUS: 0.005,
                 FAMINE_POP_LOSS: 0.05,
                 FAMINE_POP_MIN: 1000,
@@ -6384,7 +6384,7 @@ const OFFICERS = [
                     // Initial Rice = 8 months worth of annual rice tax (to cover upkeep until September harvest)
                     // Initial Gold = 2 months worth of annual gold tax (to cover upkeep until March spring tax)
                     const annualRiceTax = (hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.75 * 0.4;
-                    const annualGoldTax = (hist.chomin * 10) * 0.4;
+                    const annualGoldTax = (hist.chomin * CONFIG.ECONOMY.COMMERCE_TAX_BASE_MULT) * 0.4;
                     let totalGold = Math.floor(annualGoldTax * (2 / 12));
                     let totalRice = Math.floor(annualRiceTax * (8 / 12));
 
