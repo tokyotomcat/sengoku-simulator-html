@@ -3884,7 +3884,6 @@
                 BURDEN_PENALTY_EXPONENT: 1.5,
                 KENCHI_INCREMENT: 0.05,
                 KENCHI_LOYALTY_DROP: 10,
-                COMMERCE_TAX_BASE_MULT: 1,
                 COMMERCE_POWER_BONUS: 0.005,
                 FAMINE_POP_LOSS: 0.05,
                 FAMINE_POP_MIN: 1000,
@@ -5623,9 +5622,8 @@ const OFFICERS = [
                         let totalCho = p.totalCho || 1;
                         let weightedLoyChange = 0;
                         estates.forEach(estate => {
-                            let baseTax = Math.floor((estate.commerce || 0) * E.COMMERCE_TAX_BASE_MULT);
                             let rate = (estate.taxRateGold ?? E.DEFAULT_TAX_RATE) / 100;
-                            let revenue = Math.floor(baseTax * rate);
+                            let revenue = Math.floor((estate.commerce || 0) * rate);
                             estate.gold += revenue;
                             let taxRate = estate.taxRateGold ?? E.DEFAULT_TAX_RATE;
                             let omotedakaG = estate.omotedakaRitsu ?? E.DEFAULT_OMOTEDAKA_RITSU;
@@ -6384,7 +6382,7 @@ const OFFICERS = [
                     // Initial Rice = 8 months worth of annual rice tax (to cover upkeep until September harvest)
                     // Initial Gold = 2 months worth of annual gold tax (to cover upkeep until March spring tax)
                     const annualRiceTax = (hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.75 * 0.4;
-                    const annualGoldTax = (hist.chomin * CONFIG.ECONOMY.COMMERCE_TAX_BASE_MULT) * 0.4;
+                    const annualGoldTax = (hist.chomin * hist.coeff) * 0.4;
                     let totalGold = Math.floor(annualGoldTax * (2 / 12));
                     let totalRice = Math.floor(annualRiceTax * (8 / 12));
 
