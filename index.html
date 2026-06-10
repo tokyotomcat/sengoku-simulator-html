@@ -4056,7 +4056,7 @@
         };
         const MAJOR_FACTIONS = {
             0: "羽柴", 8: "織田", 9: "徳川", 13: "武田", 14: "北条",
-            26: "伊達", 33: "上杉", 48: "毛利", 65: "島津"
+                26: "伊達", 33: "上杉", 48: "毛利", 65: "島津"
         };
         const CLANS = [
             // --- 畿内 ---
@@ -10178,8 +10178,8 @@ const OFFICERS = [
                             </div>
                             <div class="action-controls">
                                 <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
-                                <input type="range" class="amount-slider" min="1" max="${Math.min(50, room)}" step="1" value="${Math.min(10, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
-                                <span style="font-weight:bold; width:40px;"><span id="slider-val">${Math.min(10, room)}</span>人</span>
+                                <input type="range" class="amount-slider" min="1" max="${Math.min(1000, room)}" step="1" value="${Math.min(100, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
+                                <span style="font-weight:bold; width:50px;"><span id="slider-val">${Math.min(100, room)}</span>人</span>
                                 <button class="confirm-btn" data-action="execute">実行</button>
                             </div>`;
                         uiState.recruitType = 'ashigaru';
@@ -12975,7 +12975,7 @@ const OFFICERS = [
                             let availableNomin = Math.max(0, p.nomin - minRequiredNomin);
                             let maxByGold = Math.floor(est.gold / 3);
                             let maxByPop = availableNomin;
-                            let recruitAmt = Math.min(100, cap - currentS, maxByGold, maxByPop);
+                            let recruitAmt = Math.min(1000, cap - currentS, maxByGold, maxByPop);
 
                             if (recruitAmt <= 0) {
                                 score = -999;
