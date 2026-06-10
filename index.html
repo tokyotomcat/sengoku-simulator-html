@@ -5509,7 +5509,7 @@ const OFFICERS = [
                                 if (departing > 0) {
                                     c.troops.peasant -= departing;
                                     c.soldiers -= departing;
-                                    p.population += departing * M.PEASANT_POP_RETURN;
+                                    p.nomin += departing;
                                     if (estate.clanId === PLAYER_ID) {
                                         log(`${c.name}: 収穫期のため農兵${departing}名が帰村しました`, 'warning');
                                     }
@@ -5926,8 +5926,8 @@ const OFFICERS = [
                     let lossRice = Math.floor(e.rice * CONFIG.EVENTS.TYPHOON_RICE_LOSS * (1 - mitigation));
                     e.rice -= lossRice;
                     totalLossRice += lossRice;
-                    let lossComm = Math.floor(CONFIG.EVENTS.TYPHOON_COMMERCE_LOSS * (e.cho / Math.max(1, target.totalCho)));
-                    e.commerce = Math.max(0, e.commerce - lossComm);
+                    let lossArea = Math.ceil(CONFIG.EVENTS.TYPHOON_COMMERCE_LOSS * (e.commerceArea / Math.max(1, target.totalCommerceArea)));
+                    e.commerceArea = Math.max(0, e.commerceArea - lossArea);
                 });
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${maxKawayoke})により被害を軽減しました。(米 - ${totalLossRice}, 人 - ${lossPop})`, 'warning');
@@ -6438,11 +6438,12 @@ const OFFICERS = [
                     });
                     let hasManualShares = Object.keys(manualShares).length > 0;
 
+                    let initialDensity = Math.max(100, Math.min(300, 100 + Math.floor(((hist.coeff || 0.65) - 0.4) * 400)));
                     if (presentClanIds.length === 1 && !hasManualShares) {
                         let cid = presentClanIds[0];
                         estateRepository.create(provinceId, cid, {
                             gold: totalGold, rice: totalRice,
-                            cho: hist.cho, commerce: hist.chomin,
+                            cho: hist.cho, commerceArea: Math.ceil(hist.chomin / initialDensity),
                             defense: rand(100, 50),
                             hiden: hist.hiden || 0, kawayoke: hist.kawayoke || 0
                         });
@@ -6470,7 +6471,7 @@ const OFFICERS = [
                                     : (autoWeights[cid] || 1) / totalAutoWeight * remainShare;
                                 estateRepository.create(provinceId, cid, {
                                     gold: Math.floor(totalGold * share), rice: Math.floor(totalRice * share),
-                                    cho: Math.floor(hist.cho * share), commerce: Math.floor(hist.chomin * share),
+                                    cho: Math.floor(hist.cho * share), commerceArea: Math.ceil((hist.chomin * share) / initialDensity),
                                     defense: Math.floor(rand(100, 50) * share),
                                     hiden: Math.floor((hist.hiden || 0) * share), kawayoke: Math.floor((hist.kawayoke || 0) * share)
                                 });
@@ -6486,7 +6487,7 @@ const OFFICERS = [
                                 let share = (weights[cid] || 1) / totalWeight;
                                 estateRepository.create(provinceId, cid, {
                                     gold: Math.floor(totalGold * share), rice: Math.floor(totalRice * share),
-                                    cho: Math.floor(hist.cho * share), commerce: Math.floor(hist.chomin * share),
+                                    cho: Math.floor(hist.cho * share), commerceArea: Math.ceil((hist.chomin * share) / initialDensity),
                                     defense: Math.floor(rand(100, 50) * share),
                                     hiden: Math.floor((hist.hiden || 0) * share), kawayoke: Math.floor((hist.kawayoke || 0) * share)
                                 });
@@ -6961,8 +6962,31 @@ const OFFICERS = [
             get coeff() { return this.data.coeff || 0.65; }
             set coeff(val) { this.data.coeff = Math.max(0.40, Math.min(1.50, val)); }
 
-            /** @returns {number} Max commerce capacity */
-            get maxCommerce() { return Math.floor(this.maxCho * 0.8); }
+            /** @returns {number} Townspeople density per cho (人/町) based on coeff */
+            get density() {
+                let d = 100 + Math.floor((this.coeff - 0.4) * 400);
+                return Math.max(100, Math.min(300, d));
+            }
+
+            /** @returns {number} Max townspeople capacity based on commerce area and density */
+            get maxChomin() {
+                return Math.floor(this.totalCommerceArea * this.density);
+            }
+
+            /** @returns {number} Geographic limit for commerce area (町) */
+            get maxCommerceArea() {
+                return Math.floor(this.maxCho * 0.2);
+            }
+
+            /** @returns {number} Total commerce area across all estates */
+            get totalCommerceArea() {
+                return this.estates.reduce((s, e) => s + (e.commerceArea || 0), 0);
+            }
+
+            /** @deprecated Use maxChomin instead. Kept for safety. */
+            get maxCommerce() {
+                return this.maxChomin;
+            }
 
             /** @returns {Array<number>} Allied clan IDs */
             get allies() { return this.data.allies; }
@@ -7054,7 +7078,7 @@ const OFFICERS = [
                     merged.gold += e.gold || 0;
                     merged.rice += e.rice || 0;
                     merged.cho += e.cho || 0;
-                    merged.commerce += e.commerce || 0;
+                    merged.commerceArea += e.commerceArea || 0;
                     merged.defense = Math.max(merged.defense, e.defense || 0);
                     merged.guns += e.guns || 0;
                     merged.horses += e.horses || 0;
@@ -7088,7 +7112,7 @@ const OFFICERS = [
                     // Merge loser's resources into winner's existing estate
                     for (let le of loserEstates) {
                         winnerEstate.cho += le.cho || 0;
-                        winnerEstate.commerce += le.commerce || 0;
+                        winnerEstate.commerceArea += le.commerceArea || 0;
                         winnerEstate.gold += le.gold || 0;
                         winnerEstate.rice += le.rice || 0;
                         winnerEstate.guns += le.guns || 0;
@@ -7101,10 +7125,10 @@ const OFFICERS = [
                     }
                 } else {
                     // Winner has no estate here yet — create one from loser's combined resources
-                    let merged = { gold: 0, rice: 0, cho: 0, commerce: 0, defense: 0, guns: 0, horses: 0, bows: 0, hiden: 0, kawayoke: 0, omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU };
+                    let merged = { gold: 0, rice: 0, cho: 0, commerceArea: 0, defense: 0, guns: 0, horses: 0, bows: 0, hiden: 0, kawayoke: 0, omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU };
                     for (let le of loserEstates) {
                         merged.gold += le.gold || 0; merged.rice += le.rice || 0;
-                        merged.cho += le.cho || 0; merged.commerce += le.commerce || 0;
+                        merged.cho += le.cho || 0; merged.commerceArea += le.commerceArea || 0;
                         merged.defense = Math.max(merged.defense, le.defense || 0);
                         merged.guns += le.guns || 0; merged.horses += le.horses || 0;
                         merged.bows += le.bows || 0;
@@ -7225,7 +7249,7 @@ const OFFICERS = [
                 let d = this.data;
                 
                 // 1. 物理的な土地収容量 (Capacity) による飽和判定
-                let capacity = (this.power * P.CAPACITY_POWER_MULT) + (this.totalCommerce * P.CAPACITY_COMMERCE_MULT);
+                let capacity = (this.power * P.CAPACITY_POWER_MULT) + (this.maxChomin * P.CAPACITY_COMMERCE_MULT);
                 let saturation = d.population / Math.max(1, capacity);
                 
                 let growthRate = P.BASE_GROWTH_RATE;
@@ -7410,8 +7434,23 @@ const OFFICERS = [
             set rice(val) { this.data.rice = val; }
             get cho() { return this.data.cho || 0; }
             set cho(val) { this.data.cho = val; }
-            get commerce() { return this.data.commerce || 0; }
-            set commerce(val) { this.data.commerce = val; }
+
+            get commerceArea() { return this.data.commerceArea ?? 0; }
+            set commerceArea(val) { this.data.commerceArea = Math.max(0, val); }
+
+            get chomin() {
+                let prov = this.province;
+                if (!prov) return 0;
+                let totalArea = prov.totalCommerceArea;
+                if (totalArea <= 0) return 0;
+                return Math.round(prov.chomin * (this.commerceArea / totalArea));
+            }
+
+            get commerce() {
+                let prov = this.province;
+                if (!prov) return 0;
+                return Math.floor(this.chomin * prov.coeff);
+            }
             get defense() { return this.data.defense || 0; }
             set defense(val) { this.data.defense = val; }
             get guns() { return this.data.guns || 0; }
@@ -7439,7 +7478,7 @@ const OFFICERS = [
             get power() {
                 let prov = this.province;
                 let agri = this.cho * (prov ? prov.tanshu : 10);
-                let comm = this.commerce * (prov ? prov.coeff : 0.65);
+                let comm = this.commerce;
                 return Math.floor(agri + comm);
             }
 
@@ -7450,7 +7489,6 @@ const OFFICERS = [
                 let prov = this.province;
                 if (this.gold < investment) return { error: '金不足' };
                 let base = (busho.int / 10) * prov.terrainEconomicMod('farm');
-                let popBonus = 1 + (prov.population / 50000);
                 let hidenBonus = 1 + (this.hiden / 200);
                 
                 // 反収の高さに応じた開墾（耕地拡張）効率の減衰（労働集約度による新規開墾ペースの鈍化）
@@ -7458,7 +7496,7 @@ const OFFICERS = [
                 let yieldRatio = prov.tanshu / originalTanshu;
                 let yieldPenalty = 1 / (1 + (yieldRatio - 1) * 1.2); 
                 
-                let choGain = Math.floor(base * popBonus * (investment / 20) * hidenBonus * yieldPenalty);
+                let choGain = Math.floor(base * (investment / 20) * hidenBonus * yieldPenalty);
                 let oldCho = this.cho;
                 // Cannot exceed province maxCho (shared limit)
                 this.cho = Math.min(this.cho + choGain, this.cho + (prov.maxCho - prov.totalCho));
@@ -7481,22 +7519,23 @@ const OFFICERS = [
                 return { oldRate, newRate: this.omotedakaRitsu, loyaltyDrop: loyDrop };
             }
 
-            /** Develop commerce — increase commerce value */
+            /** Develop commerce — increase commerce area */
             developCommerce(busho, investment) {
                 let prov = this.province;
                 if (!prov) return { error: '領地なし' };
-                if (prov.totalCommerce >= prov.maxCommerce) return { error: `既に国全体の商業地が上限(${prov.maxCommerce})に達しています` };
+                if (prov.totalCommerceArea >= prov.maxCommerceArea) return { error: `既に国全体の商業地面積が上限(${prov.maxCommerceArea}町)に達しています` };
                 if (this.gold < investment) return { error: '金不足' };
                 let base = (busho.int / 10) * prov.terrainEconomicMod('commerce');
-                let popBonus = 1 + (prov.population / 50000);
                 let hidenBonus = 1 + (this.hiden / 200);
-                let gain = Math.floor(base * popBonus * (investment / 20) * hidenBonus);
+                // 面積(町)スケールに合わせるため100で割る。最低でも1町は増えるようにする。
+                let gain = Math.floor(base * (investment / 20) * hidenBonus / 100);
+                gain = Math.max(1, gain);
                 this.gold -= investment;
                 
-                let oldComm = this.commerce;
-                this.commerce = Math.min(this.commerce + gain, this.commerce + (prov.maxCommerce - prov.totalCommerce));
-                if (this.commerce < oldComm) this.commerce = oldComm;
-                let actualGain = this.commerce - oldComm;
+                let oldArea = this.commerceArea;
+                let maxAdd = prov.maxCommerceArea - prov.totalCommerceArea;
+                this.commerceArea = Math.min(this.commerceArea + gain, this.commerceArea + Math.max(0, maxAdd));
+                let actualGain = this.commerceArea - oldArea;
 
                 return { gain: actualGain, hidenBonus };
             }
@@ -8464,7 +8503,6 @@ const OFFICERS = [
 
                 this.data.soldiers -= count;
                 province.nomin += count;
-                province.population += count;
                 let loyaltyGain = Math.floor(count / 10);
                 province.civilLoyalty = Math.min(100, province.civilLoyalty + loyaltyGain);
 
@@ -9236,9 +9274,8 @@ const OFFICERS = [
                     const totalBows = presentClans ? presentClans.reduce((s, c) => s + c.totalBows, 0) : p.totalBows;
                     const totalCho = presentClans ? presentClans.reduce((s, c) => s + c.totalCho, 0) : p.totalCho;
 
-                    let density = 100 + Math.floor((p.coeff - 0.4) * 400);
-                    density = Math.max(100, Math.min(300, density)); // クランプ (100〜300人/町)
-                    let commerceArea = Math.ceil(p.chomin / density);
+                    let commerceArea = p.totalCommerceArea;
+                    let density = Math.round(p.chomin / Math.max(1, commerceArea));
 
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
                 <!-- 1行目: 共通資源 -->
@@ -9336,12 +9373,11 @@ const OFFICERS = [
                 html += `<div style="font-size:0.75em; color:#777; margin-bottom:4px;">${p.name}における${fc.clanName}の領地</div>`;
 
                 if (intel >= 3 || isMyClan) {
-                    let density = 100 + Math.floor((p.coeff - 0.4) * 400);
-                    density = Math.max(100, Math.min(300, density));
+                    let clanChomin = fc.totalCommerce;
+                    let clanCommerceArea = fc.totalCommerceArea;
+                    let density = Math.round(clanChomin / Math.max(1, clanCommerceArea));
                     let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
                     let clanNomin = p.totalCho > 0 ? Math.round(p.nomin * (fc.totalCho / p.totalCho)) : 0;
-                    let clanChomin = p.totalCommerce > 0 ? Math.round(p.chomin * (fc.totalCommerce / p.totalCommerce)) : 0;
-                    let clanCommerceArea = Math.ceil(clanChomin / density);
                     let clanPopulation = clanNomin + clanChomin + (fc.soldiers || 0);
 
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
@@ -10186,13 +10222,13 @@ const OFFICERS = [
                 else if (cmd === 'commerce') {
                     let max = est ? est.gold : 0;
                     let minCost = CONFIG.ACTION_COST.COMMERCE;
-                    let pObj = provinceRepository.byId(province.id);
-                    let maxComm = pObj ? pObj.maxCommerce : 99999;
-                    let curComm = est ? est.commerce : 0;
-                    if (curComm >= maxComm) { html = `<span style="color:#e74c3c">既に商業地が上限(${maxComm})に達しています</span>`; }
+                    let pObj = p;
+                    let maxComm = pObj ? pObj.maxCommerceArea : 99999;
+                    let curComm = est ? est.commerceArea : 0;
+                    if (curComm >= maxComm) { html = `<span style="color:#e74c3c">既に商業地面積が上限(${maxComm}町)に達しています</span>`; }
                     else if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
                     else {
-                        html = `<div class="action-desc">商業地拡大 (金投資) 最小${minCost} 最大${max} [上限:${maxComm} / 現在:${curComm}]</div>
+                        html = `<div class="action-desc">商業地拡大 (金投資) 最小${minCost} 最大${max} [上限:${maxComm}町 / 現在:${curComm}町]</div>
                                 <div class="action-controls">
                                     <input type="range" class="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-cm').innerText = this.value">
                                     <span style="font-weight:bold; width:50px;"><span id="slider-val-cm">${minCost}</span></span>
@@ -10203,7 +10239,7 @@ const OFFICERS = [
                 else if (cmd === 'active_commerce') {
                     let max = est ? est.gold : 0;
                     let minCost = CONFIG.ACTION_COST.COMMERCE;
-                    let pObj = provinceRepository.byId(province.id);
+                    let pObj = p;
                     let curCoeff = pObj ? pObj.coeff : 0.65;
                     if (curCoeff >= 1.50) { html = `<span style="color:#e74c3c">既に商業発展係数が上限(1.50)に達しています</span>`; }
                     else if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
@@ -10794,6 +10830,7 @@ const OFFICERS = [
                     let totalGold = clanEstates.reduce((s, e) => s + e.gold, 0);
                     let totalRice = clanEstates.reduce((s, e) => s + e.rice, 0);
                     let totalCommerce = clanEstates.reduce((s, e) => s + e.commerce, 0);
+                    let totalCommerceArea = clanEstates.reduce((s, e) => s + (e.commerceArea || 0), 0);
                     let totalDefense = clanEstates.reduce((s, e) => s + e.defense, 0);
                     let totalGuns = clanEstates.reduce((s, e) => s + (e.guns || 0), 0);
                     let totalHorses = clanEstates.reduce((s, e) => s + (e.horses || 0), 0);
@@ -10806,7 +10843,7 @@ const OFFICERS = [
                         clanName: clanRepository.byId(cid)?.name || '?',
                         estateCount: clanEstates.length,
                         totalCho, totalPower, totalGold, totalRice,
-                        totalCommerce, totalDefense, totalGuns, totalHorses, totalBows,
+                        totalCommerce, totalCommerceArea, totalDefense, totalGuns, totalHorses, totalBows,
                         soldiers: clanSoldiers, avgMorale: clanMorale,
                         commanderCount: clanCmdrs.length,
                     };
@@ -10819,7 +10856,7 @@ const OFFICERS = [
                         ownEstateDetails = ownEstates.map(e => ({
                             officerName: e.officerUid ? (e.officer?.name || '家臣') : '直轄',
                             isDirect: e.isDirect,
-                            power: e.power, cho: e.cho, commerce: e.commerce,
+                            power: e.power, cho: e.cho, commerce: e.commerce, commerceArea: e.commerceArea,
                             gold: e.gold, rice: e.rice, defense: e.defense,
                         }));
                     }
@@ -13010,7 +13047,7 @@ const OFFICERS = [
                             // Skip commercial actions if province is under attack
                             let isUnderAttack = (this.model.pendingBattles && this.model.pendingBattles.some(b => b.targetProvinceId === p.id)) || (this.model.activeWars && this.model.activeWars.some(w => w.targetProvinceId === p.id));
                             if (!isUnderAttack) {
-                                if (est.commerce < p.maxCommerce) {
+                                if (est.commerceArea < p.maxCommerceArea) {
                                     submitAction('commerce', cScore, c);
                                 }
                                 if (p.coeff < 1.50) {
@@ -14988,7 +15025,7 @@ const OFFICERS = [
                     let result = prov.developCommerce(busho, val, PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 商業地拡大(投資${val}) 商値 + ${result.gain} (最大容量: ${prov.maxCommerce} / 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
+                    log(`${busho.name}: 商業地拡大(投資${val}) 商業地面積 + ${result.gain}町 (現在: ${prov.totalCommerceArea}町 / 上限: ${prov.maxCommerceArea}町 / 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'active_commerce') {
                     let prov = provinceRepository.byId(p.id);
@@ -18151,7 +18188,7 @@ const OFFICERS = [
                     let tp = this.model.targetProvince;
                     tp.estates.forEach(e => {
                         e.cho = Math.floor(e.cho * 0.7);
-                        e.commerce = Math.floor(e.commerce * 0.7);
+                        e.commerceArea = Math.floor(e.commerceArea * 0.7);
                         e.gold = 0;
                         e.rice = 0;
                     });
