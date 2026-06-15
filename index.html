@@ -5580,6 +5580,165 @@ const OFFICERS = [
 
         // --- Phase 4: EconomyService ---
         class EconomyService {
+            processInfrastructureUpkeepAndGrowth() {
+                provinceRepository.all.forEach(p => {
+                    p.estates.forEach(estate => {
+                        // AIの自動予算調整（大名がプレイヤー以外の場合）
+                        if (estate.clanId !== PLAYER_ID && estate.clanId > 0) {
+                            this._adjustAIBudget(estate);
+                        }
+
+                        // 1. 農地 (Farm) の維持・増減
+                        this._processFarmUpkeep(estate);
+
+                        // 2. 商業地 (Commerce) の維持・増減
+                        this._processCommerceUpkeep(estate);
+
+                        // 3. 治水 (Water / kawayoke) の維持・増減
+                        this._processWaterUpkeep(estate);
+
+                        // 4. 城防御度 (Defense) の維持・増減
+                        this._processDefenseUpkeep(estate);
+                    });
+                });
+            }
+
+            _adjustAIBudget(estate) {
+                const M = CONFIG.MILITARY;
+                let soldierRice = 0, soldierGold = 0;
+                let eCmdrs = estate.province.clanCommanders(estate.clanId);
+                let targetCmdrs = [];
+                if (estate.isDirect) {
+                    targetCmdrs = eCmdrs.filter(c => {
+                        if (c.isDaimyo) return true;
+                        let hasLand = estateRepository.byOfficer(c.uid).length > 0;
+                        return !hasLand;
+                    });
+                } else {
+                    targetCmdrs = eCmdrs.filter(c => c.uid === estate.officerUid);
+                }
+                targetCmdrs.forEach(c => {
+                    if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
+                    soldierRice += (c.troops.inf * M.UPKEEP_INF_RICE) / 12;
+                    soldierGold += (c.troops.inf * M.UPKEEP_INF_GOLD) / 12;
+                    soldierRice += (c.troops.gun * M.UPKEEP_GUN_RICE) / 12;
+                    soldierGold += (c.troops.gun * M.UPKEEP_GUN_GOLD) / 12;
+                    soldierRice += (c.troops.cav * M.UPKEEP_CAV_RICE) / 12;
+                    soldierGold += (c.troops.cav * M.UPKEEP_CAV_GOLD) / 12;
+                    soldierRice += ((c.troops.bow || 0) * M.UPKEEP_BOW_RICE) / 12;
+                    soldierGold += ((c.troops.bow || 0) * M.UPKEEP_BOW_GOLD) / 12;
+                });
+
+                let farm100Rice = estate.cho * 0.04;
+                let farm100Gold = estate.cho * 0.004;
+                let comm100Gold = estate.commerceArea * 0.01;
+                let water100Rice = estate.kawayoke * 0.05;
+                let water100Gold = estate.kawayoke * 0.005;
+                let defense100Gold = estate.defense * 0.02;
+
+                let req100Rice = soldierRice + farm100Rice + water100Rice;
+                let req100Gold = soldierGold + farm100Gold + comm100Gold + water100Gold + defense100Gold;
+
+                // 米の予算決定
+                let riceRatio = 100;
+                if (estate.rice < req100Rice * 1.5) {
+                    riceRatio = 30;
+                } else if (estate.rice < req100Rice * 3) {
+                    riceRatio = 70;
+                } else if (estate.rice > req100Rice * 12) {
+                    riceRatio = 130;
+                }
+                
+                // 金の予算決定
+                let goldRatio = 100;
+                if (estate.gold < req100Gold * 1.5) {
+                    goldRatio = 30;
+                } else if (estate.gold < req100Gold * 3) {
+                    goldRatio = 70;
+                } else if (estate.gold > req100Gold * 12) {
+                    goldRatio = 130;
+                }
+
+                estate.budgetFarm = riceRatio;
+                estate.budgetWater = riceRatio;
+                estate.budgetCommerce = goldRatio;
+                estate.budgetDefense = goldRatio;
+            }
+
+            _processFarmUpkeep(estate) {
+                let B_f = estate.budgetFarm;
+                let reqRice = estate.cho * 0.04 * (B_f / 100);
+                let reqGold = estate.cho * 0.004 * (B_f / 100);
+                
+                let consumedRice = Math.ceil(reqRice);
+                let consumedGold = Math.ceil(reqGold);
+                
+                estate.rice = Math.max(0, estate.rice - consumedRice);
+                estate.gold = Math.max(0, estate.gold - consumedGold);
+                
+                if (B_f < 100) {
+                    let loss = (100 - B_f) / 100 * estate.cho * 0.002;
+                    estate.cho = Math.max(0, estate.cho - loss);
+                } else if (B_f > 100) {
+                    let gain = (B_f - 100) / 100 * estate.cho * 0.0004;
+                    let prov = estate.province;
+                    estate.cho = Math.min(estate.cho + gain, estate.cho + Math.max(0, prov.maxCho - prov.totalCho));
+                }
+            }
+
+            _processCommerceUpkeep(estate) {
+                let B_c = estate.budgetCommerce;
+                let reqGold = estate.commerceArea * 0.01 * (B_c / 100);
+                let consumedGold = Math.ceil(reqGold);
+                
+                estate.gold = Math.max(0, estate.gold - consumedGold);
+                
+                if (B_c < 100) {
+                    let loss = (100 - B_c) / 100 * estate.commerceArea * 0.003;
+                    estate.commerceArea = Math.max(0, estate.commerceArea - loss);
+                } else if (B_c > 100) {
+                    let gain = (B_c - 100) / 100 * estate.commerceArea * 0.0006;
+                    let prov = estate.province;
+                    estate.commerceArea = Math.min(estate.commerceArea + gain, estate.commerceArea + Math.max(0, prov.maxCommerceArea - prov.totalCommerceArea));
+                }
+            }
+
+            _processWaterUpkeep(estate) {
+                let B_w = estate.budgetWater;
+                let reqRice = estate.kawayoke * 0.05 * (B_w / 100);
+                let reqGold = estate.kawayoke * 0.005 * (B_w / 100);
+                
+                let consumedRice = Math.ceil(reqRice);
+                let consumedGold = Math.ceil(reqGold);
+                
+                estate.rice = Math.max(0, estate.rice - consumedRice);
+                estate.gold = Math.max(0, estate.gold - consumedGold);
+                
+                if (B_w < 100) {
+                    let loss = (100 - B_w) / 100 * 0.2;
+                    estate.kawayoke = Math.max(0, estate.kawayoke - loss);
+                } else if (B_w > 100) {
+                    let gain = (B_w - 100) / 100 * 0.05;
+                    estate.kawayoke = Math.min(100, estate.kawayoke + gain);
+                }
+            }
+
+            _processDefenseUpkeep(estate) {
+                let B_d = estate.budgetDefense;
+                let reqGold = estate.defense * 0.02 * (B_d / 100);
+                let consumedGold = Math.ceil(reqGold);
+                
+                estate.gold = Math.max(0, estate.gold - consumedGold);
+                
+                if (B_d < 100) {
+                    let loss = (100 - B_d) / 100 * 0.4;
+                    estate.defense = Math.max(0, estate.defense - loss);
+                } else if (B_d > 100) {
+                    let gain = (B_d - 100) / 100 * 0.1;
+                    estate.defense = Math.min(999, estate.defense + gain);
+                }
+            }
+
             processLaborShortage() {
                 provinceRepository.all.forEach(p => {
                     if (p.estates.length === 0) return;
@@ -5608,6 +5767,8 @@ const OFFICERS = [
             }
 
             processSeasonalTax(month) {
+                // インフラ維持費と自動増減を処理
+                this.processInfrastructureUpkeepAndGrowth();
                 // 労働力不足による耕地荒廃チェックを毎ターン実行
                 this.processLaborShortage();
 
@@ -7452,6 +7613,18 @@ const OFFICERS = [
             /** @returns {Officer|null} Controlling officer (null for direct land) */
             get officer() { return this.officerUid ? officerRepository.byId(this.officerUid) : null; }
 
+            get budgetFarm() { return this.data.budgetFarm ?? 100; }
+            set budgetFarm(val) { this.data.budgetFarm = Math.max(0, Math.min(150, val)); }
+
+            get budgetCommerce() { return this.data.budgetCommerce ?? 100; }
+            set budgetCommerce(val) { this.data.budgetCommerce = Math.max(0, Math.min(150, val)); }
+
+            get budgetWater() { return this.data.budgetWater ?? 100; }
+            set budgetWater(val) { this.data.budgetWater = Math.max(0, Math.min(150, val)); }
+
+            get budgetDefense() { return this.data.budgetDefense ?? 100; }
+            set budgetDefense(val) { this.data.budgetDefense = Math.max(0, Math.min(150, val)); }
+
             // --- Resource Accessors ---
             get gold() { return this.data.gold || 0; }
             set gold(val) { this.data.gold = val; }
@@ -7513,15 +7686,11 @@ const OFFICERS = [
             developFarm(busho, investment) {
                 let prov = this.province;
                 if (this.gold < investment) return { error: '金不足' };
-                let base = (busho.int / 10) * prov.terrainEconomicMod('farm');
-                let hidenBonus = 1 + (this.hiden / 200);
                 
-                // 反収の高さに応じた開墾（耕地拡張）効率の減衰（労働集約度による新規開墾ペースの鈍化）
-                let originalTanshu = prov.static ? prov.static.tanshu : 10;
-                let yieldRatio = prov.tanshu / originalTanshu;
-                let yieldPenalty = 1 / (1 + (yieldRatio - 1) * 1.2); 
+                let choGain = Math.floor(busho.int / 10) + Math.floor(investment / 10);
+                let hidenBonus = 1.0;
+                let yieldPenalty = 1.0;
                 
-                let choGain = Math.floor(base * (investment / 20) * hidenBonus * yieldPenalty);
                 let oldCho = this.cho;
                 // Cannot exceed province maxCho (shared limit)
                 this.cho = Math.min(this.cho + choGain, this.cho + (prov.maxCho - prov.totalCho));
@@ -7550,10 +7719,9 @@ const OFFICERS = [
                 if (!prov) return { error: '領地なし' };
                 if (prov.totalCommerceArea >= prov.maxCommerceArea) return { error: `既に国全体の商業地面積が上限(${prov.maxCommerceArea}町)に達しています` };
                 if (this.gold < investment) return { error: '金不足' };
-                let base = (busho.int / 10) * prov.terrainEconomicMod('commerce');
                 let hidenBonus = 1 + (this.hiden / 200);
-                // 面積(町)スケールに合わせるため100で割る。最低でも1町は増えるようにする。
-                let gain = Math.floor(base * (investment / 20) * hidenBonus / 100);
+                
+                let gain = Math.floor(busho.int / 12) + Math.floor(investment / 10);
                 gain = Math.max(1, gain);
                 this.gold -= investment;
                 
@@ -9242,6 +9410,31 @@ const OFFICERS = [
                     }
                 }
                 this._container.innerHTML = html;
+
+                // Bind budget slider events (if player owns this province)
+                if (isOwn) {
+                    const sliders = this._container.querySelectorAll('.budget-slider');
+                    sliders.forEach(slider => {
+                        slider.oninput = () => {
+                            const type = slider.dataset.budgetType;
+                            const val = parseInt(slider.value);
+                            const valEl = document.getElementById(`budget-${type.toLowerCase()}-val`);
+                            if (valEl) valEl.innerText = val + '%';
+
+                            const trendEl = document.getElementById(`budget-${type.toLowerCase()}-trend`);
+                            if (trendEl) {
+                                if (val === 100) { trendEl.innerText = '維持'; trendEl.style.color = '#888'; }
+                                else if (val < 100) { trendEl.innerText = '荒廃'; trendEl.style.color = '#e74c3c'; }
+                                else { trendEl.innerText = '成長'; trendEl.style.color = '#2ecc71'; }
+                            }
+
+                            const myDirectEstate = p.estate(PLAYER_ID);
+                            if (myDirectEstate) {
+                                myDirectEstate[`budget${type}`] = val;
+                            }
+                        };
+                    });
+                }
             }
 
             _renderTabs(p, intel, presentClans, multiClan, isOwn) {
@@ -9380,6 +9573,69 @@ const OFFICERS = [
                         🔒 情報なし<br><span style="font-size:0.8em;">密偵を派遣して情報を得よ</span>
                     </div>`;
                 }
+
+                if (isOwn) {
+                    const myDirectEstate = p.estate(PLAYER_ID);
+                    if (myDirectEstate) {
+                        const budgetFarm = myDirectEstate.budgetFarm;
+                        const budgetCommerce = myDirectEstate.budgetCommerce;
+                        const budgetWater = myDirectEstate.budgetWater;
+                        const budgetDefense = myDirectEstate.budgetDefense;
+
+                        const getTrend = (b) => {
+                            if (b === 100) return { text: '維持', color: '#888' };
+                            if (b < 100) return { text: '荒廃', color: '#e74c3c' };
+                            return { text: '成長', color: '#2ecc71' };
+                        };
+                        const tf = getTrend(budgetFarm);
+                        const tc = getTrend(budgetCommerce);
+                        const tw = getTrend(budgetWater);
+                        const td = getTrend(budgetDefense);
+
+                        html += `<div style="margin-top:10px; border-top:1px solid #444; padding-top:8px;">
+                            <div style="font-size:0.9em; font-weight:bold; color:#d4af37; margin-bottom:6px;">🏯 直轄領 維持予算設定</div>
+                            <div style="display:flex; flex-direction:column; gap:6px; background:#1e1e1e; border:1px solid #333; border-radius:6px; padding:8px; font-size:0.85em; font-family:sans-serif;">
+                                <!-- 農地 -->
+                                <div style="display:flex; flex-direction:column; gap:2px;">
+                                    <div style="display:flex; justify-content:space-between; color:#bbb;">
+                                        <span>🌾 農地維持: <b id="budget-farm-val">${budgetFarm}%</b></span>
+                                        <span id="budget-farm-trend" style="font-size:0.85em; font-weight:bold; color:${tf.color};">${tf.text}</span>
+                                    </div>
+                                    <input type="range" min="0" max="150" step="10" value="${budgetFarm}" 
+                                           class="budget-slider" data-budget-type="Farm" style="width:100%; accent-color:#e67e22;" />
+                                </div>
+                                <!-- 商業 -->
+                                <div style="display:flex; flex-direction:column; gap:2px;">
+                                    <div style="display:flex; justify-content:space-between; color:#bbb;">
+                                        <span>🏬 商業維持: <b id="budget-commerce-val">${budgetCommerce}%</b></span>
+                                        <span id="budget-commerce-trend" style="font-size:0.85em; font-weight:bold; color:${tc.color};">${tc.text}</span>
+                                    </div>
+                                    <input type="range" min="0" max="150" step="10" value="${budgetCommerce}" 
+                                           class="budget-slider" data-budget-type="Commerce" style="width:100%; accent-color:#f39c12;" />
+                                </div>
+                                <!-- 治水 -->
+                                <div style="display:flex; flex-direction:column; gap:2px;">
+                                    <div style="display:flex; justify-content:space-between; color:#bbb;">
+                                        <span>🌊 治水維持: <b id="budget-water-val">${budgetWater}%</b></span>
+                                        <span id="budget-water-trend" style="font-size:0.85em; font-weight:bold; color:${tw.color};">${tw.text}</span>
+                                    </div>
+                                    <input type="range" min="0" max="150" step="10" value="${budgetWater}" 
+                                           class="budget-slider" data-budget-type="Water" style="width:100%; accent-color:#3498db;" />
+                                </div>
+                                <!-- 城防御 -->
+                                <div style="display:flex; flex-direction:column; gap:2px;">
+                                    <div style="display:flex; justify-content:space-between; color:#bbb;">
+                                        <span>🏰 城砦維持: <b id="budget-defense-val">${budgetDefense}%</b></span>
+                                        <span id="budget-defense-trend" style="font-size:0.85em; font-weight:bold; color:${td.color};">${td.text}</span>
+                                    </div>
+                                    <input type="range" min="0" max="150" step="10" value="${budgetDefense}" 
+                                           class="budget-slider" data-budget-type="Defense" style="width:100%; accent-color:#e74c3c;" />
+                                </div>
+                            </div>
+                        </div>`;
+                    }
+                }
+
                 return html;
             }
 
@@ -12736,6 +12992,14 @@ const OFFICERS = [
                     }
                 }
                 this.mapView.render();
+
+                if (uiState.currentProvince) {
+                    sidebarView.updateProvince(uiState.currentProvince, ViewDataBuilder.buildProvinceInfo(uiState.currentProvince));
+                    if (uiState.currentProvince.clanId === PLAYER_ID) {
+                        const blData = ViewDataBuilder.buildBushoListData(uiState.currentProvince);
+                        sidebarView.renderBushoList(uiState.currentProvince, blData.commanders, blData.vassalSummary);
+                    }
+                }
             }
         }
 
