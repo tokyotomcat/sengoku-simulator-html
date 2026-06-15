@@ -4054,6 +4054,309 @@
             67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地", soldierRatio: 0.010 },
             68: { name: "蝦夷", x: 83, y: 8, adj: [26], power: 1200, population: 15000, bushi: 500, chomin: 3000, nomin: 11500, tanshu: 7.5, nominPerCho: 12, coeff: 1.3, kawayoke: 10, hiden: 5, terrain: "山地", soldierRatio: 0.010 }
         };
+
+        /**
+         * 日本全国の歴史的・地理的施設（産業・交通・軍事拠点）マスターデータ
+         * 
+         * 種別 (Type):
+         *   - MINE: 鉱山・砂鉄（金属産出、武器製造ボーナス）
+         *   - PORT: 国際貿易港・主要海運港（商業、交易レート優遇、硝石・鉄砲輸入）
+         *   - PASTURE: 牧・馬生産地（騎馬部隊の雇用コスト減少、初期練度向上）
+         *   - BARRIER: 関所・水運の要所（通行税による金の月次ボーナス、防御補正）
+         *   - SPECIALTY: 特産品産業地（特定産業からの追加税収ボーナス、建設ボーナス）
+         * 
+         * 規模重要度 (Tier):
+         *   - 1: 国家的超重要拠点（佐渡金山、堺港など）
+         *   - 2: 地方の有力拠点（生野銀山、小浜港、木曽牧など）
+         *   - 3: 地域固有の特産品・関所レベル（中・小規模施設）
+         */
+        const FACILITIES = [
+            // === 1. 鉱山 (MINE) ===
+            {
+                id: "sado_gold",
+                name: "佐渡金山",
+                type: "MINE",
+                tier: 1,
+                provinceId: 34, // 佐渡
+                offset: { dx: -2, dy: -1 },
+                x: 67, y: 19,
+                description: "本州から隔離された金山。のちに徳川幕府の天領として日本最大の産金額を誇る。",
+                bonus: { goldMonthly: 150, gunCostReduction: 0.10 }
+            },
+            {
+                id: "iwami_silver",
+                name: "石見銀山",
+                type: "MINE",
+                tier: 1,
+                provinceId: 41, // 石見
+                offset: { dx: 0, dy: -1 },
+                x: 17, y: 47,
+                description: "世界屈指の産出量を誇った巨大銀山。西国大名たちの争奪戦の的となった。",
+                bonus: { goldMonthly: 200, tradeRateFavorable: 0.05 }
+            },
+            {
+                id: "ikuno_silver",
+                name: "但馬生野銀山",
+                type: "MINE",
+                tier: 2,
+                provinceId: 37, // 但馬
+                offset: { dx: 1, dy: 1 },
+                x: 42, y: 46,
+                description: "織田・豊臣・徳川の有力資金源となった主要銀山。",
+                bonus: { goldMonthly: 120 }
+            },
+            {
+                id: "yunoku_gold",
+                name: "湯之奥金山",
+                type: "MINE",
+                tier: 2,
+                provinceId: 13, // 甲斐
+                offset: { dx: -1, dy: -1 },
+                x: 70, y: 47,
+                description: "武田信玄の軍資金『甲州金』の鋳造を支えた甲斐金山群。",
+                bonus: { goldMonthly: 100 }
+            },
+            {
+                id: "izumo_tatara",
+                name: "奥出雲たたら製鉄所",
+                type: "MINE",
+                tier: 2,
+                provinceId: 40, // 出雲
+                offset: { dx: 1, dy: 1 },
+                x: 24, y: 47,
+                description: "中国地方の砂鉄と豊富な木炭を利用し、高品質な鉄を産出する製鉄所。",
+                bonus: { gunCostReduction: 0.15, maxDefenseBonus: 20 }
+            },
+
+            // === 2. 貿易港 (PORT) ===
+            {
+                id: "sakai_port",
+                name: "堺港",
+                type: "PORT",
+                tier: 1,
+                provinceId: 3, // 和泉
+                offset: { dx: 0, dy: -2 },
+                x: 48, y: 64,
+                description: "会合衆による自治を誇る黄金の日明・南蛮交易港。",
+                bonus: { commerceMaxLimit: 5000, tradeRateFavorable: 0.15, gunImportChance: 0.3 }
+            },
+            {
+                id: "hakata_port",
+                name: "博多港",
+                type: "PORT",
+                tier: 1,
+                provinceId: 59, // 筑前
+                offset: { dx: 0, dy: -2 },
+                x: 9, y: 62,
+                description: "大陸や南蛮との商人たちが行き交う、最古の国際商業貿易都市。",
+                bonus: { commerceMaxLimit: 4000, tradeRateFavorable: 0.10 }
+            },
+            {
+                id: "nagasaki_port",
+                name: "長崎港",
+                type: "PORT",
+                tier: 1,
+                provinceId: 61, // 肥前
+                offset: { dx: 0, dy: 1 },
+                x: 4, y: 69,
+                description: "イエズス会への寄進から発展し、のちに幕府のオランダ・中国貿易の独占窓口となった港。",
+                bonus: { commerceMaxLimit: 4500, gunImportChance: 0.4, technologyGrowth: 0.20 }
+            },
+            {
+                id: "obama_port",
+                name: "小浜港",
+                type: "PORT",
+                tier: 2,
+                provinceId: 28, // 若狭
+                offset: { dx: 0, dy: -1 },
+                x: 49, y: 47,
+                description: "日本海と京都を結ぶ、物資輸送のハブ拠点港。",
+                bonus: { goldMonthly: 80, tradeRateFavorable: 0.05 }
+            },
+
+            // === 3. 馬牧場 (PASTURE) ===
+            {
+                id: "nanbu_pasture",
+                name: "南部駒の牧",
+                type: "PASTURE",
+                tier: 1,
+                provinceId: 26, // 陸奥
+                offset: { dx: -1, dy: -4 },
+                x: 85, y: 16,
+                description: "『南部駒』で知られる日本最大の良馬の産地。",
+                bonus: { cavalryCostReduction: 0.25, cavalryInitialMorale: 15 }
+            },
+            {
+                id: "kiso_pasture",
+                name: "木曽牧",
+                type: "PASTURE",
+                tier: 2,
+                provinceId: 23, // 信濃
+                offset: { dx: -2, dy: 2 },
+                x: 64, y: 45,
+                description: "山岳地帯に強くタフな『木曽馬』を育てる、信濃南西部の牧。",
+                bonus: { cavalryCostReduction: 0.15, cavalryInitialMorale: 10 }
+            },
+            {
+                id: "kogane_pasture",
+                name: "小金牧",
+                type: "PASTURE",
+                tier: 2,
+                provinceId: 18, // 下総
+                offset: { dx: -2, dy: 1 },
+                x: 80, y: 46,
+                description: "関東平野の広大な原野に築かれた巨大な馬放牧牧場。",
+                bonus: { cavalryCostReduction: 0.15 }
+            },
+
+            // === 4. 関所・交通要衝 (BARRIER) ===
+            {
+                id: "hakone_barrier",
+                name: "箱根関所",
+                type: "BARRIER",
+                tier: 2,
+                provinceId: 14, // 相模
+                offset: { dx: -3, dy: -1 },
+                x: 73, y: 54,
+                description: "東海道の天下の険に置かれた、関東防衛の要となる第一の関所。",
+                bonus: { goldMonthly: 70, provinceDefenseMultiplier: 1.30 }
+            },
+            {
+                id: "arai_barrier",
+                name: "新居関所（今切）",
+                type: "BARRIER",
+                tier: 2,
+                provinceId: 10, // 遠江
+                offset: { dx: -2, dy: 1 },
+                x: 64, y: 59,
+                description: "浜名湖と海が接する境界に位置する、東海道の要衝関所。",
+                bonus: { goldMonthly: 60 }
+            },
+            {
+                id: "yodogawa_gate",
+                name: "淀川水運関",
+                type: "BARRIER",
+                tier: 2,
+                provinceId: 4, // 摂津
+                offset: { dx: 1, dy: 1 },
+                x: 49, y: 59,
+                description: "大坂と京都を結ぶ淀川流通の管理関所。",
+                bonus: { goldMonthly: 90, tradeRateFavorable: 0.05 }
+            },
+
+            // === 5. 特産品産業地・地方寺社 (SPECIALTY) ===
+            {
+                id: "echigo_aoso",
+                name: "越後青苧座",
+                type: "SPECIALTY",
+                tier: 1,
+                provinceId: 33, // 越後
+                offset: { dx: -1, dy: 1 },
+                x: 71, y: 31,
+                description: "衣類原料の『青苧』の集積・販売ライセンス組織。",
+                bonus: { taxRevenueMultiplierGold: 1.25 }
+            },
+            {
+                id: "ako_salt",
+                name: "赤穂塩田",
+                type: "SPECIALTY",
+                tier: 2,
+                provinceId: 43, // 播磨
+                offset: { dx: -2, dy: 2 },
+                x: 39, y: 56,
+                description: "瀬戸内海の恵みを生かした、一大製塩工業地帯。",
+                bonus: { taxRevenueMultiplierGold: 1.20, tradeRateFavorable: 0.03 }
+            },
+            {
+                id: "kishu_wood",
+                name: "紀州山林木材地",
+                type: "SPECIALTY",
+                tier: 2,
+                provinceId: 51, // 紀伊
+                offset: { dx: 1, dy: 2 },
+                x: 49, y: 75,
+                description: "日本有数の多雨森林が生む、建築用巨木の供給源。",
+                bonus: { taxRevenueMultiplierGold: 1.15, maxDefenseBonus: 15 }
+            },
+            {
+                id: "hida_takumi",
+                name: "飛騨工芸（飛騨の匠）",
+                type: "SPECIALTY",
+                tier: 2,
+                provinceId: 22, // 飛騨
+                offset: { dx: 0, dy: 0 },
+                x: 61, y: 43,
+                description: "高度な木工建築技術を持つ匠たちの伝統コミュニティ。",
+                bonus: { maxDefenseBonus: 30, buildCostReduction: 0.20 }
+            },
+            {
+                id: "uji_tea",
+                name: "宇治茶園",
+                type: "SPECIALTY",
+                tier: 3,
+                provinceId: 0, // 山城
+                offset: { dx: 1, dy: 2 },
+                x: 53, y: 62,
+                description: "天下第一とされた宇治の高級茶園。茶の湯の流行に伴い外交や茶会で極めて重宝された。",
+                bonus: { taxRevenueMultiplierGold: 1.10 }
+            },
+            {
+                id: "suwa_shrine",
+                name: "諏訪大社",
+                type: "SPECIALTY",
+                tier: 3,
+                provinceId: 23, // 信濃
+                offset: { dx: 1, dy: -2 },
+                x: 67, y: 41,
+                description: "武田信玄をはじめ多くの武将が崇敬した軍神・諏訪大明神の本社。士気を高める信仰の象徴。",
+                bonus: { armyInitialMorale: 10 }
+            },
+            {
+                id: "nagaragawa_ukai",
+                name: "長良川鵜飼い",
+                type: "SPECIALTY",
+                tier: 3,
+                provinceId: 21, // 美濃
+                offset: { dx: 0, dy: -2 },
+                x: 58, y: 49,
+                description: "斉藤道三や織田信長が保護した長良川での伝統的な鵜飼い漁。",
+                bonus: { goldMonthly: 20 }
+            },
+            {
+                id: "ise_jingu_town",
+                name: "伊勢門前町",
+                type: "SPECIALTY",
+                tier: 3,
+                provinceId: 6, // 伊勢
+                offset: { dx: 2, dy: 1 },
+                x: 59, y: 66,
+                description: "伊勢神宮の鳥居前町（宇治山田）。全国からの参拝客が集まる一大門前商業地。",
+                bonus: { commerceMaxLimit: 1500, goldMonthly: 40 }
+            },
+            {
+                id: "awa_indigo",
+                name: "阿波藍畑",
+                type: "SPECIALTY",
+                tier: 3,
+                provinceId: 53, // 阿波
+                offset: { dx: -1, dy: -1 },
+                x: 36, y: 67,
+                description: "吉野川流域で盛んに栽培される染料の原料『阿波藍』の産地。",
+                bonus: { taxRevenueMultiplierGold: 1.10 }
+            },
+            {
+                id: "gyotoku_salt",
+                name: "行徳塩田",
+                type: "SPECIALTY",
+                tier: 3,
+                provinceId: 18, // 下総
+                offset: { dx: -1, dy: -1 },
+                x: 81, y: 44,
+                description: "東京湾の最奥地に位置する塩田。関東地域の貴重な製塩拠点。",
+                bonus: { goldMonthly: 15 }
+            }
+        ];
+
         const MAJOR_FACTIONS = {
             0: "羽柴", 8: "織田", 9: "徳川", 13: "武田", 14: "北条",
                 26: "伊達", 33: "上杉", 48: "毛利", 65: "島津"
