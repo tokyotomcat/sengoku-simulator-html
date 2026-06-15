@@ -5526,8 +5526,26 @@ const OFFICERS = [
                     p.estates.forEach(estate => {
                         let eCmdrs = p.clanCommanders(estate.clanId);
                         let reqRice = 0, reqGold = 0;
-                        eCmdrs.forEach(c => {
+
+                        // Target commanders specific to this estate
+                        let targetCmdrs = [];
+
+                        if (estate.isDirect) {
+                            // Direct land: Daimyo, and direct officers without any assigned estate (no land grant)
+                            targetCmdrs = eCmdrs.filter(c => {
+                                if (c.isDaimyo) return true;
+                                let hasLand = estateRepository.byOfficer(c.uid).length > 0;
+                                return !hasLand;
+                            });
+                        } else {
+                            // Vassal land: The officer who owns this specific estate
+                            targetCmdrs = eCmdrs.filter(c => c.uid === estate.officerUid);
+                        }
+
+                        targetCmdrs.forEach(c => {
                             if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
+
+                            // 1. Soldier upkeep (for all targeted commanders)
                             reqRice += (c.troops.inf * M.UPKEEP_INF_RICE) / 12;
                             reqGold += (c.troops.inf * M.UPKEEP_INF_GOLD) / 12;
                             reqRice += (c.troops.gun * M.UPKEEP_GUN_RICE) / 12;
@@ -5536,14 +5554,23 @@ const OFFICERS = [
                             reqGold += (c.troops.cav * M.UPKEEP_CAV_GOLD) / 12;
                             reqRice += ((c.troops.bow || 0) * M.UPKEEP_BOW_RICE) / 12;
                             reqGold += ((c.troops.bow || 0) * M.UPKEEP_BOW_GOLD) / 12;
+
+                            // 2. Officer stipend (for direct land, except daimyo himself)
+                            if (estate.isDirect && !c.isDaimyo) {
+                                let totalSpec = (c.war || 0) + (c.int || 0) + (c.cha || 0);
+                                reqRice += (3.0 + totalSpec * 0.5) / 12; // Base food 3 koku/year + spec scale
+                                reqGold += (totalSpec * 0.05) / 12;      // Gear/upkeep spec scale
+                            }
                         });
+
                         let consumedRice = Math.ceil(reqRice);
                         let consumedGold = Math.ceil(reqGold);
                         estate.rice -= consumedRice;
                         estate.gold -= consumedGold;
                         if (estate.gold < 0) estate.gold = 0;
                         if (estate.rice < 0) {
-                            eCmdrs.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * M.STARVATION_RATIO)));
+                            // Starvation only affects soldiers under the commanders belonging to this estate
+                            targetCmdrs.forEach(c => c.soldiers = Math.max(0, Math.floor(c.soldiers * M.STARVATION_RATIO)));
                             estate.rice = 0;
                         }
                     });
@@ -12989,12 +13016,44 @@ const OFFICERS = [
                                 score += Math.min(80, Math.floor(threatRatio * 25)); // 敵の脅威に応じた加算
                             }
 
-                            // Pop, Gold & Cap Dynamic Check (Max 100)
+                            // Calculate upkeep constraints
+                            let turnsToSpringTax = (this.model.month <= 3) ? (3 - this.model.month) : (12 - this.model.month + 3);
+                            if (turnsToSpringTax === 0) turnsToSpringTax = 12;
+
+                            const M = CONFIG.MILITARY;
+                            let currentGoldUpkeep = 0;
+                            let currentRiceUpkeep = 0;
+                            pCommanders.forEach(cm => {
+                                if (!cm.troops) { cm.troops = { inf: cm.soldiers, cav: 0, gun: 0, bow: 0 }; }
+                                currentRiceUpkeep += (cm.troops.inf * M.UPKEEP_INF_RICE) / 12;
+                                currentGoldUpkeep += (cm.troops.inf * M.UPKEEP_INF_GOLD) / 12;
+                                currentRiceUpkeep += (cm.troops.gun * M.UPKEEP_GUN_RICE) / 12;
+                                currentGoldUpkeep += (cm.troops.gun * M.UPKEEP_GUN_GOLD) / 12;
+                                currentRiceUpkeep += (cm.troops.cav * M.UPKEEP_CAV_RICE) / 12;
+                                currentGoldUpkeep += (cm.troops.cav * M.UPKEEP_CAV_GOLD) / 12;
+                                currentRiceUpkeep += ((cm.troops.bow || 0) * M.UPKEEP_BOW_RICE) / 12;
+                                currentGoldUpkeep += ((cm.troops.bow || 0) * M.UPKEEP_BOW_GOLD) / 12;
+                            });
+
+                            // Upkeep per new ashigaru unit until next tax/harvest
+                            let goldUpkeepPerUnit = (M.UPKEEP_INF_GOLD / 12) * turnsToSpringTax;
+                            let riceUpkeepPerUnit = (M.UPKEEP_INF_RICE / 12) * turnsToHarvest;
+                            let goldNeededPerUnit = CONFIG.ACTION_COST.RECRUIT_ASHIGARU + goldUpkeepPerUnit;
+
+                            // Available resources after reserving upkeep for existing troops
+                            let existingGoldUpkeepTotal = currentGoldUpkeep * turnsToSpringTax;
+                            let existingRiceUpkeepTotal = currentRiceUpkeep * turnsToHarvest;
+
+                            let availableGold = Math.max(0, est.gold - existingGoldUpkeepTotal);
+                            let availableRice = Math.max(0, est.rice - existingRiceUpkeepTotal - defenseStockpile);
+
+                            let maxByGoldUpkeep = Math.floor(availableGold / goldNeededPerUnit);
+                            let maxByRiceUpkeep = Math.floor(availableRice / riceUpkeepPerUnit);
+
+                            // Pop, Gold & Cap Check
                             let minRequiredNomin = Math.ceil(p.totalCho * p.nominPerCho);
                             let availableNomin = Math.max(0, p.nomin - minRequiredNomin);
-                            let maxByGold = Math.floor(est.gold / 3);
-                            let maxByPop = availableNomin;
-                            let recruitAmt = Math.min(1000, cap - currentS, maxByGold, maxByPop);
+                            let recruitAmt = Math.min(1000, cap - currentS, maxByGoldUpkeep, maxByRiceUpkeep, availableNomin);
 
                             if (recruitAmt <= 0) {
                                 score = -999;
@@ -13004,17 +13063,22 @@ const OFFICERS = [
                                 let ratio = (totalSoldiers + recruitAmt) / Math.max(1, projectedNomin);
                                 if (ratio > 0.3) score -= 50; // High militarization penalty
                                 if (p.civilLoyalty < 40) score -= 50; // Risk of riot
-                            }
 
-                            // Rice Sustainability Check
-                            let futureSoldiers = totalSoldiers + recruitAmt;
-                            let futureDefense = Math.max(pCommanders.length * 50, Math.ceil(futureSoldiers * 0.2));
-                            let futureWar = futureDefense;
-                            let futureSafeRice = Math.ceil(futureSoldiers * turnsToHarvest * 1.1) + futureDefense + futureWar;
+                                // Rice & Gold Sustainability Warning (if remaining resources are tight)
+                                let postRecruitGold = est.gold - (recruitAmt * CONFIG.ACTION_COST.RECRUIT_ASHIGARU);
+                                let postRecruitGoldUpkeep = currentGoldUpkeep + (recruitAmt * M.UPKEEP_INF_GOLD / 12);
+                                let totalRequiredGoldBeforeTax = postRecruitGoldUpkeep * turnsToSpringTax;
 
-                            // Strict Block if we can't sustain Harvest + Defense + War
-                            if (est.rice < futureSafeRice) {
-                                score -= 300;
+                                let postRecruitRiceUpkeep = currentRiceUpkeep + (recruitAmt * M.UPKEEP_INF_RICE / 12);
+                                let totalRequiredRiceBeforeHarvest = postRecruitRiceUpkeep * turnsToHarvest + defenseStockpile;
+
+                                // Buffer check: if we have less than 20% margin, apply penalty to prioritize economy
+                                if (postRecruitGold < totalRequiredGoldBeforeTax * 1.2) {
+                                    score -= 80;
+                                }
+                                if (est.rice < totalRequiredRiceBeforeHarvest * 1.2) {
+                                    score -= 80;
+                                }
                             }
 
                             score -= spendingPenalty;
