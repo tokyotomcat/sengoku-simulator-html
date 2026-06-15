@@ -10325,16 +10325,6 @@ const OFFICERS = [
                     }
                 }
                 this._container.innerHTML = html;
-
-                // Bind policy panel open event (if player owns this province)
-                if (isOwn) {
-                    const btn = this._container.querySelector('#btn-province-policy');
-                    if (btn) {
-                        btn.onclick = () => {
-                            if (this.onOpenPolicyPanel) this.onOpenPolicyPanel(p);
-                        };
-                    }
-                }
             }
 
             _renderTabs(p, intel, presentClans, multiClan, isOwn) {
@@ -10511,13 +10501,6 @@ const OFFICERS = [
                     html += `</div></div>`;
                 }
 
-                if (isOwn) {
-                    html += `<div style="margin-top:10px; border-top:1px solid #444; padding-top:8px;">
-                        <button id="btn-province-policy" style="width:100%; padding:6px; background:#d4af37; color:#1e1e1e; border:none; border-radius:4px; font-weight:bold; cursor:pointer; font-family:'Outfit',sans-serif; transition: background 0.2s;">
-                            📜 国政設定
-                        </button>
-                    </div>`;
-                }
 
                 return html;
             }
@@ -10615,16 +10598,16 @@ const OFFICERS = [
                 this.onTaxRateChanged = null;
                 this.onBudgetChanged = null;
                 this.onPolicyChanged = null;
-                this.onApplyToAll = null;
             }
 
             render() {
-                const { province: p } = this._state;
-                if (!p) {
+                const { province: rawP } = this._state;
+                if (!rawP) {
                     this._container.innerHTML = '';
                     this._container.style.display = 'none';
                     return;
                 }
+                const p = provinceRepository.byId(rawP.id) || rawP;
                 const isOwn = p.clanId === PLAYER_ID;
                 if (!isOwn) {
                     this._container.innerHTML = '';
@@ -10742,38 +10725,17 @@ const OFFICERS = [
                                 </select>
                             </div>
                         </div>
-
-                        <!-- 一括適用ボタン -->
-                        <button id="policy-apply-all-btn" style="width:100%; padding:6px; background:#e67e22; color:#fff; border:none; border-radius:4px; font-weight:bold; cursor:pointer; font-family:'Outfit',sans-serif; font-size:0.85em; transition: background 0.2s;">
-                            📢 全領地へ一括適用
-                        </button>
-
-                        <!-- 戻るボタン -->
-                        <button id="policy-back-btn" style="width:100%; padding:6px; background:#444; color:#fff; border:none; border-radius:4px; font-weight:bold; cursor:pointer; font-family:'Outfit',sans-serif; font-size:0.85em; transition: background 0.2s; margin-top:2px;">
-                            戻る
-                        </button>
                     </div>
                 `;
 
                 this._container.innerHTML = html;
                 this._container.style.display = 'block';
 
-                // Bind close / back buttons
+                // Bind close button
                 const closeBtn = this._container.querySelector('#policy-close-btn');
-                const backBtn = this._container.querySelector('#policy-back-btn');
-                const applyAllBtn = this._container.querySelector('#policy-apply-all-btn');
-
-                const onClose = () => {
-                    if (this.onClose) this.onClose();
-                };
-                if (closeBtn) closeBtn.onclick = onClose;
-                if (backBtn) backBtn.onclick = onClose;
-
-                if (applyAllBtn) {
-                    applyAllBtn.onclick = () => {
-                        if (confirm(`現在設定中の税率・維持予算・方針を、プレイヤーの全支配領地に一括適用しますか？`)) {
-                            if (this.onApplyToAll) this.onApplyToAll(p.id);
-                        }
+                if (closeBtn) {
+                    closeBtn.onclick = () => {
+                        if (this.onClose) this.onClose();
                     };
                 }
 
@@ -12531,18 +12493,13 @@ const OFFICERS = [
 
             get provinceInfo() {
                 return this._ensureChild('_provinceInfo', () => {
-                    const comp = new ProvinceInfoComponent(document.getElementById('sidebar-province-info'));
-                    comp.onOpenPolicyPanel = (p) => {
-                        this.showActionPanel();
-                        this.provincePolicyPanel.setState({ province: p });
-                    };
-                    return comp;
+                    return new ProvinceInfoComponent(document.getElementById('sidebar-province-info'));
                 });
             }
             get provincePolicyPanel() {
                 return this._ensureChild('_provincePolicyPanel', () => {
-                    const comp = new ProvincePolicyPanelComponent(document.getElementById('sidebar-action-area'));
-                    comp.onClose = () => this.hideActionPanel();
+                    const comp = new ProvincePolicyPanelComponent(document.getElementById('province-policy-popup-panel'));
+                    comp.onClose = () => this.hideProvincePolicyPanel();
                     comp.onTaxRateChanged = (pid, type, val) => actionController.changeTaxRate(pid, type, val);
                     comp.onBudgetChanged = (pid, type, val) => {
                         const p = provinceRepository.byId(pid);
@@ -12554,7 +12511,6 @@ const OFFICERS = [
                         }
                     };
                     comp.onPolicyChanged = (pid, val) => actionController.changeProvincePolicy(pid, val);
-                    comp.onApplyToAll = (pid) => actionController.applyPolicyToAllProvinces(pid);
                     return comp;
                 });
             }
@@ -12645,6 +12601,22 @@ const OFFICERS = [
                 if (this.actionArea) this.actionArea.style.display = 'none';
                 if (this.detailSection) this.detailSection.style.display = 'none';
                 this.bushoDetail.hide();
+                this.hideProvincePolicyPanel();
+            }
+
+            showProvincePolicyPanel(p) {
+                const el = document.getElementById('province-policy-popup-panel');
+                if (el) {
+                    el.style.display = 'block';
+                    this.provincePolicyPanel.setState({ province: p });
+                }
+            }
+            hideProvincePolicyPanel() {
+                const el = document.getElementById('province-policy-popup-panel');
+                if (el) {
+                    el.style.display = 'none';
+                    el.innerHTML = '';
+                }
             }
 
             /** Show sidebar action area panel */
@@ -12750,6 +12722,7 @@ const OFFICERS = [
             select(uid, p, busho) {
                 uiState.activeBushoUid = uid;
                 this.bushoList.selectBusho(uid);
+                this.hideProvincePolicyPanel();
                 if (!busho) return;
 
                 // Show busho detail panel
@@ -12786,16 +12759,26 @@ const OFFICERS = [
             updateProvince(p, enrichedData) {
                 if (!p) {
                     this.provinceInfo.setState({ province: null });
+                    this.hideProvincePolicyPanel();
                     return;
                 }
+                const realP = provinceRepository.byId(p.id) || p;
                 // Reset tab to 'all' when selecting a different province
-                if (!this._lastProvinceId || this._lastProvinceId !== p.id) {
+                if (!this._lastProvinceId || this._lastProvinceId !== realP.id) {
                     this.provinceInfo._activeTab = 'all';
-                    this._lastProvinceId = p.id;
+                    this._lastProvinceId = realP.id;
                     this._lastCommanders = null;
                     this._lastVassalSummary = null;
                     this.hideActionPanel();
                 }
+
+                // Show province policy panel if player owned
+                if (realP.clanId === PLAYER_ID) {
+                    this.showProvincePolicyPanel(realP);
+                } else {
+                    this.hideProvincePolicyPanel();
+                }
+
                 // Connect tab change → busho list filter
                 this.provinceInfo.onTabChange = (tabId) => {
                     this._estateFilterClanId = tabId === 'all' ? null : tabId;
@@ -12805,7 +12788,7 @@ const OFFICERS = [
                             ? this._lastCommanders
                             : this._lastCommanders.filter(c => (c.clan?.id ?? c.clanId) === tabId);
                         this.bushoList.setState({
-                            province: p,
+                            province: realP,
                             commanders: filtered,
                             vassalSummary: this._lastVassalSummary,
                         });
@@ -13440,17 +13423,15 @@ const OFFICERS = [
                     } else {
                         div.onclick = (e) => {
                             if (window.isDragging) return;
+                            if (e) e.stopPropagation();
+                            sidebarView.hideCommands();
                             sidebarView.updateProvince(p, ViewDataBuilder.buildProvinceInfo(p));
+                            uiState.currentProvince = p;
                             if (p.clanId === PLAYER_ID) {
-                                uiState.currentProvince = p;
                                 uiState.activeBushoUid = null;
                                 const blData = ViewDataBuilder.buildBushoListData(p);
                                 sidebarView.renderBushoList(p, blData.commanders, blData.vassalSummary);
-                                sidebarView.hideCommands();
                             } else {
-                                uiState.currentProvince = p;
-                                sidebarView.updateProvince(p, ViewDataBuilder.buildProvinceInfo(p));
-                                sidebarView.hideCommands();
                                 const intel = world.getIntelLevel(p.id);
                                 if (intel >= 3) {
                                     const blData = ViewDataBuilder.buildBushoListData(p);
@@ -13614,6 +13595,12 @@ const OFFICERS = [
                             </div>
 
                             <div id="busho-popup-panel"
+                                style="display:none; position:absolute; right:282px; top:0; bottom:0; width:260px;
+                                       background:rgba(20,20,40,0.97); border-left:1px solid #444; border-right:1px solid #555;
+                                       z-index:50; overflow-y:auto; padding:8px 10px; font-size:0.75em; color:#ccc;
+                                       box-shadow:-4px 0 15px rgba(0,0,0,0.5);"></div>
+
+                            <div id="province-policy-popup-panel"
                                 style="display:none; position:absolute; right:282px; top:0; bottom:0; width:260px;
                                        background:rgba(20,20,40,0.97); border-left:1px solid #444; border-right:1px solid #555;
                                        z-index:50; overflow-y:auto; padding:8px 10px; font-size:0.75em; color:#ccc;
@@ -16789,37 +16776,7 @@ const OFFICERS = [
                 }
             }
 
-            applyPolicyToAllProvinces(baseProvId) {
-                const baseProv = provinceRepository.byId(baseProvId);
-                if (!baseProv) return;
-                const baseEstate = baseProv.estate(PLAYER_ID);
-                if (!baseEstate) return;
 
-                const taxRateRice = baseEstate.taxRateRice;
-                const taxRateGold = baseEstate.taxRateGold;
-                const budgetFarm = baseEstate.budgetFarm;
-                const budgetCommerce = baseEstate.budgetCommerce;
-                const budgetWater = baseEstate.budgetWater;
-                const budgetDefense = baseEstate.budgetDefense;
-                const policy = baseEstate.policy;
-
-                const myProvinces = provinceRepository.all().filter(p => p.clanId === PLAYER_ID);
-                myProvinces.forEach(prov => {
-                    const e = prov.estate(PLAYER_ID);
-                    if (e) {
-                        e.taxRateRice = taxRateRice;
-                        e.taxRateGold = taxRateGold;
-                        e.budgetFarm = budgetFarm;
-                        e.budgetCommerce = budgetCommerce;
-                        e.budgetWater = budgetWater;
-                        e.budgetDefense = budgetDefense;
-                        e.policy = policy;
-                    }
-                });
-
-                log(`【国政】${baseProv.name}の設定（税率・維持予算・方針）を全支配領地（${myProvinces.length}カ国）に一括適用しました。`, 'success');
-                this.mapView.render();
-            }
 
             changeBushoPolicy(provId, bushoUid, val) {
                 const p = provinceRepository.byId(provId);
