@@ -4081,7 +4081,14 @@
                 offset: { dx: -2, dy: -1 },
                 x: 67, y: 19,
                 description: "本州から隔離された金山。のちに徳川幕府の天領として日本最大の産金額を誇る。",
-                bonus: { goldMonthly: 150, gunCostReduction: 0.10 }
+                bonus: { goldMonthly: 150, gunCostReduction: 0.10 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 5,
+                constructionCostGold: 0,
+                upgradeCostGold: 400
             },
             {
                 id: "iwami_silver",
@@ -4092,7 +4099,14 @@
                 offset: { dx: 0, dy: -1 },
                 x: 17, y: 47,
                 description: "世界屈指の産出量を誇った巨大銀山。西国大名たちの争奪戦の的となった。",
-                bonus: { goldMonthly: 200, tradeRateFavorable: 0.05 }
+                bonus: { goldMonthly: 200, tradeRateFavorable: 0.05 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 5,
+                constructionCostGold: 0,
+                upgradeCostGold: 500
             },
             {
                 id: "ikuno_silver",
@@ -4103,7 +4117,14 @@
                 offset: { dx: 1, dy: 1 },
                 x: 42, y: 46,
                 description: "織田・豊臣・徳川の有力資金源となった主要銀山。",
-                bonus: { goldMonthly: 120 }
+                bonus: { goldMonthly: 120 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 300
             },
             {
                 id: "yunoku_gold",
@@ -4114,7 +4135,14 @@
                 offset: { dx: -1, dy: -1 },
                 x: 70, y: 47,
                 description: "武田信玄の軍資金『甲州金』の鋳造を支えた甲斐金山群。",
-                bonus: { goldMonthly: 100 }
+                bonus: { goldMonthly: 100 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 250
             },
             {
                 id: "izumo_tatara",
@@ -4125,7 +4153,50 @@
                 offset: { dx: 1, dy: 1 },
                 x: 24, y: 47,
                 description: "中国地方の砂鉄と豊富な木炭を利用し、高品質な鉄を産出する製鉄所。",
-                bonus: { gunCostReduction: 0.15, maxDefenseBonus: 20 }
+                bonus: { gunCostReduction: 0.15, maxDefenseBonus: 20 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 300
+            },
+            {
+                id: "besshi_copper",
+                name: "別子銅山",
+                type: "MINE",
+                tier: 1,
+                provinceId: 55, // 伊予
+                offset: { dx: -1, dy: -1 },
+                x: 21, y: 66,
+                description: "江戸初期（1690年）に発見された、住友家が開発を担い世界最高峰の産出量を誇る巨大銅山。",
+                bonus: { goldMonthly: 180, buildCostReduction: 0.10 },
+                isInitialActive: false,
+                discovered: false, // 探索コマンドで発見が必要
+                active: false,
+                level: 0,
+                maxLevel: 5,
+                constructionCostGold: 800, // 初期開拓コスト
+                upgradeCostGold: 450
+            },
+            {
+                id: "osarizawa_copper",
+                name: "尾去沢鉱山",
+                type: "MINE",
+                tier: 2,
+                provinceId: 26, // 陸奥
+                offset: { dx: -3, dy: -2 },
+                x: 83, y: 18,
+                description: "豊臣期末期〜江戸初期にかけて銅鉱脈が発見された陸奥有数の金銀銅山。",
+                bonus: { goldMonthly: 90 },
+                isInitialActive: false,
+                discovered: false,
+                active: false,
+                level: 0,
+                maxLevel: 4,
+                constructionCostGold: 500,
+                upgradeCostGold: 300
             },
 
             // === 2. 貿易港 (PORT) ===
@@ -4138,7 +4209,14 @@
                 offset: { dx: 0, dy: -2 },
                 x: 48, y: 64,
                 description: "会合衆による自治を誇る黄金の日明・南蛮交易港。",
-                bonus: { commerceMaxLimit: 5000, tradeRateFavorable: 0.15, gunImportChance: 0.3 }
+                bonus: { commerceMaxLimit: 5000, tradeRateFavorable: 0.15, gunImportChance: 0.3 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 3, // 最初から高度に発展
+                maxLevel: 5,
+                constructionCostGold: 0,
+                upgradeCostGold: 600
             },
             {
                 id: "hakata_port",
@@ -4149,7 +4227,14 @@
                 offset: { dx: 0, dy: -2 },
                 x: 9, y: 62,
                 description: "大陸や南蛮との商人たちが行き交う、最古の国際商業貿易都市。",
-                bonus: { commerceMaxLimit: 4000, tradeRateFavorable: 0.10 }
+                bonus: { commerceMaxLimit: 4000, tradeRateFavorable: 0.10 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 2,
+                maxLevel: 5,
+                constructionCostGold: 0,
+                upgradeCostGold: 500
             },
             {
                 id: "nagasaki_port",
@@ -4159,8 +4244,15 @@
                 provinceId: 61, // 肥前
                 offset: { dx: 0, dy: 1 },
                 x: 4, y: 69,
-                description: "イエズス会への寄進から発展し、のちに幕府のオランダ・中国貿易の独占窓口となった港。",
-                bonus: { commerceMaxLimit: 4500, gunImportChance: 0.4, technologyGrowth: 0.20 }
+                description: "イエズス会への寄進から発展し、のちに幕府のオランダ・中国貿易の独占窓口となった港。1550年時点では未開港。",
+                bonus: { commerceMaxLimit: 4500, gunImportChance: 0.4, technologyGrowth: 0.20 },
+                isInitialActive: false, // 開港コマンドで有効化
+                discovered: true,
+                active: false,
+                level: 0,
+                maxLevel: 5,
+                constructionCostGold: 1000, // 開港費用
+                upgradeCostGold: 600
             },
             {
                 id: "obama_port",
@@ -4171,7 +4263,14 @@
                 offset: { dx: 0, dy: -1 },
                 x: 49, y: 47,
                 description: "日本海と京都を結ぶ、物資輸送のハブ拠点港。",
-                bonus: { goldMonthly: 80, tradeRateFavorable: 0.05 }
+                bonus: { goldMonthly: 80, tradeRateFavorable: 0.05 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 300
             },
 
             // === 3. 馬牧場 (PASTURE) ===
@@ -4184,7 +4283,14 @@
                 offset: { dx: -1, dy: -4 },
                 x: 85, y: 16,
                 description: "『南部駒』で知られる日本最大の良馬の産地。",
-                bonus: { cavalryCostReduction: 0.25, cavalryInitialMorale: 15 }
+                bonus: { cavalryCostReduction: 0.25, cavalryInitialMorale: 15 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 400
             },
             {
                 id: "kiso_pasture",
@@ -4195,7 +4301,14 @@
                 offset: { dx: -2, dy: 2 },
                 x: 64, y: 45,
                 description: "山岳地帯に強くタフな『木曽馬』を育てる、信濃南西部の牧。",
-                bonus: { cavalryCostReduction: 0.15, cavalryInitialMorale: 10 }
+                bonus: { cavalryCostReduction: 0.15, cavalryInitialMorale: 10 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 250
             },
             {
                 id: "kogane_pasture",
@@ -4206,7 +4319,14 @@
                 offset: { dx: -2, dy: 1 },
                 x: 80, y: 46,
                 description: "関東平野の広大な原野に築かれた巨大な馬放牧牧場。",
-                bonus: { cavalryCostReduction: 0.15 }
+                bonus: { cavalryCostReduction: 0.15 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 300
             },
 
             // === 4. 関所・交通要衝 (BARRIER) ===
@@ -4218,8 +4338,15 @@
                 provinceId: 14, // 相模
                 offset: { dx: -3, dy: -1 },
                 x: 73, y: 54,
-                description: "東海道の天下の険に置かれた、関東防衛の要となる第一の関所。",
-                bonus: { goldMonthly: 70, provinceDefenseMultiplier: 1.30 }
+                description: "東海道の天下の険に置かれた、関東防衛の要となる第一の関所。江戸初期に徳川氏が本格整備。",
+                bonus: { goldMonthly: 70, provinceDefenseMultiplier: 1.30 },
+                isInitialActive: false, // 施工コマンドが必要
+                discovered: true,
+                active: false,
+                level: 0,
+                maxLevel: 3,
+                constructionCostGold: 600, // 設置コスト
+                upgradeCostGold: 300
             },
             {
                 id: "arai_barrier",
@@ -4229,8 +4356,15 @@
                 provinceId: 10, // 遠江
                 offset: { dx: -2, dy: 1 },
                 x: 64, y: 59,
-                description: "浜名湖と海が接する境界に位置する、東海道の要衝関所。",
-                bonus: { goldMonthly: 60 }
+                description: "浜名湖と海が接する境界に位置する、東海道の要衝関所。江戸初期に徳川氏が設置。",
+                bonus: { goldMonthly: 60 },
+                isInitialActive: false,
+                discovered: true,
+                active: false,
+                level: 0,
+                maxLevel: 3,
+                constructionCostGold: 500,
+                upgradeCostGold: 250
             },
             {
                 id: "yodogawa_gate",
@@ -4241,7 +4375,14 @@
                 offset: { dx: 1, dy: 1 },
                 x: 49, y: 59,
                 description: "大坂と京都を結ぶ淀川流通の管理関所。",
-                bonus: { goldMonthly: 90, tradeRateFavorable: 0.05 }
+                bonus: { goldMonthly: 90, tradeRateFavorable: 0.05 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 350
             },
 
             // === 5. 特産品産業地・地方寺社 (SPECIALTY) ===
@@ -4254,7 +4395,14 @@
                 offset: { dx: -1, dy: 1 },
                 x: 71, y: 31,
                 description: "衣類原料の『青苧』の集積・販売ライセンス組織。",
-                bonus: { taxRevenueMultiplierGold: 1.25 }
+                bonus: { taxRevenueMultiplierGold: 1.25 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 400
             },
             {
                 id: "ako_salt",
@@ -4264,8 +4412,15 @@
                 provinceId: 43, // 播磨
                 offset: { dx: -2, dy: 2 },
                 x: 39, y: 56,
-                description: "瀬戸内海の恵みを生かした、一大製塩工業地帯。",
-                bonus: { taxRevenueMultiplierGold: 1.20, tradeRateFavorable: 0.03 }
+                description: "瀬戸内海の恵みを生かした、一大製塩工業地帯。江戸期に大発展。",
+                bonus: { taxRevenueMultiplierGold: 1.20, tradeRateFavorable: 0.03 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 5,
+                constructionCostGold: 0,
+                upgradeCostGold: 350
             },
             {
                 id: "kishu_wood",
@@ -4276,7 +4431,14 @@
                 offset: { dx: 1, dy: 2 },
                 x: 49, y: 75,
                 description: "日本有数の多雨森林が生む、建築用巨木の供給源。",
-                bonus: { taxRevenueMultiplierGold: 1.15, maxDefenseBonus: 15 }
+                bonus: { taxRevenueMultiplierGold: 1.15, maxDefenseBonus: 15 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 300
             },
             {
                 id: "hida_takumi",
@@ -4287,7 +4449,14 @@
                 offset: { dx: 0, dy: 0 },
                 x: 61, y: 43,
                 description: "高度な木工建築技術を持つ匠たちの伝統コミュニティ。",
-                bonus: { maxDefenseBonus: 30, buildCostReduction: 0.20 }
+                bonus: { maxDefenseBonus: 30, buildCostReduction: 0.20 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 250
             },
             {
                 id: "uji_tea",
@@ -4298,7 +4467,14 @@
                 offset: { dx: 1, dy: 2 },
                 x: 53, y: 62,
                 description: "天下第一とされた宇治の高級茶園。茶の湯の流行に伴い外交や茶会で極めて重宝された。",
-                bonus: { taxRevenueMultiplierGold: 1.10 }
+                bonus: { taxRevenueMultiplierGold: 1.10 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 200
             },
             {
                 id: "suwa_shrine",
@@ -4309,7 +4485,14 @@
                 offset: { dx: 1, dy: -2 },
                 x: 67, y: 41,
                 description: "武田信玄をはじめ多くの武将が崇敬した軍神・諏訪大明神の本社。士気を高める信仰の象徴。",
-                bonus: { armyInitialMorale: 10 }
+                bonus: { armyInitialMorale: 10 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 200
             },
             {
                 id: "nagaragawa_ukai",
@@ -4320,7 +4503,14 @@
                 offset: { dx: 0, dy: -2 },
                 x: 58, y: 49,
                 description: "斉藤道三や織田信長が保護した長良川での伝統的な鵜飼い漁。",
-                bonus: { goldMonthly: 20 }
+                bonus: { goldMonthly: 20 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 2,
+                constructionCostGold: 0,
+                upgradeCostGold: 100
             },
             {
                 id: "ise_jingu_town",
@@ -4331,7 +4521,14 @@
                 offset: { dx: 2, dy: 1 },
                 x: 59, y: 66,
                 description: "伊勢神宮の鳥居前町（宇治山田）。全国からの参拝客が集まる一大門前商業地。",
-                bonus: { commerceMaxLimit: 1500, goldMonthly: 40 }
+                bonus: { commerceMaxLimit: 1500, goldMonthly: 40 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 250
             },
             {
                 id: "awa_indigo",
@@ -4342,7 +4539,14 @@
                 offset: { dx: -1, dy: -1 },
                 x: 36, y: 67,
                 description: "吉野川流域で盛んに栽培される染料の原料『阿波藍』の産地。",
-                bonus: { taxRevenueMultiplierGold: 1.10 }
+                bonus: { taxRevenueMultiplierGold: 1.10 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 4,
+                constructionCostGold: 0,
+                upgradeCostGold: 200
             },
             {
                 id: "gyotoku_salt",
@@ -4353,7 +4557,14 @@
                 offset: { dx: -1, dy: -1 },
                 x: 81, y: 44,
                 description: "東京湾の最奥地に位置する塩田。関東地域の貴重な製塩拠点。",
-                bonus: { goldMonthly: 15 }
+                bonus: { goldMonthly: 15 },
+                isInitialActive: true,
+                discovered: true,
+                active: true,
+                level: 1,
+                maxLevel: 3,
+                constructionCostGold: 0,
+                upgradeCostGold: 150
             }
         ];
 
