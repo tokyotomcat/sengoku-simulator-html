@@ -4010,7 +4010,7 @@
             23: { name: "信濃", x: 66, y: 43, adj: [9, 10, 13, 21, 22, 24, 32, 33], power: 355277, population: 257556, bushi: 20604, chomin: 18029, nomin: 218923, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 33681, maxCho: 69738, terrain: "河川", soldierRatio: 0.035 },
             24: { name: "上野", x: 74, y: 39, adj: [15, 23, 25, 33], power: 365529, population: 264989, bushi: 21199, chomin: 18549, nomin: 225241, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 14, cho: 34653, maxCho: 87505, terrain: "山地", soldierRatio: 0.035 },
             25: { name: "下野", x: 79, y: 34, adj: [15, 18, 19, 24, 26], power: 279106, population: 202337, bushi: 16187, chomin: 14164, nomin: 171986, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 26, cho: 26459, maxCho: 108584, terrain: "平地", soldierRatio: 0.030 },
-            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27], power: 957933, population: 546447, bushi: 54645, chomin: 16393, nomin: 475409, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 18, hiden: 8, cho: 118852, maxCho: 337750, terrain: "要害", soldierRatio: 0.025 },
+            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27, 68], power: 957933, population: 546447, bushi: 54645, chomin: 16393, nomin: 475409, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 18, hiden: 8, cho: 118852, maxCho: 337750, terrain: "要害", soldierRatio: 0.025 },
             27: { name: "出羽", x: 79, y: 15, adj: [26, 33], power: 184477, population: 105234, bushi: 10523, chomin: 3157, nomin: 91554, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 14, hiden: 7, cho: 22889, maxCho: 119962, terrain: "山地", soldierRatio: 0.025 },
             28: { name: "若狭", x: 49, y: 48, adj: [20, 29, 35, 36], power: 71926, population: 52142, bushi: 4171, chomin: 3650, nomin: 44321, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 34, cho: 6819, maxCho: 7258, terrain: "平地", soldierRatio: 0.030 },
             29: { name: "越前", x: 53, y: 45, adj: [20, 21, 28, 30], power: 413402, population: 292695, bushi: 23416, chomin: 35123, nomin: 234156, tanshu: 10.7, nominPerCho: 6.7, coeff: 0.8, kawayoke: 50, hiden: 48, cho: 36024, maxCho: 37195, terrain: "要害", soldierRatio: 0.030 },
@@ -4051,7 +4051,8 @@
             64: { name: "大隅", x: 11, y: 88, adj: [63, 65], power: 118863, population: 73750, bushi: 11800, chomin: 2213, nomin: 59737, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 17, hiden: 12, cho: 15720, maxCho: 24308, terrain: "山地", soldierRatio: 0.025 },
             65: { name: "薩摩", x: 5, y: 86, adj: [62, 63, 64], power: 194517, population: 120690, bushi: 19310, chomin: 3621, nomin: 97759, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 31, hiden: 35, cho: 25726, maxCho: 33000, terrain: "要害", soldierRatio: 0.030 },
             66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 8500, population: 6162, bushi: 493, chomin: 431, nomin: 5238, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 10, cho: 806, maxCho: 2194, terrain: "山地", soldierRatio: 0.010 },
-            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地", soldierRatio: 0.010 }
+            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地", soldierRatio: 0.010 },
+            68: { name: "蝦夷", x: 83, y: 8, adj: [26], power: 1200, population: 15000, bushi: 500, chomin: 3000, nomin: 11500, tanshu: 7.5, nominPerCho: 12, coeff: 1.3, kawayoke: 10, hiden: 5, terrain: "山地", soldierRatio: 0.010 }
         };
         const MAJOR_FACTIONS = {
             0: "羽柴", 8: "織田", 9: "徳川", 13: "武田", 14: "北条",
@@ -4160,6 +4161,7 @@
             // --- 壱岐対馬 ---
             { name: '波多家', leaderName: '波多草茂', location: 66 },
             { name: '宗家', leaderName: '宗義調', location: 67 },
+            { name: '蠣崎家', leaderName: '蠣崎季広', location: 68 },
         ];
 
 const OFFICERS = [
@@ -5016,7 +5018,9 @@ const OFFICERS = [
             { name: '黒田職隆', location: 8, war: 70, int: 80, cha: 75, age: 26, amb: 55, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 57, totalDeviation: 57 },
             { name: '龍造寺周家', location: 60, war: 70, int: 65, cha: 65, age: 50, amb: 65, clanName: '龍造寺家', parentName: null, status: 'dead', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 46, totalDeviation: 48 },
             { name: '龍造寺胤和', location: 60, war: 55, int: 60, cha: 60, age: 60, amb: 50, clanName: '龍造寺家', parentName: null, status: 'dead', roles: [ROLE.SAMURAI], warDeviation: 47, intDeviation: 42, totalDeviation: 39 },
-        
+            { name: '蠣崎季広', location: 68, war: 62, int: 82, cha: 80, age: 43, amb: 55, clanName: '蠣崎家', parentName: '蠣崎義広', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 58, totalDeviation: 58 },
+            { name: '蠣崎慶広', location: 68, war: 68, int: 88, cha: 85, age: 2, amb: 75, clanName: '蠣崎家', parentName: '蠣崎季広', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 63, totalDeviation: 64 },
+            { name: '小平季遠', location: 68, war: 72, int: 70, cha: 70, age: 30, amb: 40, clanName: '蠣崎家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 50, totalDeviation: 53 }
 ];
         // --- Legacy POJO Wrappers (delegate to Entity/World methods) ---
         // These accept raw busho POJOs for backward compatibility.
@@ -6935,7 +6939,7 @@ const OFFICERS = [
                         const grid = document.getElementById('map-grid');
                         if (container && grid) {
                             const nx = ((PROVINCES[playerProvinceId].x - 0) / 87) * 90 + 5;
-                            const ny = ((PROVINCES[playerProvinceId].y - 15) / 73) * 90 + 5;
+                            const ny = ((PROVINCES[playerProvinceId].y - 8) / 80) * 90 + 5;
                             const targetX = (nx / 100) * grid.scrollWidth - container.clientWidth / 2;
                             const targetY = (ny / 100) * grid.scrollHeight - container.clientHeight / 2;
                             container.scrollLeft = Math.max(0, targetX);
@@ -11313,7 +11317,7 @@ const OFFICERS = [
                     '甲信': [13,23,28,17],
                     '北陸': [29,30,31,32,33,34],
                     '関東': [14,15,16,18,19,24,25],
-                    '奥羽': [26,27],
+                    '奥羽': [26,27,68],
                     '近畿': [20,35,36,37,43,44],
                     '山陰山陽': [38,39,40,41,42,45,46,47,48,49,50],
                     '四国': [53,54,55,56],
@@ -12198,12 +12202,12 @@ const OFFICERS = [
                     let i = parseInt(iStr);
                     if (!PROVINCES[i]) continue;
                     let nx1 = ((PROVINCES[i].x - 0) / 87) * 90 + 5;
-                    let ny1 = ((PROVINCES[i].y - 15) / 73) * 90 + 5;
+                    let ny1 = ((PROVINCES[i].y - 8) / 80) * 90 + 5;
                     for (let j of neighbors) {
                         if (j > i) {
                             if (!PROVINCES[j]) continue;
                             let nx2 = ((PROVINCES[j].x - 0) / 87) * 90 + 5;
-                            let ny2 = ((PROVINCES[j].y - 15) / 73) * 90 + 5;
+                            let ny2 = ((PROVINCES[j].y - 8) / 80) * 90 + 5;
                             svgHTML += `<line x1="${nx1}%" y1="${ny1}%" x2="${nx2}%" y2="${ny2}%" stroke="rgba(255, 255, 255, 0.2)" stroke-width="2" stroke-dasharray="4,4" />`;
                         }
                     }
@@ -12222,7 +12226,7 @@ const OFFICERS = [
                     div.dataset.pid = p.id;
                     if (PROVINCES[p.id]) {
                         let nx = ((PROVINCES[p.id].x - 0) / 87) * 90 + 5;
-                        let ny = ((PROVINCES[p.id].y - 15) / 73) * 90 + 5;
+                        let ny = ((PROVINCES[p.id].y - 8) / 80) * 90 + 5;
                         div.style.left = nx + '%';
                         div.style.top = ny + '%';
                     }
