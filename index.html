@@ -10464,8 +10464,8 @@ const OFFICERS = [
                     </div>`;
                 }
 
-                // 歴史的施設の表示 (情報レベル >= 1 の場合のみ)
-                if (intel >= 1 && p.facilities && p.facilities.length > 0) {
+                // 歴史的施設の表示 (他国領かつ情報レベル >= 1 の場合のみ)
+                if (!isOwn && intel >= 1 && p.facilities && p.facilities.length > 0) {
                     html += `<div style="margin-top:10px; border-top:1px solid #444; padding-top:8px;">
                         <div style="font-size:0.9em; font-weight:bold; color:#f1c40f; margin-bottom:6px;">🏛 国有・歴史的施設</div>
                         <div style="display:flex; flex-direction:column; gap:6px; background:#1e1e1e; border:1px solid #333; border-radius:6px; padding:8px; font-size:0.85em;">`;
@@ -10640,6 +10640,49 @@ const OFFICERS = [
                 const tw = getTrend(budgetWater);
                 const td = getTrend(budgetDefense);
 
+                let facilitiesHtml = '';
+                if (p.facilities && p.facilities.length > 0) {
+                    facilitiesHtml += `
+                        <!-- 国有・歴史的施設 -->
+                        <div style="border:1px solid #333; background:#1a1a2e; border-radius:6px; padding:6px;">
+                            <div style="font-size:0.85em; font-weight:bold; color:#f1c40f; margin-bottom:6px;">🏛 国有・歴史的施設</div>
+                            <div style="display:flex; flex-direction:column; gap:6px; background:#111; border:1px solid #222; border-radius:4px; padding:6px; font-size:0.85em;">
+                    `;
+                    p.facilities.forEach(fac => {
+                        let statusColor = fac.active ? '#2ecc71' : '#e74c3c';
+                        let statusText = fac.active ? '稼働中' : '機能停止';
+                        let bonusTexts = [];
+                        if (fac.bonus.goldMonthly) bonusTexts.push(`直接収入: +${fac.bonus.goldMonthly}貫/年`);
+                        if (fac.bonus.commerceMaxLimit) bonusTexts.push(`商業地拡張: +${fac.bonus.commerceMaxLimit}町`);
+                        if (fac.bonus.taxRevenueMultiplierGold) bonusTexts.push(`金税収: x${fac.bonus.taxRevenueMultiplierGold}`);
+                        if (fac.bonus.armyInitialMorale) bonusTexts.push(`初期士気: +${fac.bonus.armyInitialMorale}`);
+                        if (fac.bonus.cavalryInitialMorale) bonusTexts.push(`騎馬士気: +${fac.bonus.cavalryInitialMorale}`);
+
+                        facilitiesHtml += `
+                            <div style="border-bottom:1px solid #222; padding-bottom:4px; margin-bottom:4px; last-of-type:border-bottom:none; last-of-type:margin-bottom:0; last-of-type:padding-bottom:0;">
+                                <div style="display:flex; justify-content:space-between; font-weight:bold;">
+                                    <span style="color:#e67e22;">${fac.name}</span>
+                                    <span style="color:${statusColor}; font-size:0.95em;">${statusText}</span>
+                                </div>
+                                <div style="color:#aaa; font-size:0.85em; margin-top:2px;">
+                                    <span>開発: <b>${fac.development}</b>/${fac.maxDevelopment}</span> |
+                                    <span>耐久: <b>${fac.durability}</b>%</span>
+                                </div>
+                                <div style="color:#3498db; font-size:0.8em; margin-top:2px;">
+                                    効果: ${bonusTexts.join(' / ')}
+                                </div>
+                                <div style="color:#bbb; font-size:0.8em; margin-top:2px;">
+                                    維持費: <span style="color:#f39c12;">${fac.upkeepGold}貫/月</span>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    facilitiesHtml += `
+                            </div>
+                        </div>
+                    `;
+                }
+
                 let html = `
                     <div style="font-weight:bold; font-size:1.05em; margin-bottom:8px; color:#d4af37; border-bottom:1px solid #444; padding-bottom:4px; display:flex; justify-content:space-between; align-items:center;">
                         <span>📜 国政設定: ${p.name}</span>
@@ -10725,6 +10768,8 @@ const OFFICERS = [
                                 </select>
                             </div>
                         </div>
+
+                        ${facilitiesHtml}
                     </div>
                 `;
 
