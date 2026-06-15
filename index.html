@@ -5777,10 +5777,23 @@ const OFFICERS = [
                 this.processLaborShortage();
 
                 const E = CONFIG.ECONOMY;
+                let playerMonthlyGoldRevenue = 0;
+
                 provinceRepository.all.forEach(p => {
                     let estates = p.estates;
                     if (estates.length === 0) return;
 
+                    // 1. 金の税収処理（毎月 1/12 ずつ加算）
+                    estates.forEach(estate => {
+                        let rate = (estate.taxRateGold ?? E.DEFAULT_TAX_RATE) / 100;
+                        let revenue = ((estate.commerce || 0) * rate) / 12;
+                        estate.gold += revenue;
+                        if (estate.clanId === PLAYER_ID) {
+                            playerMonthlyGoldRevenue += revenue;
+                        }
+                    });
+
+                    // 2. 秋収穫 (米税収)
                     if (month === E.HARVEST_MONTH) {
                         // Collect per-estate revenue and compute weighted loyalty change
                         let totalCho = p.totalCho || 1;
@@ -5810,13 +5823,12 @@ const OFFICERS = [
                         p.nominLoyalty = Math.max(0, Math.min(100, p.nominLoyalty + loyChange));
                         p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
                     }
+
+                    // 3. 春の民忠変動・飢饉判定 (3月に年1回まとめて実行)
                     if (month === E.SPRING_TAX_MONTH) {
                         let totalCho = p.totalCho || 1;
                         let weightedLoyChange = 0;
                         estates.forEach(estate => {
-                            let rate = (estate.taxRateGold ?? E.DEFAULT_TAX_RATE) / 100;
-                            let revenue = Math.floor((estate.commerce || 0) * rate);
-                            estate.gold += revenue;
                             let taxRate = estate.taxRateGold ?? E.DEFAULT_TAX_RATE;
                             let omotedakaG = estate.omotedakaRitsu ?? E.DEFAULT_OMOTEDAKA_RITSU;
                             let effectiveBurdenG = taxRate * omotedakaG;
@@ -5828,13 +5840,13 @@ const OFFICERS = [
                             }
                             let share = (estate.cho || 0) / totalCho;
                             weightedLoyChange += loyChange * share;
-                            if (estate.clanId === PLAYER_ID) log(`【春徴税(${E.SPRING_TAX_MONTH}月)】${p.name}: 金 + ${revenue.toFixed(3)}貫 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                         });
                         let loyChange = Math.round(weightedLoyChange);
                         let oldChominLoy = p.chominLoyalty;
                         if (oldChominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
                         p.chominLoyalty = Math.max(0, Math.min(100, p.chominLoyalty + loyChange));
                         p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
+
                         // Famine check: province-level (total rice across all estates)
                         let totalRice = estates.reduce((s, e) => s + e.rice, 0);
                         if (totalRice === 0) {
@@ -5845,6 +5857,11 @@ const OFFICERS = [
                         }
                     }
                 });
+
+                // プレイヤー勢力の月次商業税収合計のログ出力
+                if (playerMonthlyGoldRevenue > 0) {
+                    log(`【月次商業税収】金 + ${playerMonthlyGoldRevenue.toFixed(3)} 貫 (領内総額)`, 'success');
+                }
             }
 
             /** Execute a market trade (sell or buy rice) — operates on estate */
@@ -6575,7 +6592,7 @@ const OFFICERS = [
                     // Initial Gold = 2 months worth of annual gold tax (to cover upkeep until March spring tax)
                     const annualRiceTax = (hist.cho * hist.tanshu + hist.chomin * hist.coeff) * 0.75 * 0.4;
                     const annualGoldTax = (hist.chomin * hist.coeff) * 0.4;
-                    let totalGold = Math.floor(annualGoldTax * (2 / 12));
+                    let totalGold = Math.floor(annualGoldTax * (1 / 12));
                     let totalRice = Math.floor(annualRiceTax * (8 / 12));
 
                     // Find daimyos in this province
@@ -13284,9 +13301,8 @@ const OFFICERS = [
                                 score += Math.min(80, Math.floor(threatRatio * 25)); // 敵の脅威に応じた加算
                             }
 
-                            // Calculate upkeep constraints
-                            let turnsToSpringTax = (this.model.month <= 3) ? (3 - this.model.month) : (12 - this.model.month + 3);
-                            if (turnsToSpringTax === 0) turnsToSpringTax = 12;
+                            // 金は毎月徴収されるため、季節による極端な徴兵制限を避けるべく、安全保証月数を3ヶ月に固定します
+                            let turnsToSpringTax = 3;
 
                             const M = CONFIG.MILITARY;
                             let currentGoldUpkeep = 0;
