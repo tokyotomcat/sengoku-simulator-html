@@ -5783,7 +5783,9 @@ const OFFICERS = [
                     let estates = p.estates;
                     if (estates.length === 0) return;
 
-                    // 1. 金の税収処理（毎月 1/12 ずつ加算）
+                    // 1. 金の税収処理と町民民忠変動（毎月 1/12 ずつ加算・適用）
+                    let totalCho = p.totalCho || 1;
+                    let weightedLoyChange = 0;
                     estates.forEach(estate => {
                         let rate = (estate.taxRateGold ?? E.DEFAULT_TAX_RATE) / 100;
                         let revenue = ((estate.commerce || 0) * rate) / 12;
@@ -5791,13 +5793,34 @@ const OFFICERS = [
                         if (estate.clanId === PLAYER_ID) {
                             playerMonthlyGoldRevenue += revenue;
                         }
+
+                        // 税負担感による民忠変動（1/12し、小数のまま累積）
+                        let taxRate = estate.taxRateGold ?? E.DEFAULT_TAX_RATE;
+                        let omotedakaG = estate.omotedakaRitsu ?? E.DEFAULT_OMOTEDAKA_RITSU;
+                        let effectiveBurdenG = taxRate * omotedakaG;
+                        let loyChange;
+                        if (effectiveBurdenG <= E.NEUTRAL_EFFECTIVE_BURDEN) {
+                            loyChange = (E.NEUTRAL_EFFECTIVE_BURDEN - effectiveBurdenG) / E.TAX_LOYALTY_DIVISOR;
+                        } else {
+                            loyChange = -Math.pow(effectiveBurdenG - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT);
+                        }
+                        let share = (estate.cho || 0) / totalCho;
+                        weightedLoyChange += (loyChange / 12) * share;
                     });
+
+                    // 町民民心のみへ小数のまま加算（civilLoyaltyへの重複適用を防ぐ）
+                    let oldChominLoy = p.chominLoyalty;
+                    let finalLoyChange = weightedLoyChange;
+                    if (oldChominLoy < E.LOW_LOYALTY_THRESHOLD && finalLoyChange < 0) {
+                        finalLoyChange *= E.LOW_LOYALTY_TAX_MULT;
+                    }
+                    p.chominLoyalty = Math.max(0, Math.min(100, p.chominLoyalty + finalLoyChange));
 
                     // 2. 秋収穫 (米税収)
                     if (month === E.HARVEST_MONTH) {
                         // Collect per-estate revenue and compute weighted loyalty change
                         let totalCho = p.totalCho || 1;
-                        let weightedLoyChange = 0;
+                        let weightedLoyChangeRice = 0;
                         estates.forEach(estate => {
                             let baseHarvest = Math.floor((estate.cho || 0) * p.tanshu);
                             let rate = (estate.taxRateRice ?? E.DEFAULT_TAX_RATE) / 100;
@@ -5812,49 +5835,29 @@ const OFFICERS = [
                             } else {
                                 loyChange = -Math.floor(Math.pow(effectiveBurden - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT));
                             }
-                            // Weight by estate's share of province cho
                             let share = (estate.cho || 0) / totalCho;
-                            weightedLoyChange += loyChange * share;
+                            weightedLoyChangeRice += loyChange * share;
                             if (estate.clanId === PLAYER_ID) log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                         });
-                        let loyChange = Math.round(weightedLoyChange);
+                        let loyChange = Math.round(weightedLoyChangeRice);
                         let oldNominLoy = p.nominLoyalty;
                         if (oldNominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
                         p.nominLoyalty = Math.max(0, Math.min(100, p.nominLoyalty + loyChange));
-                        p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
                     }
 
-                    // 3. 春の民忠変動・飢饉判定 (3月に年1回まとめて実行)
-                    if (month === E.SPRING_TAX_MONTH) {
-                        let totalCho = p.totalCho || 1;
-                        let weightedLoyChange = 0;
-                        estates.forEach(estate => {
-                            let taxRate = estate.taxRateGold ?? E.DEFAULT_TAX_RATE;
-                            let omotedakaG = estate.omotedakaRitsu ?? E.DEFAULT_OMOTEDAKA_RITSU;
-                            let effectiveBurdenG = taxRate * omotedakaG;
-                            let loyChange;
-                            if (effectiveBurdenG <= E.NEUTRAL_EFFECTIVE_BURDEN) {
-                                loyChange = Math.floor((E.NEUTRAL_EFFECTIVE_BURDEN - effectiveBurdenG) / E.TAX_LOYALTY_DIVISOR);
-                            } else {
-                                loyChange = -Math.floor(Math.pow(effectiveBurdenG - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT));
-                            }
-                            let share = (estate.cho || 0) / totalCho;
-                            weightedLoyChange += loyChange * share;
-                        });
-                        let loyChange = Math.round(weightedLoyChange);
-                        let oldChominLoy = p.chominLoyalty;
-                        if (oldChominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
-                        p.chominLoyalty = Math.max(0, Math.min(100, p.chominLoyalty + loyChange));
-                        p.civilLoyalty = Math.max(0, Math.min(100, p.civilLoyalty + loyChange));
-
-                        // Famine check: province-level (total rice across all estates)
-                        let totalRice = estates.reduce((s, e) => s + e.rice, 0);
-                        if (totalRice === 0) {
-                            let loss = Math.floor(p.population * E.FAMINE_POP_LOSS);
-                            p.population = Math.max(E.FAMINE_POP_MIN, p.population - loss);
-                            let playerEstate = estates.find(e => e.clanId === PLAYER_ID);
-                            if (playerEstate) log(`【飢饉】${p.name}で飢えが発生...人口 - ${loss} `, 'danger');
-                        }
+                    // 3. 毎月の飢饉チェック（米備蓄0石時のリアルタイム人口減少と農民民心低下）
+                    let totalRice = estates.reduce((s, e) => s + e.rice, 0);
+                    if (totalRice <= 0) {
+                        let monthlyLossRate = E.FAMINE_POP_LOSS / 12; // 毎月の減少率（年間換算 1/12）
+                        let loss = Math.floor(p.population * monthlyLossRate);
+                        p.population = Math.max(E.FAMINE_POP_MIN, p.population - loss);
+                        
+                        // 農民民心のみの低下（飢饉の怒り: 毎月 -0.5pt）
+                        let famineLoyDrop = -0.5;
+                        p.nominLoyalty = Math.max(0, Math.min(100, p.nominLoyalty + famineLoyDrop));
+                        
+                        let playerEstate = estates.find(e => e.clanId === PLAYER_ID);
+                        if (playerEstate) log(`【飢饉】${p.name}で米が枯渇し飢えが発生...人口 - ${loss} 人`, 'danger');
                     }
                 });
 
@@ -9529,14 +9532,14 @@ const OFFICERS = [
                     <span title="農民数">👨‍🌾 <b>${p.nomin}</b>人</span>
                     <span title="耕地面積" style="color:#bbb; font-size:0.85em;">🌾 <b>${totalCho}</b>町</span>
                     <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${Math.floor(totalCho * p.tanshu)}</b>石</span>
-                    <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${p.nominLoyalty}</b></span>
+                    <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${Math.round(p.nominLoyalty)}</b></span>
                 </div>
                 <!-- 3行目: 商業セクター -->
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="町民数">🏙️ <b>${p.chomin}</b>人</span>
                     <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${commerceArea}</b>町 <span style="font-size:0.75em;color:#777">(${density}人/町)</span></span>
                     <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${Math.floor(totalCommerce * p.coeff)}</b></span>
-                    <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
+                    <span title="町民忠誠度" style="color:#3498db;">💙 <b>${Math.round(p.chominLoyalty)}</b></span>
                 </div>
                 <!-- 4行目: 軍事セクター -->
                 <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #333; padding-top:4px;">
@@ -9695,14 +9698,14 @@ const OFFICERS = [
                     <span title="所属農民数">👨‍🌾 <b>${clanNomin}</b>人</span>
                     <span title="耕地面積" style="color:#bbb; font-size:0.85em;">🌾 <b>${fc.totalCho}</b>町 <span style="font-size:0.8em;color:#777">(${pct}%)</span></span>
                     <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${Math.floor(fc.totalCho * p.tanshu)}</b>石</span>
-                    <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${p.nominLoyalty}</b></span>
+                    <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${Math.round(p.nominLoyalty)}</b></span>
                 </div>
                 <!-- 3行目: 商業セクター -->
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="所属町民数">🏙️ <b>${clanChomin}</b>人</span>
                     <span title="商業地面積" style="color:#bbb; font-size:0.85em;">🏬 <b>${clanCommerceArea}</b>町 <span style="font-size:0.75em;color:#777">(${density}人/町)</span></span>
                     <span title="商値" style="color:#f39c12; font-size:0.9em;">💰 <b>${Math.floor(fc.totalCommerce * p.coeff)}</b></span>
-                    <span title="町民忠誠度" style="color:#3498db;">💙 <b>${p.chominLoyalty}</b></span>
+                    <span title="町民忠誠度" style="color:#3498db;">💙 <b>${Math.round(p.chominLoyalty)}</b></span>
                 </div>
                 <!-- 4行目: 軍事セクター -->
                 <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #333; padding-top:4px;">
