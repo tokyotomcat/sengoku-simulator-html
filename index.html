@@ -3917,7 +3917,8 @@
                 TAX_LOYALTY_DIVISOR: 2,
                 LOW_LOYALTY_TAX_MULT: 2,
                 LOW_LOYALTY_THRESHOLD: 30,
-                DEFAULT_OMOTEDAKA_RITSU: 0.75,
+                DEFAULT_OMOTEDAKA_RITSU: 0.72,
+                DEFAULT_SHOGYO_HAAKU_RITSU: 0.56,
                 NEUTRAL_EFFECTIVE_BURDEN: 30,
                 BURDEN_PENALTY_EXPONENT: 1.5,
                 KENCHI_INCREMENT: 0.05,
@@ -4022,75 +4023,75 @@
         Object.freeze(ROLE);
 
         const PROVINCES = {
-            0: { name: "山城", x: 52, y: 60, adj: [1, 2, 4, 5, 20, 35], power: 212579, population: 219981, bushi: 10999, chomin: 48396, nomin: 160586, tanshu: 11.7, nominPerCho: 12, coeff: 1.16, kawayoke: 77, hiden: 87, cho: 13382, maxCho: 17447, terrain: "平地", soldierRatio: 0.050 },
-            1: { name: "大和", x: 53, y: 65, adj: [0, 2, 5, 6, 51], power: 433483, population: 494679, bushi: 24734, chomin: 59361, nomin: 410584, tanshu: 12.7, nominPerCho: 13.5, coeff: 0.8, kawayoke: 79, hiden: 83, cho: 30414, maxCho: 34209, terrain: "要害", soldierRatio: 0.050 },
-            2: { name: "河内", x: 50, y: 63, adj: [0, 1, 3, 4, 51], power: 231758, population: 251625, bushi: 12581, chomin: 37744, nomin: 201300, tanshu: 11.7, nominPerCho: 12, coeff: 0.94, kawayoke: 66, hiden: 55, cho: 16775, maxCho: 22370, terrain: "平地", soldierRatio: 0.045 },
-            3: { name: "和泉", x: 48, y: 66, adj: [2, 4, 51], power: 134749, population: 146300, bushi: 7315, chomin: 21945, nomin: 117040, tanshu: 11.7, nominPerCho: 12, coeff: 0.94, kawayoke: 50, hiden: 85, cho: 9753, maxCho: 11609, terrain: "要害", soldierRatio: 0.040 },
-            4: { name: "摂津", x: 48, y: 58, adj: [0, 2, 3, 35, 43], power: 333070, population: 344667, bushi: 17233, chomin: 75827, nomin: 251607, tanshu: 11.7, nominPerCho: 12, coeff: 1.16, kawayoke: 56, hiden: 79, cho: 20967, maxCho: 32616, terrain: "河川", soldierRatio: 0.045 },
-            5: { name: "伊賀", x: 55, y: 60, adj: [0, 1, 6, 20], power: 86265, population: 62537, bushi: 5003, chomin: 4378, nomin: 53156, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 25, cho: 8178, maxCho: 8737, terrain: "山地", soldierRatio: 0.040 },
-            6: { name: "伊勢", x: 57, y: 65, adj: [1, 5, 7, 8, 20, 21, 51], power: 487272, population: 344996, bushi: 27600, chomin: 41399, nomin: 275997, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.8, kawayoke: 50, hiden: 49, cho: 42461, maxCho: 54691, terrain: "平地", soldierRatio: 0.035 },
-            7: { name: "志摩", x: 60, y: 68, adj: [6], power: 15846, population: 11488, bushi: 919, chomin: 804, nomin: 9765, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 14, hiden: 28, cho: 1502, maxCho: 1707, terrain: "山地", soldierRatio: 0.010 },
-            8: { name: "尾張", x: 58, y: 58, adj: [6, 9, 21], power: 502115, population: 340662, bushi: 27253, chomin: 40879, nomin: 272530, tanshu: 11.2, nominPerCho: 6.5, coeff: 0.8, kawayoke: 44, hiden: 39, cho: 41928, maxCho: 46020, terrain: "河川", soldierRatio: 0.012 },
-            9: { name: "三河", x: 62, y: 58, adj: [8, 10, 23], power: 256402, population: 185877, bushi: 14870, chomin: 13011, nomin: 157996, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 38, hiden: 29, cho: 24307, maxCho: 41263, terrain: "平地", soldierRatio: 0.030 },
-            10: { name: "遠江", x: 66, y: 58, adj: [9, 11, 23], power: 218906, population: 158695, bushi: 12695, chomin: 11109, nomin: 134891, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 39, hiden: 27, cho: 20753, maxCho: 35993, terrain: "平地", soldierRatio: 0.030 },
-            11: { name: "駿河", x: 70, y: 55, adj: [10, 12, 13, 14], power: 133670, population: 98952, bushi: 7916, chomin: 11874, nomin: 79162, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.8, kawayoke: 34, hiden: 70, cho: 12179, maxCho: 26627, terrain: "要害", soldierRatio: 0.030 },
-            12: { name: "伊豆", x: 71, y: 61, adj: [11, 14], power: 61894, population: 44870, bushi: 3590, chomin: 3141, nomin: 38139, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 21, hiden: 33, cho: 5868, maxCho: 8115, terrain: "平地", soldierRatio: 0.020 },
-            13: { name: "甲斐", x: 71, y: 48, adj: [11, 14, 15, 23], power: 196802, population: 142671, bushi: 11414, chomin: 9987, nomin: 121270, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 43, cho: 18657, maxCho: 45095, terrain: "要害", soldierRatio: 0.055 },
-            14: { name: "相模", x: 76, y: 55, adj: [11, 12, 13, 15], power: 141512, population: 102589, bushi: 8207, chomin: 7181, nomin: 87201, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 40, cho: 13416, maxCho: 42529, terrain: "要害", soldierRatio: 0.030 },
-            15: { name: "武蔵", x: 78, y: 48, adj: [13, 14, 18, 24, 25], power: 485900, population: 352251, bushi: 28180, chomin: 24658, nomin: 299413, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 22, hiden: 13, cho: 46064, maxCho: 201870, terrain: "河川", soldierRatio: 0.020 },
-            16: { name: "安房", x: 82, y: 60, adj: [17], power: 32969, population: 23901, bushi: 1912, chomin: 1673, nomin: 20316, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 24, hiden: 13, cho: 3126, maxCho: 9397, terrain: "平地", soldierRatio: 0.025 },
-            17: { name: "上総", x: 83, y: 53, adj: [16, 18], power: 279782, population: 202827, bushi: 16226, chomin: 14198, nomin: 172403, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 32, hiden: 29, cho: 26524, maxCho: 48329, terrain: "平地", soldierRatio: 0.025 },
-            18: { name: "下総", x: 82, y: 45, adj: [15, 17, 19, 25], power: 289310, population: 209734, bushi: 16779, chomin: 14681, nomin: 178274, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 19, hiden: 11, cho: 27427, maxCho: 80163, terrain: "河川", soldierRatio: 0.025 },
-            19: { name: "常陸", x: 87, y: 42, adj: [18, 25, 26], power: 387716, population: 281073, bushi: 22486, chomin: 19675, nomin: 238912, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 25, hiden: 16, cho: 36756, maxCho: 115628, terrain: "河川", soldierRatio: 0.030 },
-            20: { name: "近江", x: 54, y: 53, adj: [0, 5, 6, 21, 28, 29], power: 681250, population: 681902, bushi: 54552, chomin: 102285, nomin: 525065, tanshu: 11.7, nominPerCho: 10.5, coeff: 0.94, kawayoke: 81, hiden: 68, cho: 50006, maxCho: 62876, terrain: "平地", soldierRatio: 0.040 },
-            21: { name: "美濃", x: 58, y: 51, adj: [6, 8, 20, 22, 23, 29], power: 465521, population: 322205, bushi: 25777, chomin: 22554, nomin: 273874, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 14, cho: 42135, maxCho: 55954, terrain: "河川", soldierRatio: 0.035 },
-            22: { name: "飛騨", x: 61, y: 43, adj: [21, 23, 32], power: 32962, population: 23383, bushi: 1871, chomin: 701, nomin: 20811, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.43, kawayoke: 14, hiden: 13, cho: 3202, maxCho: 6776, terrain: "山地", soldierRatio: 0.020 },
-            23: { name: "信濃", x: 66, y: 43, adj: [9, 10, 13, 21, 22, 24, 32, 33], power: 355277, population: 257556, bushi: 20604, chomin: 18029, nomin: 218923, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 33681, maxCho: 69738, terrain: "河川", soldierRatio: 0.035 },
-            24: { name: "上野", x: 74, y: 39, adj: [15, 23, 25, 33], power: 365529, population: 264989, bushi: 21199, chomin: 18549, nomin: 225241, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 27, hiden: 14, cho: 34653, maxCho: 87505, terrain: "山地", soldierRatio: 0.035 },
-            25: { name: "下野", x: 79, y: 34, adj: [15, 18, 19, 24, 26], power: 279106, population: 202337, bushi: 16187, chomin: 14164, nomin: 171986, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 26, cho: 26459, maxCho: 108584, terrain: "平地", soldierRatio: 0.030 },
-            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27, 68], power: 957933, population: 546447, bushi: 54645, chomin: 16393, nomin: 475409, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 18, hiden: 8, cho: 118852, maxCho: 337750, terrain: "要害", soldierRatio: 0.025 },
-            27: { name: "出羽", x: 79, y: 15, adj: [26, 33], power: 184477, population: 105234, bushi: 10523, chomin: 3157, nomin: 91554, tanshu: 8, nominPerCho: 4, coeff: 0.43, kawayoke: 14, hiden: 7, cho: 22889, maxCho: 119962, terrain: "山地", soldierRatio: 0.025 },
-            28: { name: "若狭", x: 49, y: 48, adj: [20, 29, 35, 36], power: 71926, population: 52142, bushi: 4171, chomin: 3650, nomin: 44321, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 34, cho: 6819, maxCho: 7258, terrain: "平地", soldierRatio: 0.030 },
-            29: { name: "越前", x: 53, y: 45, adj: [20, 21, 28, 30], power: 413402, population: 292695, bushi: 23416, chomin: 35123, nomin: 234156, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.8, kawayoke: 50, hiden: 48, cho: 36024, maxCho: 37195, terrain: "要害", soldierRatio: 0.030 },
-            30: { name: "加賀", x: 56, y: 38, adj: [29, 31, 32], power: 301061, population: 218253, bushi: 17460, chomin: 15278, nomin: 185515, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 39, hiden: 12, cho: 28541, maxCho: 31741, terrain: "平地", soldierRatio: 0.045 },
-            31: { name: "能登", x: 58, y: 31, adj: [30, 32], power: 174712, population: 126657, bushi: 10133, chomin: 8866, nomin: 107658, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 22, hiden: 20, cho: 16563, maxCho: 19007, terrain: "平地", soldierRatio: 0.025 },
-            32: { name: "越中", x: 62, y: 36, adj: [22, 23, 30, 31, 33], power: 315042, population: 228388, bushi: 18271, chomin: 15987, nomin: 194130, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 20, cho: 29866, maxCho: 51299, terrain: "平地", soldierRatio: 0.030 },
-            33: { name: "越後", x: 72, y: 30, adj: [23, 24, 27, 32, 34], power: 272483, population: 211207, bushi: 16897, chomin: 31681, nomin: 162629, tanshu: 9.7, nominPerCho: 6.5, coeff: 0.94, kawayoke: 14, hiden: 9, cho: 25020, maxCho: 106805, terrain: "河川", soldierRatio: 0.038 },
-            34: { name: "佐渡", x: 69, y: 20, adj: [33], power: 14625, population: 10602, bushi: 848, chomin: 742, nomin: 9012, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 28, cho: 1387, maxCho: 10724, terrain: "山地", soldierRatio: 0.010 },
-            35: { name: "丹波", x: 47, y: 52, adj: [0, 4, 28, 36, 37, 43], power: 225221, population: 163273, bushi: 13062, chomin: 11429, nomin: 138782, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 38, hiden: 21, cho: 21351, maxCho: 27854, terrain: "平地", soldierRatio: 0.030 },
-            36: { name: "丹後", x: 46, y: 45, adj: [28, 35, 37], power: 92669, population: 67180, bushi: 5374, chomin: 4703, nomin: 57103, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 33, cho: 8785, maxCho: 12106, terrain: "平地", soldierRatio: 0.025 },
-            37: { name: "但馬", x: 41, y: 45, adj: [35, 36, 38, 43], power: 94759, population: 68695, bushi: 5495, chomin: 4809, nomin: 58391, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 18, hiden: 48, cho: 8983, maxCho: 11995, terrain: "山地", soldierRatio: 0.025 },
-            38: { name: "因幡", x: 35, y: 45, adj: [37, 39, 43, 44], power: 75162, population: 54488, bushi: 4359, chomin: 3814, nomin: 46315, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 23, hiden: 35, cho: 7125, maxCho: 12195, terrain: "山地", soldierRatio: 0.025 },
-            39: { name: "伯耆", x: 29, y: 45, adj: [38, 40, 44, 46], power: 84902, population: 61549, bushi: 4924, chomin: 4308, nomin: 52317, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 25, hiden: 21, cho: 8049, maxCho: 16381, terrain: "山地", soldierRatio: 0.025 },
-            40: { name: "出雲", x: 23, y: 46, adj: [39, 41, 42, 46, 47], power: 154981, population: 112353, bushi: 8988, chomin: 7865, nomin: 95500, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 20, hiden: 23, cho: 14692, maxCho: 20411, terrain: "山地", soldierRatio: 0.035 },
-            41: { name: "石見", x: 17, y: 48, adj: [40, 47, 48, 49], power: 94212, population: 63993, bushi: 5119, chomin: 9599, nomin: 49275, tanshu: 10.2, nominPerCho: 5.9, coeff: 0.94, kawayoke: 19, hiden: 42, cho: 8352, maxCho: 23719, terrain: "山地", soldierRatio: 0.030 },
-            42: { name: "隠岐", x: 25, y: 38, adj: [40], power: 4120, population: 2923, bushi: 234, chomin: 88, nomin: 2601, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.43, kawayoke: 9, hiden: 11, cho: 400, maxCho: 3970, terrain: "山地", soldierRatio: 0.010 },
-            43: { name: "播磨", x: 41, y: 54, adj: [4, 35, 37, 38, 44, 45, 52], power: 318740, population: 289097, bushi: 23128, chomin: 34692, nomin: 231277, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.8, kawayoke: 48, hiden: 22, cho: 27209, maxCho: 48635, terrain: "要害", soldierRatio: 0.030 },
-            44: { name: "美作", x: 35, y: 51, adj: [38, 39, 43, 45, 46], power: 161139, population: 116817, bushi: 9345, chomin: 8177, nomin: 99295, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 29, hiden: 37, cho: 15276, maxCho: 19169, terrain: "山地", soldierRatio: 0.030 },
-            45: { name: "備前", x: 34, y: 57, adj: [43, 44, 46], power: 196995, population: 178675, bushi: 14294, chomin: 21441, nomin: 142940, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.8, kawayoke: 44, hiden: 33, cho: 16817, maxCho: 24151, terrain: "平地", soldierRatio: 0.035 },
-            46: { name: "備中", x: 29, y: 54, adj: [39, 40, 44, 45, 47], power: 153592, population: 137681, bushi: 11014, chomin: 9638, nomin: 117029, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 29, hiden: 30, cho: 13768, maxCho: 30099, terrain: "山地", soldierRatio: 0.030 },
-            47: { name: "備後", x: 23, y: 53, adj: [40, 41, 46, 48], power: 162954, population: 146073, bushi: 11686, chomin: 10225, nomin: 124162, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 31, hiden: 35, cho: 14607, maxCho: 33044, terrain: "山地", soldierRatio: 0.030 },
-            48: { name: "安芸", x: 18, y: 55, adj: [41, 47, 49], power: 170138, population: 152512, bushi: 12201, chomin: 10676, nomin: 129635, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 28, hiden: 23, cho: 15251, maxCho: 28629, terrain: "要害", soldierRatio: 0.035 },
-            49: { name: "周防", x: 12, y: 56, adj: [41, 48, 50], power: 144940, population: 129925, bushi: 10394, chomin: 9095, nomin: 110436, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 33, hiden: 62, cho: 12993, maxCho: 29580, terrain: "平地", soldierRatio: 0.030 },
-            50: { name: "長門", x: 7, y: 54, adj: [49, 57, 59], power: 116434, population: 104372, bushi: 8350, chomin: 7306, nomin: 88716, tanshu: 10.7, nominPerCho: 8.5, coeff: 0.65, kawayoke: 29, hiden: 45, cho: 10437, maxCho: 23837, terrain: "平地", soldierRatio: 0.025 },
-            51: { name: "紀伊", x: 48, y: 73, adj: [1, 2, 3, 6], power: 215375, population: 171172, bushi: 13694, chomin: 11982, nomin: 145496, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 33, hiden: 31, cho: 19400, maxCho: 33956, terrain: "河川", soldierRatio: 0.045 },
-            52: { name: "淡路", x: 42, y: 64, adj: [43, 53], power: 55277, population: 43932, bushi: 3515, chomin: 3075, nomin: 37342, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 21, hiden: 16, cho: 4979, maxCho: 8617, terrain: "平地", soldierRatio: 0.020 },
-            53: { name: "阿波", x: 37, y: 68, adj: [52, 54, 56], power: 163040, population: 129578, bushi: 10366, chomin: 9071, nomin: 110141, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 30, hiden: 40, cho: 14686, maxCho: 32258, terrain: "河川", soldierRatio: 0.030 },
-            54: { name: "讃岐", x: 31, y: 63, adj: [53, 55], power: 110818, population: 88074, bushi: 7046, chomin: 6165, nomin: 74863, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.65, kawayoke: 23, hiden: 17, cho: 9982, maxCho: 29087, terrain: "平地", soldierRatio: 0.030 },
-            55: { name: "伊予", x: 22, y: 67, adj: [54, 56, 58], power: 325716, population: 263352, bushi: 21068, chomin: 31602, nomin: 210682, tanshu: 10.7, nominPerCho: 7.5, coeff: 0.8, kawayoke: 33, hiden: 23, cho: 28091, maxCho: 51262, terrain: "平地", soldierRatio: 0.025 },
-            56: { name: "土佐", x: 27, y: 73, adj: [53, 55], power: 84481, population: 61244, bushi: 4900, chomin: 4287, nomin: 52057, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 26, hiden: 20, cho: 8009, maxCho: 33003, terrain: "山地", soldierRatio: 0.025 },
-            57: { name: "豊前", x: 15, y: 64, adj: [50, 58, 59], power: 121601, population: 88154, bushi: 7052, chomin: 6171, nomin: 74931, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 28, hiden: 31, cho: 11528, maxCho: 32129, terrain: "平地", soldierRatio: 0.030 },
-            58: { name: "豊後", x: 16, y: 72, adj: [55, 57, 59, 60, 62, 63], power: 364265, population: 252122, bushi: 20170, chomin: 17648, nomin: 214304, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.65, kawayoke: 36, hiden: 25, cho: 32970, maxCho: 53250, terrain: "平地", soldierRatio: 0.035 },
-            59: { name: "筑前", x: 9, y: 64, adj: [50, 57, 58, 60, 61, 66], power: 290058, population: 214371, bushi: 17150, chomin: 47161, nomin: 150060, tanshu: 10.2, nominPerCho: 6.5, coeff: 1.16, kawayoke: 35, hiden: 29, cho: 23086, maxCho: 49874, terrain: "平地", soldierRatio: 0.030 },
-            60: { name: "筑後", x: 10, y: 70, adj: [58, 59, 61, 62], power: 228433, population: 165602, bushi: 13248, chomin: 11592, nomin: 140762, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 30, hiden: 19, cho: 21656, maxCho: 30158, terrain: "平地", soldierRatio: 0.030 },
-            61: { name: "肥前", x: 4, y: 68, adj: [59, 60], power: 268617, population: 190700, bushi: 15256, chomin: 28605, nomin: 146839, tanshu: 10.7, nominPerCho: 6.5, coeff: 0.94, kawayoke: 37, hiden: 16, cho: 22591, maxCho: 68645, terrain: "平地", soldierRatio: 0.035 },
-            62: { name: "肥後", x: 8, y: 78, adj: [58, 60, 63, 65], power: 302386, population: 219213, bushi: 17537, chomin: 15345, nomin: 186331, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 32, hiden: 20, cho: 28666, maxCho: 74201, terrain: "平地", soldierRatio: 0.030 },
-            63: { name: "日向", x: 15, y: 81, adj: [58, 62, 64, 65], power: 81789, population: 50747, bushi: 8120, chomin: 1522, nomin: 41105, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 22, hiden: 27, cho: 10817, maxCho: 41826, terrain: "山地", soldierRatio: 0.025 },
-            64: { name: "大隅", x: 11, y: 88, adj: [63, 65], power: 118863, population: 73750, bushi: 11800, chomin: 2213, nomin: 59737, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 17, hiden: 12, cho: 15720, maxCho: 24308, terrain: "山地", soldierRatio: 0.025 },
-            65: { name: "薩摩", x: 5, y: 86, adj: [62, 63, 64], power: 194517, population: 120690, bushi: 19310, chomin: 3621, nomin: 97759, tanshu: 7.5, nominPerCho: 3.8, coeff: 0.43, kawayoke: 31, hiden: 35, cho: 25726, maxCho: 33000, terrain: "要害", soldierRatio: 0.030 },
-            66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 8500, population: 6162, bushi: 493, chomin: 431, nomin: 5238, tanshu: 10.2, nominPerCho: 6.5, coeff: 0.65, kawayoke: 10, hiden: 10, cho: 806, maxCho: 2194, terrain: "山地", soldierRatio: 0.010 },
-            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 8000, population: 6359, bushi: 636, chomin: 2544, nomin: 3179, tanshu: 8.7, nominPerCho: 5.9, coeff: 1.3, kawayoke: 9, hiden: 37, cho: 539, maxCho: 2000, terrain: "山地", soldierRatio: 0.010 },
-            68: { name: "蝦夷", x: 83, y: 8, adj: [26], power: 11085, population: 15000, bushi: 500, chomin: 3000, nomin: 11500, tanshu: 7.5, nominPerCho: 12, coeff: 1.3, kawayoke: 10, hiden: 5, cho: 958, maxCho: 5000, terrain: "山地", soldierRatio: 0.010 }
+            0: { name: "山城", x: 52, y: 60, adj: [1, 2, 4, 5, 20, 35], power: 233218, population: 255000, bushi: 14025, chomin: 92000, nomin: 148975, tanshu: 14.4, nominPerCho: 9.5, coeff: 2.2, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.45, kawayoke: 77, hiden: 87, cho: 13161, maxCho: 17447, terrain: "平地", soldierRatio: 0.050 },
+            1: { name: "大和", x: 53, y: 65, adj: [0, 2, 5, 6, 51], power: 319159, population: 365000, bushi: 20075, chomin: 55000, nomin: 289925, tanshu: 14.8, nominPerCho: 9.5, coeff: 1.45, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.45, kawayoke: 79, hiden: 83, cho: 25520, maxCho: 34209, terrain: "要害", soldierRatio: 0.050 },
+            2: { name: "河内", x: 50, y: 63, adj: [0, 1, 3, 4, 51], power: 212496, population: 245992, bushi: 13530, chomin: 36000, nomin: 196462, tanshu: 14.2, nominPerCho: 9.5, coeff: 1.45, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.56, kawayoke: 66, hiden: 55, cho: 17208, maxCho: 22370, terrain: "平地", soldierRatio: 0.045 },
+            3: { name: "和泉", x: 48, y: 66, adj: [2, 4, 51], power: 135594, population: 158000, bushi: 8690, chomin: 42000, nomin: 107310, tanshu: 14.2, nominPerCho: 9.5, coeff: 2.45, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.45, kawayoke: 50, hiden: 85, cho: 8384, maxCho: 11609, terrain: "要害", soldierRatio: 0.040 },
+            4: { name: "摂津", x: 48, y: 58, adj: [0, 2, 3, 35, 43], power: 294332, population: 355000, bushi: 19525, chomin: 72000, nomin: 263475, tanshu: 14.4, nominPerCho: 9.5, coeff: 2.15, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.45, kawayoke: 56, hiden: 79, cho: 20803, maxCho: 32616, terrain: "河川", soldierRatio: 0.045 },
+            5: { name: "伊賀", x: 55, y: 60, adj: [0, 1, 6, 20], power: 56848, population: 56185, bushi: 4495, chomin: 3103, nomin: 48587, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.56, kawayoke: 27, hiden: 25, cho: 7142, maxCho: 8737, terrain: "山地", soldierRatio: 0.040 },
+            6: { name: "伊勢", x: 57, y: 65, adj: [1, 5, 7, 8, 20, 21, 51], power: 369844, population: 318137, bushi: 25451, chomin: 32000, nomin: 260686, tanshu: 13.0, nominPerCho: 6.0, coeff: 1.7, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.45, kawayoke: 50, hiden: 49, cho: 35422, maxCho: 54691, terrain: "平地", soldierRatio: 0.035 },
+            7: { name: "志摩", x: 60, y: 68, adj: [6], power: 11358, population: 10029, bushi: 802, chomin: 532, nomin: 8695, tanshu: 11.6, nominPerCho: 5.8, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 14, hiden: 28, cho: 1319, maxCho: 1707, terrain: "山地", soldierRatio: 0.010 },
+            8: { name: "尾張", x: 58, y: 58, adj: [6, 9, 21], power: 362535, population: 351934, bushi: 28155, chomin: 38000, nomin: 285779, tanshu: 13.6, nominPerCho: 6.0, coeff: 1.5, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.62, kawayoke: 44, hiden: 39, cho: 32078, maxCho: 46020, terrain: "河川", soldierRatio: 0.012 },
+            9: { name: "三河", x: 62, y: 58, adj: [8, 10, 23], power: 174298, population: 162622, bushi: 13010, chomin: 8864, nomin: 140748, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 38, hiden: 29, cho: 19193, maxCho: 41263, terrain: "平地", soldierRatio: 0.030 },
+            10: { name: "遠江", x: 66, y: 58, adj: [9, 11, 23], power: 165320, population: 143049, bushi: 11444, chomin: 7801, nomin: 123804, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.78, shogyoHaakuRitsu: 0.56, kawayoke: 39, hiden: 27, cho: 16845, maxCho: 35993, terrain: "平地", soldierRatio: 0.030 },
+            11: { name: "駿河", x: 70, y: 55, adj: [10, 12, 13, 14], power: 129686, population: 135000, bushi: 10800, chomin: 18000, nomin: 106200, tanshu: 12.4, nominPerCho: 6.0, coeff: 1.45, omotedakaRitsu: 0.8, shogyoHaakuRitsu: 0.62, kawayoke: 34, hiden: 70, cho: 11442, maxCho: 26627, terrain: "要害", soldierRatio: 0.030 },
+            12: { name: "伊豆", x: 71, y: 61, adj: [11, 14], power: 46369, population: 39243, bushi: 3139, chomin: 2127, nomin: 33977, tanshu: 11.8, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.8, shogyoHaakuRitsu: 0.56, kawayoke: 21, hiden: 33, cho: 4767, maxCho: 8115, terrain: "平地", soldierRatio: 0.020 },
+            13: { name: "甲斐", x: 71, y: 48, adj: [11, 14, 15, 23], power: 147925, population: 127378, bushi: 10827, chomin: 6914, nomin: 109637, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.78, shogyoHaakuRitsu: 0.62, kawayoke: 30, hiden: 43, cho: 15027, maxCho: 45095, terrain: "要害", soldierRatio: 0.055 },
+            14: { name: "相模", x: 76, y: 55, adj: [11, 12, 13, 15], power: 138264, population: 145000, bushi: 12325, chomin: 22000, nomin: 110675, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.45, omotedakaRitsu: 0.8, shogyoHaakuRitsu: 0.62, kawayoke: 27, hiden: 40, cho: 12140, maxCho: 42529, terrain: "要害", soldierRatio: 0.030 },
+            15: { name: "武蔵", x: 78, y: 48, adj: [13, 14, 18, 24, 25], power: 319334, population: 374322, bushi: 29946, chomin: 24000, nomin: 320376, tanshu: 10.8, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 22, hiden: 13, cho: 39079, maxCho: 201870, terrain: "河川", soldierRatio: 0.020 },
+            16: { name: "安房", x: 82, y: 60, adj: [17], power: 25024, population: 25215, bushi: 2017, chomin: 1418, nomin: 21780, tanshu: 11.8, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 24, hiden: 13, cho: 2838, maxCho: 9397, terrain: "平地", soldierRatio: 0.025 },
+            17: { name: "上総", x: 83, y: 53, adj: [16, 18], power: 210302, population: 213166, bushi: 17053, chomin: 11612, nomin: 184501, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 32, hiden: 29, cho: 23475, maxCho: 48329, terrain: "平地", soldierRatio: 0.025 },
+            18: { name: "下総", x: 82, y: 45, adj: [15, 17, 19, 25], power: 188702, population: 220563, bushi: 17645, chomin: 12055, nomin: 190863, tanshu: 10.8, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 19, hiden: 11, cho: 23269, maxCho: 80163, terrain: "河川", soldierRatio: 0.025 },
+            19: { name: "常陸", x: 87, y: 42, adj: [18, 25, 26], power: 261106, population: 305186, bushi: 25941, chomin: 16665, nomin: 262580, tanshu: 11.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 25, hiden: 16, cho: 31613, maxCho: 115628, terrain: "河川", soldierRatio: 0.030 },
+            20: { name: "近江", x: 54, y: 53, adj: [0, 5, 6, 21, 28, 29], power: 514038, population: 485000, bushi: 38800, chomin: 46000, nomin: 400200, tanshu: 13.6, nominPerCho: 7.2, coeff: 1.75, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.52, kawayoke: 81, hiden: 68, cho: 46292, maxCho: 62876, terrain: "平地", soldierRatio: 0.040 },
+            21: { name: "美濃", x: 58, y: 51, adj: [6, 8, 20, 22, 23, 29], power: 338016, population: 303041, bushi: 24243, chomin: 16576, nomin: 262222, tanshu: 12.8, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.62, kawayoke: 31, hiden: 14, cho: 33979, maxCho: 55954, terrain: "河川", soldierRatio: 0.035 },
+            22: { name: "飛騨", x: 61, y: 43, adj: [21, 23, 32], power: 19384, population: 21329, bushi: 1706, chomin: 1152, nomin: 18471, tanshu: 10.4, nominPerCho: 5.7, coeff: 0.85, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.56, kawayoke: 14, hiden: 13, cho: 2830, maxCho: 6776, terrain: "山地", soldierRatio: 0.020 },
+            23: { name: "信濃", x: 66, y: 43, adj: [9, 10, 13, 21, 22, 24, 32, 33], power: 226642, population: 228942, bushi: 18315, chomin: 12499, nomin: 198128, tanshu: 11.8, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 31, hiden: 35, cho: 25729, maxCho: 69738, terrain: "河川", soldierRatio: 0.035 },
+            24: { name: "上野", x: 74, y: 39, adj: [15, 23, 25, 33], power: 275469, population: 278215, bushi: 22257, chomin: 15158, nomin: 240800, tanshu: 11.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 27, hiden: 14, cho: 32950, maxCho: 87505, terrain: "山地", soldierRatio: 0.035 },
+            25: { name: "下野", x: 79, y: 34, adj: [15, 18, 19, 24, 26], power: 207841, population: 215400, bushi: 18309, chomin: 11790, nomin: 185301, tanshu: 11.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 28, hiden: 26, cho: 25284, maxCho: 108584, terrain: "平地", soldierRatio: 0.030 },
+            26: { name: "陸奥", x: 86, y: 20, adj: [19, 25, 27, 68], power: 741037, population: 820000, bushi: 82000, chomin: 24000, nomin: 714000, tanshu: 9.4, nominPerCho: 4.0, coeff: 0.85, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.56, kawayoke: 18, hiden: 8, cho: 119413, maxCho: 337750, terrain: "要害", soldierRatio: 0.025 },
+            27: { name: "出羽", x: 79, y: 15, adj: [26, 33], power: 141870, population: 180000, bushi: 18000, chomin: 6500, nomin: 155500, tanshu: 9.4, nominPerCho: 4.0, coeff: 0.85, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.56, kawayoke: 14, hiden: 7, cho: 22713, maxCho: 119962, terrain: "山地", soldierRatio: 0.025 },
+            28: { name: "若狭", x: 49, y: 48, adj: [20, 29, 35, 36], power: 54108, population: 47621, bushi: 3810, chomin: 2571, nomin: 41240, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 30, hiden: 34, cho: 6071, maxCho: 7258, terrain: "平地", soldierRatio: 0.030 },
+            29: { name: "越前", x: 53, y: 45, adj: [20, 21, 28, 30], power: 337720, population: 360000, bushi: 28800, chomin: 38000, nomin: 293200, tanshu: 12.8, nominPerCho: 6.0, coeff: 1.7, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.52, kawayoke: 50, hiden: 48, cho: 31680, maxCho: 43000, terrain: "要害", soldierRatio: 0.030 },
+            30: { name: "加賀", x: 56, y: 38, adj: [29, 31, 32], power: 220059, population: 199137, bushi: 15931, chomin: 22000, nomin: 161206, tanshu: 12.4, nominPerCho: 6.0, coeff: 1.4, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.45, kawayoke: 39, hiden: 12, cho: 23096, maxCho: 31741, terrain: "平地", soldierRatio: 0.045 },
+            31: { name: "能登", x: 58, y: 31, adj: [30, 32], power: 125947, population: 117826, bushi: 9426, chomin: 6471, nomin: 101929, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 22, hiden: 20, cho: 14095, maxCho: 19007, terrain: "平地", soldierRatio: 0.025 },
+            32: { name: "越中", x: 62, y: 36, adj: [22, 23, 30, 31, 33], power: 211055, population: 213166, bushi: 17053, chomin: 11612, nomin: 184501, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 28, hiden: 20, cho: 23176, maxCho: 51299, terrain: "平地", soldierRatio: 0.030 },
+            33: { name: "越後", x: 72, y: 30, adj: [23, 24, 27, 32, 34], power: 176086, population: 218808, bushi: 18599, chomin: 24000, nomin: 176209, tanshu: 10.8, nominPerCho: 6.0, coeff: 1.5, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.52, kawayoke: 14, hiden: 9, cho: 22417, maxCho: 106805, terrain: "河川", soldierRatio: 0.038 },
+            34: { name: "佐渡", x: 69, y: 20, adj: [33], power: 17864, population: 22000, bushi: 1760, chomin: 3500, nomin: 16740, tanshu: 10.6, nominPerCho: 6.0, coeff: 1.5, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.56, kawayoke: 10, hiden: 28, cho: 2200, maxCho: 10724, terrain: "山地", soldierRatio: 0.010 },
+            35: { name: "丹波", x: 47, y: 52, adj: [0, 4, 28, 36, 37, 43], power: 168032, population: 148117, bushi: 11849, chomin: 8067, nomin: 128201, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 38, hiden: 21, cho: 18538, maxCho: 27854, terrain: "平地", soldierRatio: 0.030 },
+            36: { name: "丹後", x: 46, y: 45, adj: [28, 35, 37], power: 70534, population: 61737, bushi: 4939, chomin: 3368, nomin: 53430, tanshu: 11.8, nominPerCho: 5.8, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 30, hiden: 33, cho: 8047, maxCho: 12106, terrain: "平地", soldierRatio: 0.025 },
+            37: { name: "但馬", x: 41, y: 45, adj: [35, 36, 38, 43], power: 63376, population: 63883, bushi: 5111, chomin: 3457, nomin: 55315, tanshu: 11.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 18, hiden: 48, cho: 7721, maxCho: 11995, terrain: "山地", soldierRatio: 0.025 },
+            38: { name: "因幡", x: 35, y: 45, adj: [37, 39, 43, 44], power: 49088, population: 49377, bushi: 3950, chomin: 2659, nomin: 42768, tanshu: 11.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 23, hiden: 35, cho: 5875, maxCho: 12195, terrain: "山地", soldierRatio: 0.025 },
+            39: { name: "伯耆", x: 29, y: 45, adj: [38, 40, 44, 46], power: 56091, population: 58330, bushi: 4666, chomin: 3191, nomin: 50473, tanshu: 11.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 25, hiden: 21, cho: 6701, maxCho: 16381, terrain: "山地", soldierRatio: 0.025 },
+            40: { name: "出雲", x: 23, y: 46, adj: [39, 41, 42, 46, 47], power: 103565, population: 103216, bushi: 8257, chomin: 5673, nomin: 89286, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 20, hiden: 23, cho: 11564, maxCho: 20411, terrain: "山地", soldierRatio: 0.035 },
+            41: { name: "石見", x: 17, y: 48, adj: [40, 47, 48, 49], power: 71372, population: 78000, bushi: 6240, chomin: 12000, nomin: 59760, tanshu: 10.8, nominPerCho: 6.0, coeff: 1.85, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.52, kawayoke: 19, hiden: 42, cho: 7694, maxCho: 23719, terrain: "山地", soldierRatio: 0.030 },
+            42: { name: "隠岐", x: 25, y: 38, adj: [40], power: 6001, population: 8500, bushi: 680, chomin: 900, nomin: 6920, tanshu: 10.2, nominPerCho: 6.0, coeff: 0.9, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.56, kawayoke: 9, hiden: 11, cho: 850, maxCho: 3970, terrain: "山地", soldierRatio: 0.010 },
+            43: { name: "播磨", x: 41, y: 54, adj: [4, 35, 37, 38, 44, 45, 52], power: 229547, population: 240001, bushi: 19200, chomin: 30000, nomin: 190801, tanshu: 13.2, nominPerCho: 7.2, coeff: 1.45, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.56, kawayoke: 48, hiden: 22, cho: 20726, maxCho: 48635, terrain: "要害", soldierRatio: 0.030 },
+            44: { name: "美作", x: 35, y: 51, adj: [38, 39, 43, 45, 46], power: 111532, population: 104292, bushi: 8343, chomin: 5673, nomin: 90276, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 29, hiden: 37, cho: 12486, maxCho: 19169, terrain: "山地", soldierRatio: 0.030 },
+            45: { name: "備前", x: 34, y: 57, adj: [43, 44, 46], power: 143484, population: 147056, bushi: 11764, chomin: 19000, nomin: 116292, tanshu: 13.2, nominPerCho: 7.2, coeff: 1.45, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.56, kawayoke: 44, hiden: 33, cho: 12935, maxCho: 24151, terrain: "平地", soldierRatio: 0.035 },
+            46: { name: "備中", x: 29, y: 54, adj: [39, 40, 44, 45, 47], power: 112308, population: 117586, bushi: 9407, chomin: 15069, nomin: 93110, tanshu: 12.6, nominPerCho: 7.2, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 29, hiden: 30, cho: 11310, maxCho: 30099, terrain: "山地", soldierRatio: 0.030 },
+            47: { name: "備後", x: 23, y: 53, adj: [40, 41, 46, 48], power: 120765, population: 124252, bushi: 9940, chomin: 17000, nomin: 97312, tanshu: 12.6, nominPerCho: 7.2, coeff: 1.45, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.52, kawayoke: 31, hiden: 35, cho: 11899, maxCho: 33044, terrain: "山地", soldierRatio: 0.030 },
+            48: { name: "安芸", x: 18, y: 55, adj: [41, 47, 49], power: 125134, population: 129561, bushi: 10365, chomin: 16000, nomin: 103196, tanshu: 12.4, nominPerCho: 7.2, coeff: 1.4, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 28, hiden: 23, cho: 12611, maxCho: 28629, terrain: "要害", soldierRatio: 0.035 },
+            49: { name: "周防", x: 12, y: 56, adj: [41, 48, 50], power: 133722, population: 148000, bushi: 11840, chomin: 26000, nomin: 110160, tanshu: 12.6, nominPerCho: 7.2, coeff: 1.75, omotedakaRitsu: 0.78, shogyoHaakuRitsu: 0.62, kawayoke: 33, hiden: 62, cho: 10736, maxCho: 29580, terrain: "平地", soldierRatio: 0.030 },
+            50: { name: "長門", x: 7, y: 54, adj: [49, 57, 59], power: 92500, population: 86860, bushi: 6949, chomin: 12000, nomin: 67911, tanshu: 12.2, nominPerCho: 6.9, coeff: 1.4, omotedakaRitsu: 0.78, shogyoHaakuRitsu: 0.62, kawayoke: 29, hiden: 45, cho: 8626, maxCho: 23837, terrain: "平地", soldierRatio: 0.025 },
+            51: { name: "紀伊", x: 48, y: 73, adj: [1, 2, 3, 6], power: 135627, population: 140807, bushi: 11265, chomin: 16000, nomin: 113542, tanshu: 12.4, nominPerCho: 6.3, coeff: 1.4, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.45, kawayoke: 33, hiden: 31, cho: 15820, maxCho: 33956, terrain: "河川", soldierRatio: 0.045 },
+            52: { name: "淡路", x: 42, y: 64, adj: [43, 53], power: 39440, population: 41448, bushi: 3316, chomin: 5319, nomin: 32813, tanshu: 12.4, nominPerCho: 7.2, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 21, hiden: 16, cho: 4034, maxCho: 8617, terrain: "平地", soldierRatio: 0.020 },
+            53: { name: "阿波", x: 37, y: 68, adj: [52, 54, 56], power: 116801, population: 125604, bushi: 10048, chomin: 16133, nomin: 99423, tanshu: 12.4, nominPerCho: 7.2, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 30, hiden: 40, cho: 11919, maxCho: 32258, terrain: "河川", soldierRatio: 0.030 },
+            54: { name: "讃岐", x: 31, y: 63, adj: [53, 55], power: 80147, population: 84254, bushi: 6740, chomin: 10814, nomin: 66700, tanshu: 12.6, nominPerCho: 7.2, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 23, hiden: 17, cho: 8067, maxCho: 29087, terrain: "平地", soldierRatio: 0.030 },
+            55: { name: "伊予", x: 22, y: 67, adj: [54, 56, 58], power: 218657, population: 244444, bushi: 19556, chomin: 24000, nomin: 200888, tanshu: 12.8, nominPerCho: 7.2, coeff: 1.4, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.52, kawayoke: 33, hiden: 23, cho: 21830, maxCho: 51262, terrain: "平地", soldierRatio: 0.025 },
+            56: { name: "土佐", x: 27, y: 73, adj: [53, 55], power: 41487, population: 55019, bushi: 4677, chomin: 3014, nomin: 47328, tanshu: 11.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.56, kawayoke: 26, hiden: 20, cho: 5531, maxCho: 33003, terrain: "山地", soldierRatio: 0.025 },
+            57: { name: "豊前", x: 15, y: 64, adj: [50, 58, 59], power: 77683, population: 78591, bushi: 6287, chomin: 4255, nomin: 68049, tanshu: 12.0, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 28, hiden: 31, cho: 8674, maxCho: 32129, terrain: "平地", soldierRatio: 0.030 },
+            58: { name: "豊後", x: 16, y: 72, adj: [55, 57, 59, 60, 62, 63], power: 272468, population: 234495, bushi: 18760, chomin: 22000, nomin: 193735, tanshu: 12.4, nominPerCho: 6.0, coeff: 1.45, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.62, kawayoke: 36, hiden: 25, cho: 27171, maxCho: 53250, terrain: "平地", soldierRatio: 0.035 },
+            59: { name: "筑前", x: 9, y: 64, adj: [50, 57, 58, 60, 61, 66], power: 238544, population: 205389, bushi: 16431, chomin: 38000, nomin: 150958, tanshu: 12.6, nominPerCho: 6.0, coeff: 2.35, omotedakaRitsu: 0.75, shogyoHaakuRitsu: 0.52, kawayoke: 35, hiden: 29, cho: 20329, maxCho: 49874, terrain: "平地", soldierRatio: 0.030 },
+            60: { name: "筑後", x: 10, y: 70, adj: [58, 59, 61, 62], power: 159452, population: 148117, bushi: 11849, chomin: 8067, nomin: 128201, tanshu: 12.4, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 30, hiden: 19, cho: 17278, maxCho: 30158, terrain: "平地", soldierRatio: 0.030 },
+            61: { name: "肥前", x: 4, y: 68, adj: [59, 60], power: 199185, population: 190185, bushi: 15215, chomin: 22000, nomin: 152970, tanshu: 12.4, nominPerCho: 6.0, coeff: 1.7, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.52, kawayoke: 37, hiden: 16, cho: 20132, maxCho: 68645, terrain: "平地", soldierRatio: 0.035 },
+            62: { name: "肥後", x: 8, y: 78, adj: [58, 60, 63, 65], power: 189389, population: 190760, bushi: 15261, chomin: 10460, nomin: 165039, tanshu: 12.2, nominPerCho: 6.0, coeff: 1.15, omotedakaRitsu: 0.72, shogyoHaakuRitsu: 0.56, kawayoke: 32, hiden: 20, cho: 20794, maxCho: 74201, terrain: "平地", soldierRatio: 0.030 },
+            63: { name: "日向", x: 15, y: 81, adj: [58, 62, 64, 65], power: 55373, population: 73478, bushi: 11756, chomin: 1330, nomin: 60392, tanshu: 9.2, nominPerCho: 4.0, coeff: 0.85, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.56, kawayoke: 22, hiden: 27, cho: 9154, maxCho: 41826, terrain: "山地", soldierRatio: 0.025 },
+            64: { name: "大隅", x: 11, y: 88, adj: [63, 65], power: 83414, population: 110699, bushi: 17712, chomin: 2039, nomin: 90948, tanshu: 9.0, nominPerCho: 4.0, coeff: 0.85, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.56, kawayoke: 17, hiden: 12, cho: 14093, maxCho: 32000, terrain: "山地", soldierRatio: 0.025 },
+            65: { name: "薩摩", x: 5, y: 86, adj: [62, 63, 64], power: 138546, population: 185000, bushi: 29600, chomin: 11000, nomin: 144400, tanshu: 9.4, nominPerCho: 4.0, coeff: 0.9, omotedakaRitsu: 0.65, shogyoHaakuRitsu: 0.56, kawayoke: 31, hiden: 35, cho: 21768, maxCho: 52000, terrain: "要害", soldierRatio: 0.030 },
+            66: { name: "壱岐", x: 1, y: 58, adj: [59, 67], power: 7850, population: 11000, bushi: 880, chomin: 1200, nomin: 8920, tanshu: 9.8, nominPerCho: 6.0, coeff: 0.95, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.56, kawayoke: 10, hiden: 10, cho: 1150, maxCho: 2194, terrain: "山地", soldierRatio: 0.010 },
+            67: { name: "対馬", x: 0, y: 49, adj: [66], power: 12475, population: 14000, bushi: 1400, chomin: 5200, nomin: 7400, tanshu: 9.4, nominPerCho: 6.0, coeff: 2.5, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.52, kawayoke: 9, hiden: 37, cho: 950, maxCho: 2000, terrain: "山地", soldierRatio: 0.010 },
+            68: { name: "蝦夷", x: 83, y: 8, adj: [26], power: 11063, population: 15000, bushi: 1500, chomin: 7500, nomin: 6000, tanshu: 5.5, nominPerCho: 4.0, coeff: 2.25, omotedakaRitsu: 0.64, shogyoHaakuRitsu: 0.52, kawayoke: 10, hiden: 5, cho: 650, maxCho: 2500, terrain: "山地", soldierRatio: 0.010 }
         };
 
         /**
@@ -6645,29 +6646,33 @@ const OFFICERS = [
                             playerMonthlyGoldRevenue += revenue;
                         }
 
-                        // 税負担感による民忠変動（1/12し、小数のまま累積）
+                        // 税負担感による民忠変動（商業把握率を反映して1/12し、小数のまま累積）
                         let taxRate = estate.taxRateGold ?? E.DEFAULT_TAX_RATE;
-                        let omotedakaG = estate.omotedakaRitsu ?? E.DEFAULT_OMOTEDAKA_RITSU;
-                        let effectiveBurdenG = taxRate * omotedakaG;
+                        let shogyoHaakuG = estate.shogyoHaakuRitsu ?? E.DEFAULT_SHOGYO_HAAKU_RITSU;
+                        let effectiveBurdenG = taxRate * shogyoHaakuG;
                         let loyChange;
                         if (effectiveBurdenG <= E.NEUTRAL_EFFECTIVE_BURDEN) {
                             loyChange = (E.NEUTRAL_EFFECTIVE_BURDEN - effectiveBurdenG) / E.TAX_LOYALTY_DIVISOR;
                         } else {
                             loyChange = -Math.pow(effectiveBurdenG - E.NEUTRAL_EFFECTIVE_BURDEN, E.BURDEN_PENALTY_EXPONENT);
                         }
-                        let share = (estate.cho || 0) / totalCho;
+                        let totalCommArea = p.totalCommerceArea;
+                        let share = totalCommArea > 0 ? (estate.commerceArea || 0) / totalCommArea : (estate.cho || 0) / totalCho;
                         weightedLoyChange += (loyChange / 12) * share;
                     });
 
-                    // 町民民心のみへ小数のまま加算（civilLoyaltyへの重複適用を防ぐ）
+                    // 町民民心へ小数のまま加算し、全体民忠も人口比率で同期
                     let oldChominLoy = p.chominLoyalty;
                     let finalLoyChange = weightedLoyChange;
                     if (oldChominLoy < E.LOW_LOYALTY_THRESHOLD && finalLoyChange < 0) {
                         finalLoyChange *= E.LOW_LOYALTY_TAX_MULT;
                     }
+                    let curNomLoyForG = p.nominLoyalty;
                     p.chominLoyalty = Math.max(0, Math.min(100, p.chominLoyalty + finalLoyChange));
+                    p.nominLoyalty = curNomLoyForG;
+                    p.data.civil_loyalty = Math.round((p.nominLoyalty * p.nomin + p.chominLoyalty * p.chomin) / Math.max(1, p.nomin + p.chomin));
 
-                    // 2. 秋収穫 (米税収)
+                    // 2. 秋収穫 (米税収: 表高ベース)
                     if (month === E.HARVEST_MONTH) {
                         // Collect per-estate revenue and compute weighted loyalty change
                         let totalCho = p.totalCho || 1;
@@ -6678,7 +6683,7 @@ const OFFICERS = [
                         let laborRatio = reqNomin > 0 ? Math.min(1.0, p.nomin / reqNomin) : 1.0;
                         
                         estates.forEach(estate => {
-                            let baseHarvest = Math.floor((estate.cho || 0) * p.tanshu);
+                            let baseHarvest = estate.agriKokudaka;
                             // 農民不足ペナルティ適用
                             let actualHarvest = Math.floor(baseHarvest * laborRatio);
                             let rate = (estate.taxRateRice ?? E.DEFAULT_TAX_RATE) / 100;
@@ -6706,7 +6711,10 @@ const OFFICERS = [
                         let loyChange = Math.round(weightedLoyChangeRice);
                         let oldNominLoy = p.nominLoyalty;
                         if (oldNominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
+                        let curChoLoyForR = p.chominLoyalty;
                         p.nominLoyalty = Math.max(0, Math.min(100, p.nominLoyalty + loyChange));
+                        p.chominLoyalty = curChoLoyForR;
+                        p.data.civil_loyalty = Math.round((p.nominLoyalty * p.nomin + p.chominLoyalty * p.chomin) / Math.max(1, p.nomin + p.chomin));
                     }
 
                     // 3. 毎月の飢饉チェック（米備蓄0石時のリアルタイム人口減少と農民民心低下）
@@ -6843,7 +6851,9 @@ const OFFICERS = [
                     let startGold = Math.min(parentEstate?.gold || 0, 100);
                     if (parentEstate && startGold > 0) parentEstate.gold -= startGold;
                     estateRepository.create(startingProvId, newClanId, {
-                        gold: startGold, rice: 0, cho: 0, commerceArea: 0, defense: 0
+                        gold: startGold, rice: 0, cho: 0, commerceArea: 0, defense: 0,
+                        omotedakaRitsu: parentEstate?.omotedakaRitsu,
+                        shogyoHaakuRitsu: parentEstate?.shogyoHaakuRitsu
                     });
                 }
                 (model?.allianceService || allianceService).form(newClanId, playerClanId, 9999, 99999);
@@ -7020,23 +7030,31 @@ const OFFICERS = [
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
                 let maxKawayoke = target.estates.reduce((m, e) => Math.max(m, e.kawayoke || 0), 0);
                 let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, maxKawayoke / 100);
-                let lossPop = Math.floor(target.population * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
+                let civPop = target.nomin + target.chomin + target.bushi;
+                let lossCiv = Math.floor(civPop * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
+                if (lossCiv > 0 && civPop > 0) {
+                    let nLoss = Math.floor(lossCiv * (target.nomin / civPop));
+                    let cLoss = Math.floor(lossCiv * (target.chomin / civPop));
+                    let bLoss = lossCiv - nLoss - cLoss;
+                    target.nomin = Math.max(0, target.nomin - nLoss);
+                    target.chomin = Math.max(0, target.chomin - cLoss);
+                    target.bushi = Math.max(0, target.bushi - bLoss);
+                }
+                let lossSoldiers = 0;
+                target.commanders.forEach(c => {
+                    let loss = Math.floor(c.soldiers * CONFIG.EVENTS.EPIDEMIC_SOLDIER_LOSS);
+                    if (loss > 0) {
+                        lossSoldiers += loss;
+                        officerRepository.byId(c.uid).reduceTroops(loss);
+                    }
+                });
+                target.data.population = target.population;
+                let lossPop = lossCiv + lossSoldiers;
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【疫病】${target.name} で疫病が発生！ 川除(衛生)の効果(Lv${maxKawayoke})で被害を抑えました(人 - ${lossPop})`, 'warning');
                 } else {
                     log(`【疫病】${target.name} で疫病が発生！ 人口が激減しました(人 - ${lossPop})`, 'danger');
                 }
-                target.population = Math.max(0, target.population - lossPop);
-                target.commanders.forEach(c => {
-                    let loss = Math.floor(c.soldiers * CONFIG.EVENTS.EPIDEMIC_SOLDIER_LOSS);
-                    if (loss > 0) {
-                        c.soldiers -= loss;
-                        let ratio = loss / (c.soldiers + loss);
-                        c.troops.inf = Math.floor(c.troops.inf * (1 - ratio));
-                        c.troops.cav = Math.floor(c.troops.cav * (1 - ratio));
-                        c.troops.gun = Math.floor(c.troops.gun * (1 - ratio));
-                    }
-                });
             }
 
             /** Bumper Harvest — Autumn bonus yield */
@@ -7224,7 +7242,8 @@ const OFFICERS = [
                     defense: 0,
                     guns: 0, horses: 0, bows: 0,
                     hiden: 0, kawayoke: 0,
-                    omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU,
+                    omotedakaRitsu: PROVINCES[provinceId]?.omotedakaRitsu ?? CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU,
+                    shogyoHaakuRitsu: PROVINCES[provinceId]?.shogyoHaakuRitsu ?? CONFIG.ECONOMY.DEFAULT_SHOGYO_HAAKU_RITSU,
                     taxRateRice: 40, taxRateGold: 40,
                     policy: 'manual',
                     isRebel: false,
@@ -7458,15 +7477,15 @@ const OFFICERS = [
                         console.warn(`人口不整合: ${hist.name} (bushi=${hist.bushi} + chomin=${hist.chomin} + nomin=${hist.nomin} = ${hist.bushi + hist.chomin + hist.nomin}, pop=${hist.population})`);
                     }
 
-                    // Compute initial resources based on expected annual tax revenue
-                    // Expected Annual Rice Tax = total stone * 0.75 (omotedaka) * 0.4 (tax rate)
-                    // Expected Annual Gold Tax = chomin * 10 (commerce multiplier) * 0.4 (tax rate)
-                    // Initial Rice = 8 months worth of annual rice tax (to cover upkeep until September harvest)
-                    // Initial Gold = 2 months worth of annual gold tax (to cover upkeep until March spring tax)
+                    // Compute initial resources based on expected annual grasped tax revenue (Plan B)
                     const initCho = hist.cho ?? Math.round((hist.nomin || 0) / (hist.nominPerCho || 10));
                     const initMaxCho = hist.maxCho ?? Math.max(initCho, 1000);
-                    const annualRiceTax = (initCho * hist.tanshu + hist.chomin * hist.coeff) * 0.75 * 0.4;
-                    const annualGoldTax = (hist.chomin * hist.coeff) * 0.4;
+                    const initRitsuAgri = hist.omotedakaRitsu ?? CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU;
+                    const initRitsuComm = hist.shogyoHaakuRitsu ?? CONFIG.ECONOMY.DEFAULT_SHOGYO_HAAKU_RITSU;
+                    const initOffAgri = Math.floor(Math.floor(initCho * hist.tanshu) * initRitsuAgri);
+                    const initOffComm = Math.floor(Math.round(hist.chomin * hist.coeff) * initRitsuComm);
+                    const annualRiceTax = initOffAgri * 0.4;
+                    const annualGoldTax = initOffComm * 0.4;
                     let totalGold = Math.floor(annualGoldTax * (1 / 12));
                     let totalRice = Math.floor(annualRiceTax * (8 / 12));
 
@@ -7505,6 +7524,7 @@ const OFFICERS = [
                         name: hist.name,
                         terrain: hist.terrain,
                         population: hist.population,
+                        bushi: hist.bushi,
                         nomin: hist.nomin,
                         chomin: hist.chomin,
                         nominPerCho: hist.nominPerCho,
@@ -7548,14 +7568,15 @@ const OFFICERS = [
                     });
                     let hasManualShares = Object.keys(manualShares).length > 0;
 
-                    let initialDensity = Math.max(100, Math.min(300, 100 + Math.floor(((hist.coeff || 0.65) - 0.4) * 400)));
+                    let initialDensity = Math.max(100, Math.min(300, 100 + Math.floor(((hist.coeff || 1.15) - 0.80) * 115)));
                     if (presentClanIds.length === 1 && !hasManualShares) {
                         let cid = presentClanIds[0];
                         estateRepository.create(provinceId, cid, {
                             gold: totalGold, rice: totalRice,
                             cho: initCho, commerceArea: Math.ceil(hist.chomin / initialDensity),
                             defense: rand(100, 50),
-                            hiden: hist.hiden || 0, kawayoke: hist.kawayoke || 0
+                            hiden: hist.hiden || 0, kawayoke: hist.kawayoke || 0,
+                            omotedakaRitsu: initRitsuAgri, shogyoHaakuRitsu: initRitsuComm
                         });
                     } else if (presentClanIds.length > 1 || hasManualShares) {
                         // Ensure all manual share clans are included
@@ -7564,6 +7585,7 @@ const OFFICERS = [
                             if (!presentClanIds.includes(cid)) presentClanIds.push(cid);
                         }
 
+                        let createdEstates = [];
                         if (hasManualShares) {
                             // Use manual shares where specified, distribute remainder by weight
                             let usedShare = Object.values(manualShares).reduce((s, v) => s + v, 0);
@@ -7579,12 +7601,14 @@ const OFFICERS = [
                                 let share = manualShares[cid] !== undefined
                                     ? manualShares[cid]
                                     : (autoWeights[cid] || 1) / totalAutoWeight * remainShare;
-                                estateRepository.create(provinceId, cid, {
+                                let est = estateRepository.create(provinceId, cid, {
                                     gold: Math.floor(totalGold * share), rice: Math.floor(totalRice * share),
                                     cho: Math.floor(initCho * share), commerceArea: Math.ceil((hist.chomin * share) / initialDensity),
                                     defense: Math.floor(rand(100, 50) * share),
-                                    hiden: Math.floor((hist.hiden || 0) * share), kawayoke: Math.floor((hist.kawayoke || 0) * share)
+                                    hiden: Math.floor((hist.hiden || 0) * share), kawayoke: Math.floor((hist.kawayoke || 0) * share),
+                                    omotedakaRitsu: initRitsuAgri, shogyoHaakuRitsu: initRitsuComm
                                 });
+                                createdEstates.push({ est, share });
                             });
                         } else {
                             // Auto allocation by role-weighted officer count
@@ -7595,13 +7619,23 @@ const OFFICERS = [
                             let totalWeight = Object.values(weights).reduce((s, w) => s + w, 0);
                             presentClanIds.forEach(cid => {
                                 let share = (weights[cid] || 1) / totalWeight;
-                                estateRepository.create(provinceId, cid, {
+                                let est = estateRepository.create(provinceId, cid, {
                                     gold: Math.floor(totalGold * share), rice: Math.floor(totalRice * share),
                                     cho: Math.floor(initCho * share), commerceArea: Math.ceil((hist.chomin * share) / initialDensity),
                                     defense: Math.floor(rand(100, 50) * share),
-                                    hiden: Math.floor((hist.hiden || 0) * share), kawayoke: Math.floor((hist.kawayoke || 0) * share)
+                                    hiden: Math.floor((hist.hiden || 0) * share), kawayoke: Math.floor((hist.kawayoke || 0) * share),
+                                    omotedakaRitsu: initRitsuAgri, shogyoHaakuRitsu: initRitsuComm
                                 });
+                                createdEstates.push({ est, share });
                             });
+                        }
+                        // Preserve integer cho remainder on dominant estate so multi-clan provinces lose 0 cho
+                        if (createdEstates.length > 0) {
+                            let allocatedCho = createdEstates.reduce((s, x) => s + x.est.cho, 0);
+                            if (allocatedCho < initCho) {
+                                createdEstates.sort((a, b) => b.share - a.share);
+                                createdEstates[0].est.cho += (initCho - allocatedCho);
+                            }
                         }
                     }
 
@@ -7633,27 +7667,19 @@ const OFFICERS = [
                 this.initializeRelations();
             }
 
-            /** Assign initial troops to commanders in a province */
+            /** Assign initial troops to commanders in a province, drawing from prov.bushi without distorting nomin/population */
             _assignTroops(provinceId, population) {
-                let commanders = provinceRepository.byId(provinceId).commanders;
-                if (commanders.length === 0) return;
-
                 const prov = world.provinces[provinceId];
                 if (!prov) return;
 
-                // 1. Custom troop ratio (default 3% if not specified)
+                let commanders = provinceRepository.byId(provinceId).commanders;
+                if (commanders.length === 0) return;
+
                 const ratio = PROVINCES[provinceId]?.soldierRatio !== undefined ? PROVINCES[provinceId].soldierRatio : 0.03;
-                let total = Math.floor(prov.population * ratio);
+                let basePop = population || prov.population;
+                let total = Math.floor(basePop * ratio);
                 let per = Math.floor(total / commanders.length);
                 let remainder = total % commanders.length;
-
-                // 2. Base troop level (5.0%)
-                let baseTotal = Math.floor(prov.population * 0.05);
-
-                // 3. Peasant buffer calculation: add/subtract the difference between base 5% troops
-                // and custom ratio troops to/from farmers (nomin).
-                // If ratio < 0.05 (like Oda 1.2%), the surplus becomes positive and increases initial farmers.
-                let surplus = baseTotal - total;
 
                 commanders.forEach((c, i) => {
                     let soldiers = per + (i < remainder ? 1 : 0);
@@ -7661,19 +7687,23 @@ const OFFICERS = [
 
                     let r = Math.random();
                     if (r < 0.6) {
-                        c.troops = { inf: soldiers, cav: 0, gun: 0, bow: 0 };
+                        c.troops = { peasant: 0, inf: soldiers, cav: 0, gun: 0, bow: 0 };
                     } else if (r < 0.8) {
                         let inf = Math.floor(soldiers / 2);
-                        c.troops = { inf, cav: soldiers - inf, gun: 0, bow: 0 };
+                        c.troops = { peasant: 0, inf, cav: soldiers - inf, gun: 0, bow: 0 };
                     } else {
                         let inf = Math.floor(soldiers / 2);
-                        c.troops = { inf, cav: 0, gun: soldiers - inf, bow: 0 };
+                        c.troops = { peasant: 0, inf, cav: 0, gun: soldiers - inf, bow: 0 };
                     }
                 });
 
-                // Apply the surplus/shortage of farmers directly to prov.nomin,
-                // while keeping prov.population unchanged from the master data.
-                prov.nomin = Math.max(0, prov.nomin + surplus);
+                // Draw mobilized soldiers out of prov.bushi (keeping bushi + soldiers === hist.bushi and nomin === hist.nomin)
+                let fromBushi = Math.min(prov.bushi ?? 0, total);
+                prov.bushi = Math.max(0, (prov.bushi ?? 0) - fromBushi);
+                let remFromNomin = total - fromBushi;
+                if (remFromNomin > 0) {
+                    prov.nomin = Math.max(0, prov.nomin - remFromNomin);
+                }
             }
 
             /**
@@ -8066,33 +8096,48 @@ const OFFICERS = [
                 return this.commanders.reduce((s, o) => s + (o.soldiers || 0), 0);
             }
 
-            /** @returns {number} Population (shared across all estates) */
+            /** @returns {number} Population (shared across all estates: nomin + chomin + non-mobilized bushi + soldiers) */
             get population() {
-                return this.nomin + this.chomin + this.totalSoldiers;
+                return this.nomin + this.chomin + this.bushi + this.totalSoldiers;
             }
             /** @param {number} val */
             set population(val) {
                 let oldPop = this.population;
                 let diff = val - oldPop;
                 if (diff !== 0) {
-                    let totalP = this.nomin + this.chomin;
-                    let nRatio = totalP > 0 ? this.nomin / totalP : 0.8;
-                    let nChange = Math.round(diff * nRatio);
-                    let cChange = diff - nChange;
-                    this.nomin = Math.max(0, this.nomin + nChange);
-                    this.chomin = Math.max(0, this.chomin + cChange);
+                    let totalCiv = this.nomin + this.chomin + this.bushi;
+                    if (totalCiv > 0) {
+                        let bChange = Math.round(diff * (this.bushi / totalCiv));
+                        let cChange = Math.round(diff * (this.chomin / totalCiv));
+                        if (diff > 0) {
+                            let cCap = Math.max(this.chomin, this.maxChomin);
+                            cChange = Math.min(cChange, Math.max(0, cCap - this.chomin));
+                        }
+                        let nChange = diff - bChange - cChange;
+                        this.bushi = Math.max(0, this.bushi + bChange);
+                        this.chomin = Math.max(0, this.chomin + cChange);
+                        this.nomin = Math.max(0, this.nomin + nChange);
+                    } else if (diff > 0) {
+                        this.nomin = Math.max(0, this.nomin + diff);
+                    }
+                    this.data.population = this.population;
                 }
             }
+
+            /** @returns {number} Non-mobilized Bushi (samurai households/retainers) */
+            get bushi() { return this.data.bushi ?? 0; }
+            /** @param {number} val */
+            set bushi(val) { this.data.bushi = Math.max(0, val); }
 
             /** @returns {number} Nomin (farmers) */
             get nomin() { return this.data.nomin ?? 0; }
             /** @param {number} val */
-            set nomin(val) { this.data.nomin = val; }
+            set nomin(val) { this.data.nomin = Math.max(0, val); }
 
             /** @returns {number} Chomin (townspeople) */
             get chomin() { return this.data.chomin ?? 0; }
             /** @param {number} val */
-            set chomin(val) { this.data.chomin = val; }
+            set chomin(val) { this.data.chomin = Math.max(0, val); }
 
             /** @returns {number} Nomin per Cho (required farmers per cho) */
             get nominPerCho() { return this.data.nominPerCho ?? 6.5; }
@@ -8128,13 +8173,19 @@ const OFFICERS = [
             get tanshu() { return this.data.tanshu || 10; }
             set tanshu(val) { this.data.tanshu = val; }
 
-            /** @returns {number} Commerce coefficient — geographic attribute */
-            get coeff() { return this.data.coeff || 0.65; }
-            set coeff(val) { this.data.coeff = Math.max(0.40, Math.min(1.50, val)); }
+            /** @returns {number} Real commerce output coefficient per chomin (貫/人) — geographic attribute */
+            get coeff() { return this.data.coeff || 1.15; }
+            set coeff(val) { this.data.coeff = Math.max(0.40, Math.min(this.maxCoeff, val)); }
+
+            /** @returns {number} Max commerce coefficient reachable via Rakuichi-Rakuza */
+            get maxCoeff() {
+                let base = this.static ? this.static.coeff : 1.15;
+                return Math.min(3.20, Math.round(base * 1.45 * 100) / 100);
+            }
 
             /** @returns {number} Townspeople density per cho (人/町) based on coeff */
             get density() {
-                let d = 100 + Math.floor((this.coeff - 0.4) * 400);
+                let d = 100 + Math.floor((this.coeff - 0.80) * 115);
                 return Math.max(100, Math.min(300, d));
             }
 
@@ -8252,10 +8303,13 @@ const OFFICERS = [
             set clanId(val) {
                 console.warn('Province.clanId setter is deprecated. Use conquerEstateFrom() instead.', new Error().stack);
                 let oldEstates = this.estates;
+                let defaultAgriRitsu = this.static?.omotedakaRitsu ?? CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU;
+                let defaultCommRitsu = this.static?.shogyoHaakuRitsu ?? CONFIG.ECONOMY.DEFAULT_SHOGYO_HAAKU_RITSU;
                 let merged = {
                     gold: 0, rice: 0, cho: 0, commerceArea: 0, defense: 0,
                     guns: 0, horses: 0, bows: 0, hiden: 0, kawayoke: 0,
-                    omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU,
+                    omotedakaRitsu: oldEstates.length > 0 ? 0 : defaultAgriRitsu,
+                    shogyoHaakuRitsu: oldEstates.length > 0 ? 0 : defaultCommRitsu,
                     taxRateRice: 40, taxRateGold: 40, policy: 'manual', isRebel: false
                 };
                 for (let e of oldEstates) {
@@ -8270,10 +8324,13 @@ const OFFICERS = [
                     merged.hiden = Math.max(merged.hiden, e.hiden || 0);
                     merged.kawayoke = Math.max(merged.kawayoke, e.kawayoke || 0);
                     if (e.omotedakaRitsu) merged.omotedakaRitsu = Math.max(merged.omotedakaRitsu, e.omotedakaRitsu);
+                    if (e.shogyoHaakuRitsu) merged.shogyoHaakuRitsu = Math.max(merged.shogyoHaakuRitsu, e.shogyoHaakuRitsu);
                     if (e.taxRateRice) merged.taxRateRice = e.taxRateRice;
                     if (e.taxRateGold) merged.taxRateGold = e.taxRateGold;
                     if (e.policy) merged.policy = e.policy;
                 }
+                if (!merged.omotedakaRitsu) merged.omotedakaRitsu = defaultAgriRitsu;
+                if (!merged.shogyoHaakuRitsu) merged.shogyoHaakuRitsu = defaultCommRitsu;
                 // Remove all old estates for this province
                 oldEstates.forEach(e => estateRepository.remove(e.id));
                 // Create new estate for new owner
@@ -8291,6 +8348,8 @@ const OFFICERS = [
             conquerEstateFrom(loserClanId, winnerClanId) {
                 if (winnerClanId == null) return;
                 let loserEstates = loserClanId != null ? this.clanEstates(loserClanId) : [];
+                const defaultAgriRitsu = this.static?.omotedakaRitsu ?? CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU;
+                const defaultCommRitsu = this.static?.shogyoHaakuRitsu ?? CONFIG.ECONOMY.DEFAULT_SHOGYO_HAAKU_RITSU;
                 if (loserEstates.length === 0) {
                     // Neutral / unowned province conquest: initialize a fresh estate from province baseline
                     if (this.estates.length === 0) {
@@ -8305,7 +8364,8 @@ const OFFICERS = [
                             guns: 0, horses: 0, bows: 0,
                             hiden: hist.hiden || 0,
                             kawayoke: hist.kawayoke || 0,
-                            omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU
+                            omotedakaRitsu: defaultAgriRitsu,
+                            shogyoHaakuRitsu: defaultCommRitsu
                         });
                     }
                     return;
@@ -8325,10 +8385,11 @@ const OFFICERS = [
                         winnerEstate.hiden = Math.max(winnerEstate.hiden, le.hiden || 0);
                         winnerEstate.kawayoke = Math.max(winnerEstate.kawayoke, le.kawayoke || 0);
                         winnerEstate.omotedakaRitsu = Math.max(winnerEstate.omotedakaRitsu, le.omotedakaRitsu || 0);
+                        winnerEstate.shogyoHaakuRitsu = Math.max(winnerEstate.shogyoHaakuRitsu, le.shogyoHaakuRitsu || 0);
                     }
                 } else {
                     // Winner has no estate here yet — create one from loser's combined resources
-                    let merged = { gold: 0, rice: 0, cho: 0, commerceArea: 0, defense: 0, guns: 0, horses: 0, bows: 0, hiden: 0, kawayoke: 0, omotedakaRitsu: CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU };
+                    let merged = { gold: 0, rice: 0, cho: 0, commerceArea: 0, defense: 0, guns: 0, horses: 0, bows: 0, hiden: 0, kawayoke: 0, omotedakaRitsu: 0, shogyoHaakuRitsu: 0 };
                     for (let le of loserEstates) {
                         merged.gold += le.gold || 0; merged.rice += le.rice || 0;
                         merged.cho += le.cho || 0; merged.commerceArea += le.commerceArea || 0;
@@ -8338,7 +8399,10 @@ const OFFICERS = [
                         merged.hiden = Math.max(merged.hiden, le.hiden || 0);
                         merged.kawayoke = Math.max(merged.kawayoke, le.kawayoke || 0);
                         merged.omotedakaRitsu = Math.max(merged.omotedakaRitsu, le.omotedakaRitsu || 0);
+                        merged.shogyoHaakuRitsu = Math.max(merged.shogyoHaakuRitsu, le.shogyoHaakuRitsu || 0);
                     }
+                    if (!merged.omotedakaRitsu) merged.omotedakaRitsu = defaultAgriRitsu;
+                    if (!merged.shogyoHaakuRitsu) merged.shogyoHaakuRitsu = defaultCommRitsu;
                     estateRepository.create(this.id, winnerClanId, merged);
                 }
                 // Remove loser's estates
@@ -8357,8 +8421,14 @@ const OFFICERS = [
             /** @returns {Clan|null} Dominant clan */
             get clan() { return clanRepository.byId(this.clanId); }
 
-            /** @returns {number} Total stone yield (kokudaka) across all estates */
+            /** @returns {number} Total grasped stone/kan yield (表貫高) across all estates */
             get power() { return this.estates.reduce((s, e) => s + e.power, 0); }
+
+            /** @returns {number} Total grasped agricultural kokudaka (表高) across all estates */
+            get totalAgriKokudaka() { return this.estates.reduce((s, e) => s + e.agriKokudaka, 0); }
+
+            /** @returns {number} Real ungrasped economic output (実農業生産 + 実商業収益) */
+            get realPower() { return Math.floor(this.totalCho * this.tanshu + 1e-9) + Math.floor(this.chomin * this.coeff + 1e-9); }
 
             /** @returns {Estate|null} Dominant estate (use estate(clanId) instead for specific access) */
             get dominantEstate() { return this.estate(this.clanId); }
@@ -8446,27 +8516,27 @@ const OFFICERS = [
                 return 1.0;
             }
 
-            /** Calculate and apply population growth */
+            /** Calculate and apply population growth (Plan B: real post-tax sustenance & urban migration) */
             calculatePopulationGrowth() {
                 const P = CONFIG.POPULATION;
-                let d = this.data;
-                
-                // 1. 物理的な土地収容量 (Capacity) による飽和判定
-                let capacity = (this.power * P.CAPACITY_POWER_MULT) + (this.maxChomin * P.CAPACITY_COMMERCE_MULT);
-                let saturation = d.population / Math.max(1, capacity);
-                
+                let curPop = this.population;
+                let estates = this.estates;
+                let totalCho = this.totalCho || 1;
+
+                // 1. 物理的な土地収容量 (Capacity: 実生産ベース) による飽和判定
+                let capacity = (this.realPower * P.CAPACITY_POWER_MULT) + (this.maxChomin * P.CAPACITY_COMMERCE_MULT);
+                let saturation = curPop / Math.max(1, capacity);
+
                 let growthRate = P.BASE_GROWTH_RATE;
                 if (saturation > 1.2) growthRate -= P.OVERSATURATED_PENALTY;
                 else if (saturation > 1.0) growthRate -= P.SATURATED_PENALTY;
                 else if (saturation < 0.5) growthRate += P.UNDERPOP_BONUS;
 
                 // 2. 税率による成長補正 (Tax Factor)
-                let estates = this.estates;
-                let totalCho = this.totalCho || 1;
                 let avgTax = 40;
                 if (estates.length > 0) {
                     let weightedTax = estates.reduce((s, e) => {
-                        let share = (e.cho || 0) / totalCho;
+                        let share = this.totalCho > 0 ? (e.cho || 0) / totalCho : (1 / estates.length);
                         let eTax = ((e.taxRateRice ?? 40) + (e.taxRateGold ?? 40)) / 2;
                         return s + eTax * share;
                     }, 0);
@@ -8480,47 +8550,79 @@ const OFFICERS = [
                     taxFactor = -(avgTax - 60) * P.TAX_GROWTH_PENALTY;
                 }
 
-                // 3. 【新設】「石高 vs 人口」による食糧需給（コメ余剰率）の計算
-                // 年間コメ生産力 (石高)
-                let kokudaka = Math.floor(this.totalCho * this.tanshu);
-                // 民の年間必要コメ量 (1人1年1石)
-                let foodRequired = d.population;
-                let foodRatio = kokudaka / Math.max(1, foodRequired);
-                
+                // 3. 案B: 実生産から領主徴税分を差し引いた「民の手元食い扶持」による食糧需給判定
+                // ※動員兵士は領主の蔵米（徴税分）から兵糧支給されるため、非動員住民 (nomin + chomin + bushi) の必要量 (年0.80石/人) と比較
+                let reqNomin = this.totalCho * this.nominPerCho;
+                let laborRatio = reqNomin > 0 ? Math.min(1.0, this.nomin / reqNomin) : 1.0;
+                let realAgriOutput = this.totalCho * this.tanshu * laborRatio;
+                let realCommOutput = this.chomin * this.coeff;
+                let totalAgriTax = estates.reduce((s, e) => s + Math.floor(e.agriKokudaka * laborRatio) * ((e.taxRateRice ?? 40) / 100), 0);
+                let totalCommTax = estates.reduce((s, e) => s + e.commerce * ((e.taxRateGold ?? 40) / 100), 0);
+                let netSustenance = Math.max(0, (realAgriOutput - totalAgriTax) + (realCommOutput - totalCommTax));
+
+                let civPop = this.nomin + this.chomin + this.bushi;
+                let foodRequired = Math.max(1, civPop * 0.80);
+                let foodRatio = netSustenance / foodRequired;
+
                 let foodFactor = 0;
                 if (foodRatio >= 1.0) {
-                    // コメ余剰: 人口が増えやすくなる（最大で年+1.2%相当のボーナス）
                     foodFactor = Math.min(0.012 / 12, (foodRatio - 1.0) * 0.005 / 12);
                 } else {
-                    // コメ不足: 飢餓・他国逃亡が発生し、人口が減少（不足割合に応じて最大で年-12%のペナルティ）
                     foodFactor = -(1.0 - foodRatio) * 0.12 / 12;
                 }
 
                 // 総増加（減少）率の決定
                 let totalRate = growthRate + taxFactor + foodFactor;
-                let change = Math.floor(d.population * totalRate);
-                
-                // 飢餓による減少が発生した場合のログ出力 (プレイヤー領地のみ、激しい減少時に警告)
+                let change = Math.floor(curPop * totalRate);
+                if (curPop + change < P.MIN_POPULATION) {
+                    change = P.MIN_POPULATION - curPop;
+                }
+
+                // 飢餓による減少が発生した場合のログ出力 (プレイヤー領地のみ、3ヶ月に1回警告)
                 if (foodRatio < 0.95 && change < 0 && this.clanId === PLAYER_ID) {
                     let deficitPct = Math.round((1.0 - foodRatio) * 100);
-                    // 3ヶ月に1回程度ログを出力してプレイヤーに警告
                     if (world.month % 3 === 0) {
-                        log(`【食糧危機】${this.name}では食糧（石高）が人口に対して${deficitPct}%不足しており、飢餓が発生しています！ (人口が減少中)`, 'error');
+                        log(`【食糧危機】${this.name}では民の手元食い扶持が${deficitPct}%不足しており、飢餓・逃散が発生しています！ (人口が減少中)`, 'error');
                     }
                 }
 
-                let oldPop = d.population;
-                d.population = Math.max(P.MIN_POPULATION, d.population + change);
-                let actualChange = d.population - oldPop;
-
-                if (actualChange !== 0) {
-                    let totalP = (d.nomin ?? 0) + (d.chomin ?? 0);
-                    let nRatio = totalP > 0 ? (d.nomin ?? 0) / totalP : 0.8;
-                    let nChange = Math.round(actualChange * nRatio);
-                    let cChange = actualChange - nChange;
-                    d.nomin = Math.max(0, (d.nomin ?? 0) + nChange);
-                    d.chomin = Math.max(0, (d.chomin ?? 0) + cChange);
+                if (change > 0) {
+                    let bRatio = civPop > 0 ? this.bushi / civPop : 0.05;
+                    let bGain = Math.round(change * bRatio);
+                    let remGain = change - bGain;
+                    let urbanRoom = Math.max(0, this.maxChomin - this.chomin);
+                    let cGain = 0;
+                    if (urbanRoom > 0 && remGain > 0) {
+                        let commoners = this.nomin + this.chomin;
+                        let baseCRatio = commoners > 0 ? this.chomin / commoners : 0.1;
+                        let targetCRatio = Math.min(0.65, baseCRatio + 0.20);
+                        cGain = Math.min(urbanRoom, Math.round(remGain * targetCRatio));
+                    }
+                    let nGain = remGain - cGain;
+                    this.bushi += bGain;
+                    this.chomin += cGain;
+                    this.nomin += nGain;
+                } else if (change < 0 && civPop > 0) {
+                    let loss = Math.min(civPop, -change);
+                    let nLoss = Math.round(loss * (this.nomin / civPop));
+                    let cLoss = Math.round(loss * (this.chomin / civPop));
+                    let bLoss = loss - nLoss - cLoss;
+                    this.nomin = Math.max(0, this.nomin - nLoss);
+                    this.chomin = Math.max(0, this.chomin - cLoss);
+                    this.bushi = Math.max(0, this.bushi - bLoss);
                 }
+
+                // 4. 商業地拡大に伴う農村余剰人口の都市流入（耕作維持下限の102%を超える余剰農民のみ移動）
+                let urbanRoomAfter = Math.max(0, this.maxChomin - this.chomin);
+                let safeNomin = Math.ceil(this.totalCho * this.nominPerCho * 1.02);
+                let surplusNomin = Math.max(0, this.nomin - safeNomin);
+                if (urbanRoomAfter > 0 && surplusNomin > 0 && this.chominLoyalty >= 40) {
+                    let migrate = Math.min(urbanRoomAfter, surplusNomin, Math.max(1, Math.floor(urbanRoomAfter * 0.05)));
+                    this.nomin -= migrate;
+                    this.chomin += migrate;
+                }
+
+                this.data.population = this.population;
             }
 
             /** Apply hierarchy morale bonuses to commanders in this province */
@@ -8595,9 +8697,9 @@ const OFFICERS = [
                 let e = this._resolveEstate(clanId);
                 return e ? e.developFarm(busho, investment) : { error: '領地なし' };
             }
-            executeKenchi(busho, clanId) {
+            executeKenchi(busho, clanId, mode = 'agri') {
                 let e = this._resolveEstate(clanId);
-                return e ? e.executeKenchi(busho) : { error: '領地なし' };
+                return e ? e.executeKenchi(busho, mode) : { error: '領地なし' };
             }
             developCommerce(busho, investment, clanId) {
                 let e = this._resolveEstate(clanId);
@@ -8711,10 +8813,23 @@ const OFFICERS = [
                 return Math.round(prov.chomin * (this.commerceArea / totalArea));
             }
 
-            get commerce() {
+            get realAgri() {
+                let prov = this.province;
+                return Math.floor(this.cho * (prov ? prov.tanshu : 10) + 1e-9);
+            }
+
+            get agriKokudaka() {
+                return Math.floor(this.realAgri * this.omotedakaRitsu + 1e-9);
+            }
+
+            get realCommerce() {
                 let prov = this.province;
                 if (!prov) return 0;
-                return Math.floor(this.chomin * prov.coeff);
+                return Math.floor(this.chomin * prov.coeff + 1e-9);
+            }
+
+            get commerce() {
+                return Math.floor(this.realCommerce * this.shogyoHaakuRitsu + 1e-9);
             }
             get defense() { return this.data.defense || 0; }
             set defense(val) { this.data.defense = val; }
@@ -8728,8 +8843,10 @@ const OFFICERS = [
             set hiden(val) { this.data.hiden = val; }
             get kawayoke() { return this.data.kawayoke || 0; }
             set kawayoke(val) { this.data.kawayoke = val; }
-            get omotedakaRitsu() { return this.data.omotedakaRitsu || CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU; }
+            get omotedakaRitsu() { return this.data.omotedakaRitsu ?? (this.province?.static?.omotedakaRitsu ?? CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU); }
             set omotedakaRitsu(val) { this.data.omotedakaRitsu = val; }
+            get shogyoHaakuRitsu() { return this.data.shogyoHaakuRitsu ?? (this.province?.static?.shogyoHaakuRitsu ?? CONFIG.ECONOMY.DEFAULT_SHOGYO_HAAKU_RITSU); }
+            set shogyoHaakuRitsu(val) { this.data.shogyoHaakuRitsu = val; }
             get taxRateRice() { return this.data.taxRateRice ?? 40; }
             set taxRateRice(val) { this.data.taxRateRice = val; }
             get taxRateGold() { return this.data.taxRateGold ?? 40; }
@@ -8739,12 +8856,9 @@ const OFFICERS = [
             get isRebel() { return !!this.data.isRebel; }
             set isRebel(val) { this.data.isRebel = val; }
 
-            /** 知行高 — この領地の石高 */
+            /** 知行高 — この領地の表貫高（表高 + 把握商値） */
             get power() {
-                let prov = this.province;
-                let agri = this.cho * (prov ? prov.tanshu : 10);
-                let comm = this.commerce;
-                return Math.floor(agri + comm);
+                return this.agriKokudaka + this.commerce;
             }
 
             // --- Economic Methods ---
@@ -8759,28 +8873,47 @@ const OFFICERS = [
                 let yieldPenalty = 1.0;
                 
                 let oldCho = this.cho;
+                let oldAgri = this.agriKokudaka;
                 // Cannot exceed province maxCho (shared limit)
                 this.cho = Math.min(this.cho + choGain, this.cho + (prov.maxCho - prov.totalCho));
                 if (this.cho < oldCho) this.cho = oldCho; // safety
                 let actualGain = this.cho - oldCho;
                 this.gold -= investment;
-                let kokudakaGain = Math.floor(actualGain * prov.tanshu);
+                let kokudakaGain = this.agriKokudaka - oldAgri;
                 return { gain: actualGain, kokudakaGain, hidenBonus, yieldPenalty, newCho: this.cho, maxCho: prov.maxCho };
             }
 
-            /** Execute kenchi (land survey) — increase omotedakaRitsu */
-            executeKenchi(busho) {
+            /** Execute kenchi — 'agri' increases omotedakaRitsu, 'comm' increases shogyoHaakuRitsu */
+            executeKenchi(busho, mode = 'agri') {
                 const E = CONFIG.ECONOMY;
                 let prov = this.province;
-                if (this.omotedakaRitsu >= 1.0) return { error: '既に表高率100%です' };
-                let oldRate = this.omotedakaRitsu;
-                this.omotedakaRitsu = Math.min(1.0, Math.round((this.omotedakaRitsu + E.KENCHI_INCREMENT) * 100) / 100);
                 let loyDrop = E.KENCHI_LOYALTY_DROP;
-                prov.civilLoyalty = Math.max(0, prov.civilLoyalty - loyDrop);
-                return { oldRate, newRate: this.omotedakaRitsu, loyaltyDrop: loyDrop };
+                if (mode === 'comm') {
+                    if (this.shogyoHaakuRitsu >= 1.0) return { error: 'これ以上の町方・座改めは不要です' };
+                    let oldRate = this.shogyoHaakuRitsu;
+                    let oldPower = this.power;
+                    this.shogyoHaakuRitsu = Math.min(1.0, Math.round((this.shogyoHaakuRitsu + E.KENCHI_INCREMENT) * 100) / 100);
+                    let curNomLoy = prov.nominLoyalty;
+                    let newChoLoy = Math.max(0, prov.chominLoyalty - loyDrop);
+                    prov.nominLoyalty = curNomLoy;
+                    prov.chominLoyalty = newChoLoy;
+                    prov.data.civil_loyalty = Math.round((curNomLoy * prov.nomin + newChoLoy * prov.chomin) / Math.max(1, prov.nomin + prov.chomin));
+                    return { mode: 'comm', oldRate, newRate: this.shogyoHaakuRitsu, powerGain: this.power - oldPower, loyaltyDrop: loyDrop };
+                } else {
+                    if (this.omotedakaRitsu >= 1.0) return { error: 'これ以上の田畑検地は不要です' };
+                    let oldRate = this.omotedakaRitsu;
+                    let oldPower = this.power;
+                    this.omotedakaRitsu = Math.min(1.0, Math.round((this.omotedakaRitsu + E.KENCHI_INCREMENT) * 100) / 100);
+                    let curChoLoy = prov.chominLoyalty;
+                    let newNomLoy = Math.max(0, prov.nominLoyalty - loyDrop);
+                    prov.chominLoyalty = curChoLoy;
+                    prov.nominLoyalty = newNomLoy;
+                    prov.data.civil_loyalty = Math.round((newNomLoy * prov.nomin + curChoLoy * prov.chomin) / Math.max(1, prov.nomin + prov.chomin));
+                    return { mode: 'agri', oldRate, newRate: this.omotedakaRitsu, powerGain: this.power - oldPower, loyaltyDrop: loyDrop };
+                }
             }
 
-            /** Develop commerce — increase commerce area */
+            /** Develop commerce — increase commerce area and attract surplus rural settlers */
             developCommerce(busho, investment) {
                 let prov = this.province;
                 if (!prov) return { error: '領地なし' };
@@ -8792,26 +8925,44 @@ const OFFICERS = [
                 gain = Math.max(1, gain);
                 this.gold -= investment;
                 
+                let oldComm = this.commerce;
                 let oldArea = this.commerceArea;
                 let maxAdd = prov.maxCommerceArea - prov.totalCommerceArea;
                 this.commerceArea = Math.min(this.commerceArea + gain, this.commerceArea + Math.max(0, maxAdd));
                 let actualGain = this.commerceArea - oldArea;
 
-                return { gain: actualGain, hidenBonus };
+                let settled = 0;
+                if (actualGain > 0) {
+                    let urbanRoom = Math.max(0, prov.maxChomin - prov.chomin);
+                    let safeNomin = Math.ceil(prov.totalCho * prov.nominPerCho * 1.02);
+                    let surplusNomin = Math.max(0, prov.nomin - safeNomin);
+                    if (urbanRoom > 0 && surplusNomin > 0) {
+                        settled = Math.min(urbanRoom, surplusNomin, Math.floor(actualGain * prov.density * 0.35));
+                        if (settled > 0) {
+                            prov.nomin -= settled;
+                            prov.chomin += settled;
+                            prov.data.population = prov.population;
+                        }
+                    }
+                }
+                let commGain = Math.max(0, this.commerce - oldComm);
+
+                return { gain: actualGain, settled, commGain, hidenBonus };
             }
 
-            /** Active commerce (Rakuichi Rakuaza) — increase commerce coefficient */
+            /** Active commerce (Rakuichi Rakuza) — increase commerce coefficient up to prov.maxCoeff */
             activeCommerce(busho, investment) {
                 let prov = this.province;
                 if (!prov) return { error: '領地なし' };
-                if (prov.coeff >= 1.50) return { error: '既に商業発展係数が上限(1.50)に達しています' };
+                let maxC = prov.maxCoeff;
+                if (prov.coeff >= maxC) return { error: `既に商業発展係数が上限(${maxC.toFixed(2)})に達しています` };
                 if (this.gold < investment) return { error: '金不足' };
                 let base = (busho.int / 300) * prov.terrainEconomicMod('active_commerce');
-                let gain = base * (investment / 100) * 0.05;
+                let gain = base * (investment / 100) * 0.08;
                 if (gain < 0.001) gain = 0.001;
                 this.gold -= investment;
-                prov.coeff = Math.min(1.50, prov.coeff + gain);
-                return { gain, newCoeff: prov.coeff };
+                prov.coeff = Math.min(maxC, Math.round((prov.coeff + gain) * 10000) / 10000);
+                return { gain, newCoeff: prov.coeff, maxCoeff: maxC };
             }
 
             /** Fortify castle defense */
@@ -8921,10 +9072,11 @@ const OFFICERS = [
                 // 作付け面積（国全体の総耕地）で割ることで、広い国ほど反収が上がりにくくする
                 let gain = totalGain / Math.max(1, prov.totalCho);
                 
-                // 上限は元々の反収の1.5倍
+                // 上限は元々の反収の1.35倍
                 let originalTanshu = prov.static ? prov.static.tanshu : 10;
-                let maxTanshu = originalTanshu * 1.5;
+                let maxTanshu = Math.round(originalTanshu * 1.35 * 10000) / 10000;
                 let oldTanshu = prov.tanshu;
+                let oldAgri = this.agriKokudaka;
                 
                 prov.tanshu = Math.min(prov.tanshu + gain, maxTanshu);
                 prov.tanshu = Math.round(prov.tanshu * 10000) / 10000; // 小数点第4位で丸め
@@ -8932,8 +9084,8 @@ const OFFICERS = [
                 let actualGain = prov.tanshu - oldTanshu;
                 this.gold -= investment;
                 
-                // 実質的な石高（power）の上昇分を計算（ログ出力用）
-                let kokudakaGain = Math.floor(this.cho * actualGain);
+                // 表高（agriKokudaka）の上昇分を計算（ログ出力用）
+                let kokudakaGain = Math.max(0, this.agriKokudaka - oldAgri);
                 
                 return { gain: actualGain, kokudakaGain, hidenBonus, newTanshu: prov.tanshu };
             }
@@ -9267,6 +9419,8 @@ const OFFICERS = [
                             cho: splitCho, commerceArea: splitCommerceArea,
                             defense: Math.floor((oldEstate.defense || 0) * landRatio * 0.3),
                             guns: splitGuns, horses: splitHorses, bows: splitBows,
+                            omotedakaRitsu: oldEstate.omotedakaRitsu,
+                            shogyoHaakuRitsu: oldEstate.shogyoHaakuRitsu,
                         });
                     }
                 }
@@ -9670,12 +9824,25 @@ const OFFICERS = [
 
                 if (currentSoldiers + count > cap) return { error: `兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}` };
                 if (est.gold < cost) return { error: `金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})` };
-                if (province.nomin < popCost) return { error: `農民不足(必要${popCost})` };
+                if (isPeasant) {
+                    if (province.nomin < popCost) return { error: `農民不足(必要${popCost})` };
+                } else {
+                    if ((province.bushi + province.nomin) < popCost) return { error: `徴募可能人口不足(必要${popCost})` };
+                }
 
                 est.gold -= cost;
-                province.nomin -= popCost;
-                // Only subtract from agricultural population (farmers), not the total population
-                // as soldiers are still a part of the total population.
+                let fromBushi = 0;
+                let fromNomin = 0;
+                if (isPeasant) {
+                    fromNomin = popCost;
+                    province.nomin -= popCost;
+                } else {
+                    // 足軽徴兵はまず非動員の武家・足軽予備層(bushi)から優先採用し、不足分のみ農民から採用
+                    fromBushi = Math.min(province.bushi, popCost);
+                    fromNomin = popCost - fromBushi;
+                    province.bushi -= fromBushi;
+                    province.nomin -= fromNomin;
+                }
 
                 let newRecMorale = Math.floor((province.civilLoyalty || 50) * 0.5);
                 let oldSoldiers = this.data.soldiers;
@@ -9687,15 +9854,21 @@ const OFFICERS = [
                     this.data.troops.inf += count;
                 }
                 this.data.soldiers += count;
+                province.data.population = province.population;
                 this.data.morale = Math.round((oldSoldiers * oldMorale + count * newRecMorale) / this.data.soldiers);
 
                 let loyaltyDrop = 1;
                 if (!isPeasant) {
-                    // Ashigaru (professional soldiers): minimal impact on agriculture, lighter loyalty drop
                     loyaltyDrop = Math.ceil((count / (province.population || 1)) * 10);
+                    if (fromNomin > 0) {
+                        let required = Math.floor((province.totalCho || 0) * province.nominPerCho);
+                        if (province.nomin < required && required > 0) {
+                            let shortage = (required - province.nomin) / required;
+                            loyaltyDrop = Math.ceil(loyaltyDrop + 10 * shortage);
+                        }
+                    }
                 } else {
                     // Peasant soldiers (conscripted farmers): direct impact on agricultural workforce
-                    // base drop relative to the conscription ratio of farmers
                     let prevNomin = province.nomin + popCost;
                     let baseDrop = Math.ceil((popCost / (prevNomin || 1)) * 15);
                     loyaltyDrop = baseDrop;
@@ -9715,9 +9888,9 @@ const OFFICERS = [
             }
 
             /**
-             * Disband soldiers, returning equipment to province stock.
+             * Disband soldiers, returning equipment to province stock and restoring class population.
              * @param {number} count - Number to disband
-             * @param {object} province - Province raw data
+             * @param {object} province - Province wrapper
              * @returns {{ error?: string, refundGuns: number, refundHorses: number }}
              */
             disband(count, province) {
@@ -9763,7 +9936,9 @@ const OFFICERS = [
                 }
 
                 this.data.soldiers -= count;
-                province.nomin += count;
+                province.nomin += peasReduce;
+                province.bushi += (count - peasReduce);
+                province.data.population = province.population;
                 let loyaltyGain = Math.floor(count / 100);
                 province.civilLoyalty = Math.min(100, province.civilLoyalty + loyaltyGain);
 
@@ -9892,7 +10067,7 @@ const OFFICERS = [
 
         // Game Init Logic moved to world.initGame()
 
-        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell', recruitType: 'ashigaru', giftType: 'gold' };
+        let uiState = { selectingTarget: false, sourceProvinceId: null, activeBushoUid: null, followers: [], currentProvince: null, pendingCommand: null, marketMode: 'sell', recruitType: 'ashigaru', kenchiMode: 'agri', giftType: 'gold' };
         // provinces are accessed via world.provinces
         // officers are accessed via world.officers
         let reportLog = [];
@@ -10559,6 +10734,7 @@ const OFFICERS = [
                     const totalHorses = presentClans ? presentClans.reduce((s, c) => s + c.totalHorses, 0) : p.totalHorses;
                     const totalBows = presentClans ? presentClans.reduce((s, c) => s + c.totalBows, 0) : p.totalBows;
                     const totalCho = presentClans ? presentClans.reduce((s, c) => s + c.totalCho, 0) : p.totalCho;
+                    const totalAgriKokudaka = presentClans ? presentClans.reduce((s, c) => s + (c.totalAgriKokudaka ?? 0), 0) : p.totalAgriKokudaka;
 
                     let commerceArea = p.totalCommerceArea;
                     let density = Math.round(p.chomin / Math.max(1, commerceArea));
@@ -10575,7 +10751,7 @@ const OFFICERS = [
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="農民数">👨‍🌾 <b>${p.nomin}</b>人</span>
                     <span title="耕地面積" style="color:#bbb; font-size:0.85em;">🌾 <b>${totalCho}</b>町</span>
-                    <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${Math.floor(totalCho * p.tanshu)}</b>石</span>
+                    <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${totalAgriKokudaka}</b>石</span>
                     <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${Math.round(p.nominLoyalty)}</b></span>
                 </div>
                 <!-- 3行目: 商業セクター -->
@@ -10703,7 +10879,9 @@ const OFFICERS = [
                     let density = Math.round(clanChomin / Math.max(1, clanCommerceArea));
                     let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
                     let clanNomin = p.totalCho > 0 ? Math.round(p.nomin * (fc.totalCho / p.totalCho)) : 0;
-                    let clanPopulation = clanNomin + clanChomin + (fc.soldiers || 0);
+                    let clanBushi = p.totalCho > 0 ? Math.round(p.bushi * (fc.totalCho / p.totalCho)) : 0;
+                    let clanPopulation = clanNomin + clanChomin + clanBushi + (fc.soldiers || 0);
+                    let clanAgriKokudaka = fc.totalAgriKokudaka ?? Math.floor(fc.totalCho * p.tanshu);
 
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
                 <!-- 1行目: 共通資源 -->
@@ -10717,7 +10895,7 @@ const OFFICERS = [
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span title="所属農民数">👨‍🌾 <b>${clanNomin}</b>人</span>
                     <span title="耕地面積" style="color:#bbb; font-size:0.85em;">🌾 <b>${fc.totalCho}</b>町 <span style="font-size:0.8em;color:#777">(${pct}%)</span></span>
-                    <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${Math.floor(fc.totalCho * p.tanshu)}</b>石</span>
+                    <span title="石高" style="color:#d4af37; font-size:0.9em;">📊 <b>${clanAgriKokudaka}</b>石</span>
                     <span title="農民忠誠度" style="color:#2ecc71;">💚 <b>${Math.round(p.nominLoyalty)}</b></span>
                 </div>
                 <!-- 3行目: 商業セクター -->
@@ -11718,14 +11896,39 @@ const OFFICERS = [
                     const giftEl = e.target.closest('[data-gift-type]');
                     if (giftEl && this.onGiftTypeChanged) this.onGiftTypeChanged(giftEl.dataset.giftType);
                     const recruitEl = e.target.closest('[data-recruit-type]');
-                    if (recruitEl) {
+                    if (recruitEl && !recruitEl.disabled) {
                         uiState.recruitType = recruitEl.dataset.recruitType;
                         const peasantBtn = document.getElementById('recruit-type-peasant');
                         const ashigaruBtn = document.getElementById('recruit-type-ashigaru');
                         const costLabel = document.getElementById('recruit-cost-label');
+                        const roomLabel = document.getElementById('recruit-room-label');
+                        const slider = this._container.querySelector('.amount-slider');
+                        const sliderVal = document.getElementById('slider-val');
                         if (peasantBtn) peasantBtn.style.outline = recruitEl.dataset.recruitType === 'peasant' ? '2px solid #fff' : 'none';
                         if (ashigaruBtn) ashigaruBtn.style.outline = recruitEl.dataset.recruitType === 'ashigaru' ? '2px solid #fff' : 'none';
                         if (costLabel) costLabel.innerText = recruitEl.dataset.cost;
+                        const newRoom = parseInt(recruitEl.dataset.room || '0', 10);
+                        if (roomLabel) roomLabel.innerText = `徴兵 残枠:${newRoom}`;
+                        if (slider && newRoom > 0) {
+                            const maxSlider = Math.min(1000, newRoom);
+                            slider.max = String(maxSlider);
+                            if (parseInt(slider.value, 10) > maxSlider) {
+                                slider.value = String(maxSlider);
+                                if (sliderVal) sliderVal.innerText = String(maxSlider);
+                            }
+                        }
+                    }
+                    const kenchiEl = e.target.closest('[data-kenchi-mode]');
+                    if (kenchiEl && !kenchiEl.disabled) {
+                        uiState.kenchiMode = kenchiEl.dataset.kenchiMode;
+                        const agriBtn = document.getElementById('kenchi-mode-agri');
+                        const commBtn = document.getElementById('kenchi-mode-comm');
+                        const descEl = document.getElementById('kenchi-mode-desc');
+                        const warnEl = document.getElementById('kenchi-mode-warn');
+                        if (agriBtn) agriBtn.style.outline = uiState.kenchiMode === 'agri' ? '2px solid #fff' : 'none';
+                        if (commBtn) commBtn.style.outline = uiState.kenchiMode === 'comm' ? '2px solid #fff' : 'none';
+                        if (descEl) descEl.innerText = kenchiEl.dataset.desc;
+                        if (warnEl) warnEl.innerText = kenchiEl.dataset.warn;
                     }
                 });
             }
@@ -11799,21 +12002,22 @@ const OFFICERS = [
                 else if (cmd === 'recruit') {
                     let totalSoldiers = pCommanders.reduce((s, c) => s + c.soldiers, 0);
                     let cap = p.power * 2;
-                    let room = Math.max(0, cap - totalSoldiers);
-                    let maxByPop = p.nomin;
-                    room = Math.min(room, maxByPop);
+                    let roomCap = Math.max(0, cap - totalSoldiers);
+                    let roomAshigaru = Math.min(roomCap, p.bushi + p.nomin);
+                    let roomPeasant = Math.min(roomCap, p.nomin);
+                    let room = roomAshigaru;
 
                     if (room <= 0) {
                         html = `<div class="action-desc" style="color:#e74c3c">徴兵不可 (上限または人口不足)</div><div style="text-align:right"><button class="confirm-btn" disabled>実行</button></div>`;
                     } else {
                         html = `
-                            <div class="action-desc">徴兵 残枠:${room}</div>
+                            <div class="action-desc" id="recruit-room-label">徴兵 残枠:${room}</div>
                             <div style="display:flex; gap:4px; margin-bottom:4px;">
-                                <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" data-recruit-type="peasant" data-cost="金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人">👨‍🌾農兵 金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人</button>
-                                <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" data-recruit-type="ashigaru" data-cost="金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人">🦶足軽 金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人</button>
+                                <button id="recruit-type-peasant" class="confirm-btn" style="flex:1;background:#8d6e63;" data-recruit-type="peasant" data-room="${roomPeasant}" data-cost="金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人" ${roomPeasant <= 0 ? 'disabled' : ''}>👨‍🌾農兵 金${CONFIG.ACTION_COST.RECRUIT_PEASANT}/人</button>
+                                <button id="recruit-type-ashigaru" class="confirm-btn" style="flex:1;background:#546e7a;outline:2px solid #fff;" data-recruit-type="ashigaru" data-room="${roomAshigaru}" data-cost="金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人">🦶足軽 金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人</button>
                             </div>
                             <div class="action-controls">
-                                <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金3/人</span>
+                                <span id="recruit-cost-label" style="color:#aaa;font-size:0.85em">金${CONFIG.ACTION_COST.RECRUIT_ASHIGARU}/人</span>
                                 <input type="range" class="amount-slider" min="1" max="${Math.min(1000, room)}" step="1" value="${Math.min(100, room)}" oninput="document.getElementById('slider-val').innerText = this.value">
                                 <span style="font-weight:bold; width:50px;"><span id="slider-val">${Math.min(100, room)}</span>人</span>
                                 <button class="confirm-btn" data-action="execute">実行</button>
@@ -11848,11 +12052,22 @@ const OFFICERS = [
                     }
                 }
                 else if (cmd === 'kenchi') {
-                    if ((est?.omotedakaRitsu || 0.75) >= 1.0) { html = '<span style="color:#e74c3c">これ以上の検地は不要です</span>'; }
-                    else {
-                        html = `<div class="action-desc">検地: 領内の田畑を調査し年貢を増やす</div>
-                                <div style="color:#e67e22;font-size:0.85em;">⚠ 民の不満が高まります</div>
-                                <button class="confirm-btn" data-action="execute">検地実行</button>`;
+                    let agriDone = (est?.omotedakaRitsu ?? CONFIG.ECONOMY.DEFAULT_OMOTEDAKA_RITSU) >= 1.0;
+                    let commDone = (est?.shogyoHaakuRitsu ?? CONFIG.ECONOMY.DEFAULT_SHOGYO_HAAKU_RITSU) >= 1.0;
+                    if (agriDone && commDone) {
+                        html = '<span style="color:#e74c3c">これ以上の検地・座改めは不要です</span>';
+                    } else {
+                        let mode = (uiState.kenchiMode === 'comm' && !commDone) ? 'comm' : (!agriDone ? 'agri' : 'comm');
+                        uiState.kenchiMode = mode;
+                        let descText = mode === 'comm' ? '町方・座改: 町屋・座・津料を調査し商業税収を増やす' : '田畑検地: 領内の隠田・出目を調査し米年貢を増やす';
+                        let warnText = mode === 'comm' ? '⚠ 町民の不満が高まります' : '⚠ 農民の不満が高まります';
+                        html = `<div class="action-desc" id="kenchi-mode-desc">${descText}</div>
+                                <div style="display:flex; gap:4px; margin-bottom:4px;">
+                                    <button id="kenchi-mode-agri" class="confirm-btn" style="flex:1;background:#6d4c41;${mode === 'agri' ? 'outline:2px solid #fff;' : ''}" data-kenchi-mode="agri" data-desc="田畑検地: 領内の隠田・出目を調査し米年貢を増やす" data-warn="⚠ 農民の不満が高まります" ${agriDone ? 'disabled' : ''}>🌾 田畑検地${agriDone ? '(完了)' : ''}</button>
+                                    <button id="kenchi-mode-comm" class="confirm-btn" style="flex:1;background:#1565c0;${mode === 'comm' ? 'outline:2px solid #fff;' : ''}" data-kenchi-mode="comm" data-desc="町方・座改: 町屋・座・津料を調査し商業税収を増やす" data-warn="⚠ 町民の不満が高まります" ${commDone ? 'disabled' : ''}>🏪 町方・座改${commDone ? '(完了)' : ''}</button>
+                                </div>
+                                <div id="kenchi-mode-warn" style="color:#e67e22;font-size:0.85em;margin-bottom:4px;">${warnText}</div>
+                                <button class="confirm-btn" data-action="execute">実行</button>`;
                     }
                 }
                 else if (cmd === 'commerce') {
@@ -11860,7 +12075,7 @@ const OFFICERS = [
                     let minCost = CONFIG.ACTION_COST.COMMERCE;
                     let pObj = p;
                     let maxComm = pObj ? pObj.maxCommerceArea : 99999;
-                    let curComm = est ? est.commerceArea : 0;
+                    let curComm = pObj ? pObj.totalCommerceArea : (est ? est.commerceArea : 0);
                     if (curComm >= maxComm) { html = `<span style="color:#e74c3c">既に商業地面積が上限(${maxComm}町)に達しています</span>`; }
                     else if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
                     else {
@@ -11876,11 +12091,12 @@ const OFFICERS = [
                     let max = est ? est.gold : 0;
                     let minCost = CONFIG.ACTION_COST.COMMERCE;
                     let pObj = p;
-                    let curCoeff = pObj ? pObj.coeff : 0.65;
-                    if (curCoeff >= 1.50) { html = `<span style="color:#e74c3c">既に商業発展係数が上限(1.50)に達しています</span>`; }
+                    let curCoeff = pObj ? pObj.coeff : 1.15;
+                    let maxCoeff = pObj ? pObj.maxCoeff : 1.67;
+                    if (curCoeff >= maxCoeff) { html = `<span style="color:#e74c3c">既に商業発展係数が上限(${maxCoeff.toFixed(2)})に達しています</span>`; }
                     else if (max < minCost) { html = `<span style="color:#e74c3c">金不足(最小${minCost})</span>`; }
                     else {
-                        html = `<div class="action-desc">楽市楽座 (商業活性) 最小${minCost} 最大${max} [現在係数:${curCoeff.toFixed(2)} / 上限:1.50]</div>
+                        html = `<div class="action-desc">楽市楽座 (商業活性) 最小${minCost} 最大${max} [現在係数:${curCoeff.toFixed(2)} / 上限:${maxCoeff.toFixed(2)}]</div>
                                 <div style="color:#f1c40f;font-size:0.85em;">⚡ 商業生産性（発展係数）を永続的に向上させます</div>
                                 <div class="action-controls">
                                     <input type="range" class="amount-slider" min="${minCost}" max="${max}" step="1" value="${minCost}" oninput="document.getElementById('slider-val-ac').innerText = this.value">
@@ -12515,6 +12731,7 @@ const OFFICERS = [
                 const presentClans = prov.presentClanIds.map(cid => {
                     let clanEstates = prov.clanEstates(cid);
                     let totalCho = clanEstates.reduce((s, e) => s + e.cho, 0);
+                    let totalAgriKokudaka = clanEstates.reduce((s, e) => s + e.agriKokudaka, 0);
                     let totalPower = clanEstates.reduce((s, e) => s + e.power, 0);
                     let totalGold = clanEstates.reduce((s, e) => s + e.gold, 0);
                     let totalRice = clanEstates.reduce((s, e) => s + e.rice, 0);
@@ -12532,7 +12749,7 @@ const OFFICERS = [
                         clanId: cid,
                         clanName: clanRepository.byId(cid)?.name || '?',
                         estateCount: clanEstates.length,
-                        totalCho, totalPower, totalGold, totalRice,
+                        totalCho, totalAgriKokudaka, totalPower, totalGold, totalRice,
                         totalCommerce, totalChomin, totalCommerceArea, totalDefense, totalGuns, totalHorses, totalBows,
                         soldiers: clanSoldiers, avgMorale: clanMorale,
                         commanderCount: clanCmdrs.length,
@@ -14909,16 +15126,17 @@ const OFFICERS = [
                             let maxByGoldUpkeep = Math.floor(availableGold / goldNeededPerUnit);
                             let maxByRiceUpkeep = Math.floor(availableRice / riceUpkeepPerUnit);
 
-                            // Pop, Gold & Cap Check
+                            // Pop, Gold & Cap Check (bushi reserve + surplus farmers above cultivation minimum)
                             let minRequiredNomin = Math.ceil(p.totalCho * p.nominPerCho);
-                            let availableNomin = Math.max(0, p.nomin - minRequiredNomin);
-                            let recruitAmt = Math.min(1000, cap - currentS, maxByGoldUpkeep, maxByRiceUpkeep, availableNomin);
+                            let availableRecruitPool = p.bushi + Math.max(0, p.nomin - minRequiredNomin);
+                            let recruitAmt = Math.min(1000, cap - currentS, maxByGoldUpkeep, maxByRiceUpkeep, availableRecruitPool);
 
                             if (recruitAmt <= 0) {
                                 score = -999;
                             } else {
                                 let popCost = recruitAmt;
-                                let projectedNomin = p.nomin - popCost;
+                                let fromNomin = Math.max(0, popCost - p.bushi);
+                                let projectedNomin = p.nomin - fromNomin;
                                 let ratio = (totalSoldiers + recruitAmt) / Math.max(1, projectedNomin);
                                 if (ratio > 0.3) score -= 50; // High militarization penalty
                                 if (p.civilLoyalty < 40) score -= 50; // Risk of riot
@@ -14960,35 +15178,44 @@ const OFFICERS = [
                         // 2. Economy
                         if (aiBudget >= CONFIG.ACTION_COST.FARM || aiBudget >= CONFIG.ACTION_COST.COMMERCE) {
                             // Farm
-                            let farmPotential = Math.max(0, (p.maxCho - est.cho) / p.maxCho);
-                            let fScore = 40 + Math.floor(farmPotential * 40);
-                            fScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
-                            if (!isFrontline) fScore += 30; // 安全なら内政に注力
-                            if (est.rice < safeRice) fScore += 40; // 米不足時の緊急度
-                            fScore -= spendingPenalty;
-                            fScore += getPolicyBonus('farm');
-                            submitAction('farm', fScore, c);
+                            if (p.totalCho < p.maxCho) {
+                                let farmPotential = Math.max(0, (p.maxCho - p.totalCho) / Math.max(1, p.maxCho));
+                                let fScore = 40 + Math.floor(farmPotential * 40);
+                                fScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
+                                if (!isFrontline) fScore += 30; // 安全なら内政に注力
+                                if (est.rice < safeRice) fScore += 40; // 米不足時の緊急度
+                                fScore -= spendingPenalty;
+                                fScore += getPolicyBonus('farm');
+                                submitAction('farm', fScore, c);
+                            }
 
                             // Yield (農法改良)
-                            if (aiBudget >= (CONFIG.ACTION_COST.YIELD || 20)) {
+                            let originalTanshu = aiProv.static ? aiProv.static.tanshu : 10;
+                            let maxTanshu = Math.round(originalTanshu * 1.35 * 10000) / 10000;
+                            if (aiBudget >= (CONFIG.ACTION_COST.YIELD || 20) && aiProv.tanshu < maxTanshu) {
                                 let yScore = 40 + (est.cho > 10000 ? 25 : 0);
                                 if (c.int > 70) yScore += 20;
-                                let originalTanshu = aiProv.static ? aiProv.static.tanshu : 10;
-                                if (aiProv.tanshu >= originalTanshu * 1.4) yScore -= 40;
+                                if (aiProv.tanshu >= originalTanshu * 1.28) yScore -= 40;
                                 
                                 yScore -= spendingPenalty;
                                 if (myPolicy === 'agri') yScore += 30; 
                                 submitAction('yield', yScore, c);
                             }
 
-                            // Kenchi (land survey)
-                            if ((est.omotedakaRitsu || 0.75) < 0.90 && p.civilLoyalty > 60) {
-                                let kScore = 40 + Math.floor((p.civilLoyalty - 60) * 1.5);
+                            // Kenchi (agricultural land survey & commercial guild survey)
+                            if (est.omotedakaRitsu < 0.90 && p.nominLoyalty > 60) {
+                                let kScore = 40 + Math.floor((p.nominLoyalty - 60) * 1.5);
+                                if (myPolicy === 'agri') kScore += 15;
                                 submitAction('kenchi', kScore, c);
+                            }
+                            if (est.shogyoHaakuRitsu < 0.85 && p.chominLoyalty > 60 && est.chomin >= 3000) {
+                                let kcScore = 38 + Math.floor((p.chominLoyalty - 60) * 1.4);
+                                if (myPolicy === 'comm') kcScore += 20;
+                                submitAction('kenchi_comm', kcScore, c);
                             }
 
                             // Commerce
-                            let commPotential = Math.max(0, (p.maxCommerceArea - est.commerceArea) / p.maxCommerceArea);
+                            let commPotential = Math.max(0, (p.maxCommerceArea - p.totalCommerceArea) / Math.max(1, p.maxCommerceArea));
                             let cScore = 40 + Math.floor(commPotential * 40);
                             cScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
                             if (!isFrontline) cScore += 30; // 安全なら内政に注力
@@ -14999,11 +15226,11 @@ const OFFICERS = [
                             // Skip commercial actions if province is under attack
                             let isUnderAttack = (this.model.pendingBattles && this.model.pendingBattles.some(b => b.targetProvinceId === p.id)) || (this.model.activeWars && this.model.activeWars.some(w => w.targetProvinceId === p.id));
                             if (!isUnderAttack) {
-                                if (est.commerceArea < p.maxCommerceArea) {
+                                if (p.totalCommerceArea < p.maxCommerceArea) {
                                     submitAction('commerce', cScore, c);
                                 }
-                                if (p.coeff < 1.50) {
-                                    let acScore = cScore - 10 + (p.coeff < 0.8 ? 20 : 0);
+                                if (p.coeff < p.maxCoeff) {
+                                    let acScore = cScore - 10 + (p.coeff < 1.0 ? 20 : 0);
                                     submitAction('active_commerce', acScore, c);
                                 }
                             }
@@ -15481,11 +15708,12 @@ const OFFICERS = [
                             this.mapView.render();
                         }
                     }
-                    else if (bestAction.type === 'kenchi') {
-                        let result = provinceRepository.byId(p.id).executeKenchi(actor, actingClanId);
+                    else if (bestAction.type === 'kenchi' || bestAction.type === 'kenchi_comm') {
+                        let kMode = bestAction.type === 'kenchi_comm' ? 'comm' : 'agri';
+                        let result = provinceRepository.byId(p.id).executeKenchi(actor, actingClanId, kMode);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が検地を実行`, 'info');
+                            log(`[AI] ${actor.name} が${kMode === 'comm' ? '町方・座改め' : '田畑検地'}を実行`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -15494,7 +15722,7 @@ const OFFICERS = [
                         let result = provinceRepository.byId(p.id).developCommerce(actor, invest, actingClanId);
                         if (!result.error) {
                             actor.acted = true;
-                            log(`[AI] ${actor.name} が商業地拡大を実行(商値 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
+                            log(`[AI] ${actor.name} が商業地拡大を実行(面積 + ${result.gain}町, 商値 + ${result.commGain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this.mapView.render();
                         }
                     }
@@ -17029,14 +17257,15 @@ const OFFICERS = [
                     let result = prov.developCommerce(busho, val, PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 商業地拡大(投資${val}) 商業地面積 + ${result.gain}町 (現在: ${prov.totalCommerceArea}町 / 上限: ${prov.maxCommerceArea}町 / 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
+                    let settleStr = result.settled > 0 ? `, 町民移住 +${result.settled}人, 商値 +${result.commGain}` : '';
+                    log(`${busho.name}: 商業地拡大(投資${val}) 商業地面積 + ${result.gain}町 (現在: ${prov.totalCommerceArea}町 / 上限: ${prov.maxCommerceArea}町${settleStr} / 秘伝効果:${result.hidenBonus.toFixed(2)}x)`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'active_commerce') {
                     let prov = provinceRepository.byId(p.id);
                     let result = prov.activeCommerce(busho, val, PLAYER_ID);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 楽市楽座(投資${val}) 商業発展係数 + ${result.gain.toFixed(3)} (現在: ${result.newCoeff.toFixed(3)} / 上限: 1.50)`, 'success');
+                    log(`${busho.name}: 楽市楽座(投資${val}) 商業発展係数 + ${result.gain.toFixed(3)} (現在: ${result.newCoeff.toFixed(3)} / 上限: ${result.maxCoeff.toFixed(2)})`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'fortify') {
                     let prov = provinceRepository.byId(p.id);
@@ -17076,10 +17305,11 @@ const OFFICERS = [
                 }
                 else if (this.uiState.pendingCommand === 'kenchi') {
                     let prov = provinceRepository.byId(p.id);
-                    let result = prov.executeKenchi(busho, PLAYER_ID);
+                    let mode = this.uiState.kenchiMode || 'agri';
+                    let result = prov.executeKenchi(busho, PLAYER_ID, mode);
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
-                    log(`${busho.name}: 検地を実施しました`, 'success');
+                    log(`${busho.name}: ${mode === 'comm' ? '町方・座改め' : '田畑検地'}を実施しました`, 'success');
                 }
                 else if (this.uiState.pendingCommand === 'train') {
                     let officer = officerRepository.byId(busho.uid);
@@ -21305,6 +21535,8 @@ const OFFICERS = [
                         estateRepository.create(p.id, newRebelFactionId, {
                             gold: 0, rice: 0, cho: rebelCho, commerceArea: rebelCommArea,
                             defense: Math.floor(oldEstate.defense * 0.3),
+                            omotedakaRitsu: oldEstate.omotedakaRitsu,
+                            shogyoHaakuRitsu: oldEstate.shogyoHaakuRitsu,
                         });
                     }
 
@@ -21332,6 +21564,8 @@ const OFFICERS = [
                             cho: Math.floor(oldEstate.cho * (1 - splitRatio)),
                             commerceArea: Math.floor((oldEstate.commerceArea || 0) * (1 - splitRatio)),
                             defense: Math.floor(oldEstate.defense * (1 - splitRatio)),
+                            omotedakaRitsu: oldEstate.omotedakaRitsu,
+                            shogyoHaakuRitsu: oldEstate.shogyoHaakuRitsu,
                         };
                     }
 
