@@ -3706,7 +3706,7 @@ const OFFICERS = [
              * @returns {Officer|null}
              */
             byId(uid) {
-                let raw = world.officers.find(b => b.uid === uid);
+                let raw = Officer._lookupRaw(uid);
                 return raw ? new Officer(raw.uid) : null;
             }
 
@@ -3952,10 +3952,19 @@ const OFFICERS = [
                 provinceRepository.all.forEach(p => {
                     p.estates.forEach(estate => {
                         const eCmdrs = p.clanCommanders(estate.clanId);
-                        let totalSoldiers = eCmdrs.reduce((s, c) => s + c.soldiers, 0);
+                        let monthlySoldierRice = 0;
+                        eCmdrs.forEach(c => {
+                            const t = c.troops || { inf: c.soldiers || 0, cav: 0, gun: 0, bow: 0, peasant: 0 };
+                            monthlySoldierRice += (
+                                ((t.inf || 0) + (t.peasant || 0)) * M.UPKEEP_INF_RICE +
+                                (t.gun || 0) * M.UPKEEP_GUN_RICE +
+                                (t.bow || 0) * M.UPKEEP_BOW_RICE +
+                                (t.cav || 0) * M.UPKEEP_CAV_RICE
+                            ) / 12;
+                        });
                         let turnsToHarvest = (month <= CONFIG.ECONOMY.HARVEST_MONTH) ? (CONFIG.ECONOMY.HARVEST_MONTH - month) : (12 - month + CONFIG.ECONOMY.HARVEST_MONTH);
                         if (turnsToHarvest === 0) turnsToHarvest = 12;
-                        let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * M.SAFE_RICE_MARGIN);
+                        let safeRice = Math.ceil(monthlySoldierRice * turnsToHarvest * M.SAFE_RICE_MARGIN);
                         eCmdrs.forEach(c => {
                             if (c.soldiers <= 0) return;
                             if ((c.morale || 50) < M.MORALE_RECOVERY_CAP) { c.morale = Math.min(M.MORALE_RECOVERY_CAP, (c.morale || 50) + M.MORALE_RECOVERY); }
@@ -5590,14 +5599,19 @@ const OFFICERS = [
             isAdjacent(id1, id2) { return PROVINCES[id1].adj.includes(id2); }
 
             /** Get intelligence level for a province (0=unknown, 1=adjacent rumor, 3=own/spy) */
-            getIntelLevel(provinceId) {
+            getIntelLevel(provinceId, viewerClanId = PLAYER_ID) {
                 const p = provinceRepository.byId(provinceId);
-                if (!p) return 0;
-                if (p.hasClan(PLAYER_ID)) return 3;
-                if (this.spies && this.spies[provinceId]) return 3;
-                const playerProvinces = provinceRepository.byClan(PLAYER_ID);
-                for (let pp of playerProvinces) {
-                    if (pp.adjacentIds.includes(provinceId)) return 1;
+                if (!p || viewerClanId == null) return 0;
+                if (p.hasClan(viewerClanId)) return 3;
+                if (viewerClanId === PLAYER_ID) {
+                    if (this.spies && this.spies[provinceId]) return 3;
+                } else {
+                    const es = this.enemySpies ? this.enemySpies[provinceId] : null;
+                    if (es && es.clanId === viewerClanId) return 3;
+                }
+                const ownProvinces = provinceRepository.byClan(viewerClanId);
+                for (let op of ownProvinces) {
+                    if (op.adjacentIds.includes(provinceId)) return 1;
                 }
                 return 0;
             }
@@ -6880,8 +6894,12 @@ const OFFICERS = [
                 let gain = Math.floor((goldAmount / 5) * rewardMult);
                 if (gain < 1 && goldAmount > 0) gain = 1;
                 let daimyo = Clan.daimyoOf(this.clanId);
-                if (daimyo) {
-                    officerRepository.byId(busho.uid).modRelation(daimyo.uid, gain);
+                let targetObj = officerRepository.byId(busho.uid);
+                if (daimyo && targetObj) {
+                    targetObj.modRelation(daimyo.uid, gain);
+                }
+                if (targetObj && targetObj.masterUid && (!daimyo || targetObj.masterUid !== daimyo.uid)) {
+                    targetObj.modRelation(targetObj.masterUid, gain);
                 }
                 busho.morale = Math.min(100, (busho.morale || 50) + 3);
                 return { gain };
@@ -13069,682 +13087,1116 @@ const OFFICERS = [
 
             async processClanTurn(clanId) {
                 let provinces = provinceRepository.byClan(clanId);
+                // Process safe rear provinces FIRST so supply convoys & reinforcements arrive at frontlines this turn
                 provinces.sort((a, b) => {
-                    let aRisk = PROVINCES[a.id].adj.some(nid => provinceRepository.byId(nid).clanId !== clanId) ? 1 : 0;
-                    let bRisk = PROVINCES[b.id].adj.some(nid => provinceRepository.byId(nid).clanId !== clanId) ? 1 : 0;
-                    return bRisk - aRisk;
+                    let aFront = PROVINCES[a.id].adj.some(nid => {
+                        const np = provinceRepository.byId(nid);
+                        return np && np.clanId !== clanId && !a.allies.includes(np.clanId);
+                    }) ? 1 : 0;
+                    let bFront = PROVINCES[b.id].adj.some(nid => {
+                        const np = provinceRepository.byId(nid);
+                        return np && np.clanId !== clanId && !b.allies.includes(np.clanId);
+                    }) ? 1 : 0;
+                    return aFront - bFront;
                 });
                 for (let p of provinces) {
+                    const realProv = provinceRepository.byId(p.id);
+                    const est = realProv ? realProv.estate(clanId) : null;
+                    if (realProv && est) {
+                        const pCmds = realProv.clanCommanders(clanId);
+                        const enemyNeighbors = PROVINCES[p.id].adj
+                            .map(nid => provinceRepository.byId(nid))
+                            .filter(n => n && n.clanId !== clanId && !realProv.allies.includes(n.clanId));
+                        const isFrontline = enemyNeighbors.length > 0 || estateRepository.byProvince(p.id).some(e => e.clanId !== clanId && !realProv.allies.includes(e.clanId));
+                        const enemyTroops = enemyNeighbors.reduce((sum, n) => sum + n.clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0), 0);
+                        const currentS = pCmds.reduce((s, cm) => s + cm.soldiers, 0);
+                        const threatRatio = enemyTroops / Math.max(1, currentS);
+                        const budget = this.computeEstateBudget(realProv, est, clanId, pCmds, isFrontline);
+                        this._applyMonthlyGovernance(realProv, est, clanId, budget, isFrontline, threatRatio);
+                    }
                     await this.executeAction(p, provinceRepository.byId(p.id).clanCommanders(clanId), 'neutral');
                 }
+            }
+
+            /**
+             * 3-Tier Estate Accounting Model aligned with CONFIG.MILITARY, stipends, infrastructure & facilities.
+             */
+            computeEstateBudget(prov, est, clanId, pCommanders, isFrontline) {
+                const M = CONFIG.MILITARY;
+                let turnsToHarvest = (this.model.month <= CONFIG.ECONOMY.HARVEST_MONTH)
+                    ? (CONFIG.ECONOMY.HARVEST_MONTH - this.model.month)
+                    : (12 - this.model.month + CONFIG.ECONOMY.HARVEST_MONTH);
+                if (turnsToHarvest === 0) turnsToHarvest = 12;
+
+                let soldierRiceMo = 0, soldierGoldMo = 0;
+                let stipendRiceMo = 0, stipendGoldMo = 0;
+                let totalSoldiers = 0, totalInf = 0, totalPeasant = 0, totalGun = 0, totalCav = 0, totalBow = 0;
+
+                pCommanders.forEach(cm => {
+                    if (!cm.troops) { cm.troops = { inf: cm.soldiers || 0, cav: 0, gun: 0, bow: 0, peasant: 0 }; }
+                    const inf = cm.troops.inf || 0;
+                    const peas = cm.troops.peasant || 0;
+                    const gun = cm.troops.gun || 0;
+                    const cav = cm.troops.cav || 0;
+                    const bow = cm.troops.bow || 0;
+                    totalSoldiers += cm.soldiers || 0;
+                    totalInf += inf;
+                    totalPeasant += peas;
+                    totalGun += gun;
+                    totalCav += cav;
+                    totalBow += bow;
+
+                    soldierRiceMo += ((inf + peas) * M.UPKEEP_INF_RICE + gun * M.UPKEEP_GUN_RICE + bow * M.UPKEEP_BOW_RICE + cav * M.UPKEEP_CAV_RICE) / 12;
+                    soldierGoldMo += (inf * M.UPKEEP_INF_GOLD + gun * M.UPKEEP_GUN_GOLD + bow * M.UPKEEP_BOW_GOLD + cav * M.UPKEEP_CAV_GOLD) / 12;
+
+                    if (est.isDirect && !cm.isDaimyo) {
+                        const spec = (cm.war || 0) + (cm.int || 0) + (cm.cha || 0);
+                        stipendRiceMo += (3.0 + spec * 0.5) / 12;
+                        stipendGoldMo += (spec * 0.05) / 12;
+                    }
+                });
+
+                // Infrastructure monthly zero-penalty floor (matches _adjustAIBudget's 30% minimum where payRate=1.0 & shortage=0)
+                const infraRiceMo = (est.cho || 0) * 0.04 * 0.30 + (est.kawayoke || 0) * 0.05 * 0.30;
+                const infraGoldMo = (est.cho || 0) * 0.004 * 0.30 + (est.commerceArea || 0) * 0.01 * 0.30 + (est.kawayoke || 0) * 0.005 * 0.30 + (est.defense || 0) * 0.02 * 0.30;
+
+                // Spy upkeep paid by adjacent border estates
+                let spyGoldMo = 0;
+                if (clanId === PLAYER_ID) {
+                    spyService.getAll().forEach(sp => {
+                        if (PROVINCES[prov.id]?.adj?.includes(parseInt(sp.targetProvinceId))) spyGoldMo += sp.cost;
+                    });
+                } else {
+                    spyService.getAllEnemy().forEach(sp => {
+                        if (sp.clanId === clanId && PROVINCES[prov.id]?.adj?.includes(parseInt(sp.targetProvinceId))) spyGoldMo += sp.cost;
+                    });
+                }
+
+                // Historical facility monthly inflows & outflows
+                let facGrossGoldMo = 0, facUpkeepGoldMo = 0, facNetRiceMo = 0;
+                const myFacs = prov.ownedFacilities ? prov.ownedFacilities(clanId) : [];
+                myFacs.forEach(fac => {
+                    if (!fac.active || fac.closed) return;
+                    const fin = FacilityBonus.computeAnnualFinancials(fac, clanId);
+                    facGrossGoldMo += fin.grossGold / 12;
+                    facUpkeepGoldMo += fin.upkeepGold / 12;
+                    facNetRiceMo += (fin.addRice - fin.upkeepRice) / 12;
+                });
+
+                // Expected monthly commercial tax income
+                let commTaxMult = 1.0 + FacilityBonus.getEstateBonus(est, 'commerceTaxMult');
+                (prov.facilities || []).forEach(fac => {
+                    if (fac.active && !fac.closed && fac.bonus && fac.bonus.taxRevenueMultiplierGold) {
+                        const owner = FacilityBonus.resolveOwnerEstate(prov, fac);
+                        if (owner && owner.clanId === clanId) {
+                            commTaxMult += (fac.bonus.taxRevenueMultiplierGold - 1.0) * FacilityBonus.getOperatingScale(fac);
+                        }
+                    }
+                });
+                const commGoldInMo = ((est.commerce * ((est.taxRateGold ?? 40) / 100)) / 12) * commTaxMult;
+
+                const monthlyRiceOut = Math.max(0, soldierRiceMo + stipendRiceMo + infraRiceMo - facNetRiceMo);
+                const monthlyGoldOut = soldierGoldMo + stipendGoldMo + infraGoldMo + spyGoldMo + facUpkeepGoldMo;
+                const expectedMonthlyGoldIn = commGoldInMo + facGrossGoldMo;
+
+                const wartimeSiegeBuffer = isFrontline
+                    ? Math.max(pCommanders.length * 25, Math.ceil(totalSoldiers * 0.005 * 35))
+                    : Math.max(15, Math.ceil(totalSoldiers * 0.05));
+
+                const pureMilitarySafeRice = Math.ceil((soldierRiceMo + stipendRiceMo) * turnsToHarvest * 1.12) + wartimeSiegeBuffer;
+                const safeRice = Math.ceil(monthlyRiceOut * turnsToHarvest * 1.15) + wartimeSiegeBuffer;
+
+                const wartimeGoldBuffer = isFrontline
+                    ? Math.min(Math.floor(est.gold * 0.20), Math.round(60 + totalSoldiers * 0.15))
+                    : Math.min(Math.floor(est.gold * 0.10), 30);
+                const netGoldDrain3Mo = Math.ceil(Math.max(0, monthlyGoldOut - expectedMonthlyGoldIn * 0.70) * 3);
+                const safeGold = netGoldDrain3Mo + wartimeGoldBuffer;
+
+                const discretionaryGold = Math.max(0, Math.floor(est.gold - safeGold));
+                const surplusRice = Math.max(0, Math.floor(est.rice - safeRice));
+
+                return {
+                    turnsToHarvest,
+                    totalSoldiers, totalInf, totalPeasant, totalGun, totalCav, totalBow,
+                    soldierRiceMo, soldierGoldMo,
+                    monthlyRiceOut, monthlyGoldOut, expectedMonthlyGoldIn,
+                    wartimeSiegeBuffer, pureMilitarySafeRice,
+                    safeRice, safeGold, discretionaryGold, surplusRice
+                };
+            }
+
+            /**
+             * Autonomous Monthly Estate Governance (AI-only: never alters player tax rates or barrier tolls).
+             */
+            _applyMonthlyGovernance(prov, est, clanId, budget, isFrontline, threatRatio) {
+                if (clanId === PLAYER_ID) return;
+
+                // 1. Dynamic Tax Rate Control (respects Plan B effectiveBurden = taxRate * graspRate)
+                let targetRiceTax = 40;
+                if (prov.civilLoyalty < 42 || prov.nominLoyalty < 38) {
+                    targetRiceTax = 30;
+                } else if (prov.nominLoyalty >= 74 && isFrontline && threatRatio >= 1.1 && est.rice < budget.safeRice * 1.1) {
+                    targetRiceTax = (est.omotedakaRitsu >= 0.80) ? 45 : 50;
+                } else if (est.omotedakaRitsu > 0.85 && prov.nominLoyalty < 55) {
+                    targetRiceTax = 35;
+                }
+                if (est.taxRateRice !== targetRiceTax) {
+                    prov.changeTaxRate('rice', targetRiceTax, clanId);
+                }
+
+                let targetGoldTax = 40;
+                if (prov.civilLoyalty < 42 || prov.chominLoyalty < 38) {
+                    targetGoldTax = 30;
+                } else if (prov.chominLoyalty >= 72 && budget.discretionaryGold < 80 && (isFrontline || est.gold < budget.safeGold)) {
+                    targetGoldTax = (est.shogyoHaakuRitsu >= 0.80) ? 45 : 50;
+                } else if (est.shogyoHaakuRitsu > 0.85 && prov.chominLoyalty < 55) {
+                    targetGoldTax = 35;
+                }
+                if (est.taxRateGold !== targetGoldTax) {
+                    prov.changeTaxRate('gold', targetGoldTax, clanId);
+                }
+
+                // 2. Barrier Toll Autonomous Toggling (lift commerce penalty during growth; collect tolls when mature or cash-tight)
+                const isEmergency = isFrontline && threatRatio >= 1.35;
+                const myBarriers = (prov.ownedFacilities(clanId) || []).filter(f => f.active && !f.closed && f.hasTollToggle);
+                myBarriers.forEach(fac => {
+                    const commRatio = (prov.maxCommerceArea > 0) ? (prov.totalCommerceArea / prov.maxCommerceArea) : 1.0;
+                    const wantTollOff = !isEmergency && commRatio < 0.82 && est.gold > budget.safeGold + 120 && (prov.chomin > 1500 || prov.maxCommerceArea >= 100);
+                    const wantTollOn = isEmergency || commRatio >= 0.85 || est.gold < budget.safeGold + 50;
+                    if (wantTollOff && fac.tollActive !== false) {
+                        prov.toggleBarrierToll(fac.id, clanId);
+                    } else if (wantTollOn && fac.tollActive === false) {
+                        prov.toggleBarrierToll(fac.id, clanId);
+                    }
+                });
+            }
+
+            /**
+             * Determine 3-Arm Equipment Doctrine (gun / cav / bow target shares) for a clan & province.
+             */
+            getArmDoctrine(prov, est, clanId) {
+                const clanName = clanRepository.byId(clanId)?.name || '';
+                const clanEstates = estateRepository.byClan(clanId);
+                let hasGunSource = false, hasHorseSource = false;
+                for (let i = 0; i < clanEstates.length; i++) {
+                    const ep = clanEstates[i].province;
+                    if (!ep || !ep.facilities) continue;
+                    for (let j = 0; j < ep.facilities.length; j++) {
+                        const f = ep.facilities[j];
+                        if (!f.active || f.closed) continue;
+                        const owner = FacilityBonus.resolveOwnerEstate(ep, f);
+                        if (!owner || owner.clanId !== clanId) continue;
+                        if ((f.maxGunsAnnual || 0) > 0 || (f.bonus && f.bonus.gunCostDiscount)) hasGunSource = true;
+                        if ((f.maxHorsesAnnual || 0) > 0 || (f.bonus && f.bonus.horseCostDiscount)) hasHorseSource = true;
+                    }
+                }
+                const isGunClan = hasGunSource || /(本願寺|雑賀|根来|一向|織田|種子島|大友|島津|明智|細川|三好|筒井|浦上)/.test(clanName);
+                const isCavClan = !isGunClan && (hasHorseSource || /(武田|北条|今川|南部|相馬|伊達|蘆名|最上|大崎|葛西|佐竹|宇都宮|那須|結城|小山|千葉|上杉|長尾|小笠原|村上)/.test(clanName));
+
+                if (isGunClan) {
+                    return { gun: 0.38, bow: 0.15, cav: 0.12 };
+                }
+                if (isCavClan) {
+                    return { cav: 0.35, bow: 0.18, gun: 0.10 };
+                }
+                return { bow: 0.28, gun: 0.15, cav: 0.15 };
+            }
+
+            /**
+             * Calculate exact campaign supplies based on marching troop count, target castle defense, and Konida efficiency.
+             */
+            calcCampaignSupplies(movingCmdrs, targetDef, est, budget, clanId, isCivilWar = false) {
+                const movingSoldiers = movingCmdrs.reduce((s, cm) => s + (cm.soldiers || 0), 0);
+                const dOps = isCivilWar
+                    ? Math.max(12, Math.min(35, 10 + Math.floor((targetDef || 80) / 8)))
+                    : Math.max(18, Math.min(55, 15 + Math.floor((targetDef || 100) / 6)));
+                const supplyEff = Math.max(0.7, 1.0 + FacilityBonus.getClanBonus(clanId, 'supplyEfficiencyBonus'));
+                const dailyRice = Math.max(0.5, (movingSoldiers * 0.005) / supplyEff);
+                const idealRice = Math.ceil(dailyRice * dOps * 1.40) + movingCmdrs.length * 15;
+
+                const feeRice = isCivilWar ? 5 : 10;
+                const remSoldiersAtHome = Math.max(0, budget.totalSoldiers - movingSoldiers);
+                const homeFloorRice = remSoldiersAtHome > 0
+                    ? Math.ceil((remSoldiersAtHome / Math.max(1, budget.totalSoldiers)) * budget.pureMilitarySafeRice * 0.85)
+                    : Math.min(50, Math.floor(est.rice * 0.1));
+                const maxAffordableRice = Math.max(0, Math.floor(est.rice - feeRice - homeFloorRice));
+                const maxSensibleRice = Math.max(idealRice, Math.ceil(movingSoldiers * (isCivilWar ? 0.18 : 0.28)));
+                const cRice = Math.max(0, Math.min(maxAffordableRice, maxSensibleRice, Math.floor(est.rice * 0.65)));
+
+                const idealGold = Math.min(
+                    Math.floor(est.gold * (isCivilWar ? 0.18 : 0.30)),
+                    Math.round(35 + movingSoldiers * (isCivilWar ? 0.08 : 0.15))
+                );
+                const cGold = Math.max(0, Math.min(idealGold, Math.floor(est.gold - 20)));
+                return { cGold, cRice, idealRice, dOps };
+            }
+
+            _hasPendingMail(fromClanId, toClanId, mailType) {
+                const targetClanData = world.clans[toClanId];
+                if (!targetClanData || !Array.isArray(targetClanData.inbox)) return false;
+                return targetClanData.inbox.some(m => m && m.fromClanId === fromClanId && m.type === mailType);
             }
 
             async executeAction(p, availableCommanders, policy = 'neutral') {
                 const actingClanId = availableCommanders[0]?.clanId ?? p.clanId;
                 if (actingClanId == null) return;
+
                 // Loop until no commanders can act or beneficial actions exhausted
                 while (true) {
-                    // Resolve this clan's estate (may change after each action)
-                    const est = p.estate(actingClanId);
+                    const aiProv = provinceRepository.byId(p.id);
+                    if (!aiProv) break;
+                    const est = aiProv.estate(actingClanId);
                     if (!est) break;
+
                     // Filter for available adult actors (underage daimyos < 15 rely on adult regents until genpuku)
                     let activeC = availableCommanders.filter(c => !c.acted && c.age >= 15);
                     if (activeC.length === 0) break;
 
                     let bestAction = { type: 'wait', score: -999, perceivedScore: -999, actor: null, data: null };
 
-                    // Helper to handle Int-based noise
                     const submitAction = (type, realScore, actor, data = null) => {
-                        let noiseRange = (100 - actor.int) * 0.5;
+                        if (realScore < 0) return;
+                        let noiseRange = (100 - actor.int) * 0.45;
                         let noise = (Math.random() * 2 - 1) * noiseRange;
                         let pScore = realScore + noise;
-
                         if (pScore > bestAction.perceivedScore) {
                             bestAction = { type, score: realScore, perceivedScore: pScore, actor, data };
                         }
                     };
 
-                    // AI Decision Logic
-                    // Helper: calculate AI investment amount for slider-based actions
-                    // Investment scales with action score (urgency) and available gold
-                    // High INT → precise allocation. Low INT → random variance (may over/underspend)
-                    const getAiInvestment = (actor, minCost, score) => {
-                        // Score maps to urgency fraction (score 40→0.10, 80→0.20, 120→0.30, 150+→0.40)
-                        let urgency = Math.max(0.05, Math.min(0.5, score / 400));
-                        // Base investment: fraction of available gold proportional to urgency
-                        let idealInvestment = Math.floor(est.gold * urgency);
-                        // INT precision: high INT → invest close to ideal, low INT → random variance
-                        let intPrecision = actor.int / 100; // 0.0-1.0
-                        let variance = (1 - intPrecision) * (Math.random() * 0.6 - 0.2); // bias towards overspending
-                        let investment = Math.floor(idealInvestment * (1 + variance));
-                        // Clamp to [minCost, est.gold]
-                        return Math.max(minCost, Math.min(investment, est.gold));
+                    // --- Province-Level Strategic Diagnosis (computed once per action step) ---
+                    const pCommanders = aiProv.clanCommanders(actingClanId);
+                    const cap = aiProv.power * 2;
+                    const neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(Boolean);
+                    const enemyNeighbors = neighbors.filter(n => n.clanId !== actingClanId && !aiProv.allies.includes(n.clanId));
+                    const rivalEstates = estateRepository.byProvince(p.id).filter(e => e.clanId !== actingClanId);
+                    const hostileRivalEstates = rivalEstates.filter(e => !aiProv.allies.includes(e.clanId));
+                    const isFrontline = enemyNeighbors.length > 0 || hostileRivalEstates.length > 0;
+                    const enemyTroops = enemyNeighbors.reduce((sum, n) => sum + n.clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0), 0);
+
+                    const budget = this.computeEstateBudget(aiProv, est, actingClanId, pCommanders, isFrontline);
+                    const currentS = budget.totalSoldiers;
+                    const threatRatio = enemyTroops / Math.max(1, currentS);
+                    const daimyo = Clan.daimyoOf(actingClanId);
+                    const isUnderAttack = (this.model.pendingBattles && this.model.pendingBattles.some(b => b.targetProvinceId === p.id))
+                        || (this.model.activeWars && this.model.activeWars.some(w => w.targetProvinceId === p.id));
+
+                    // Determine Province Strategic Mode
+                    let posture = 'DEVELOPMENT';
+                    if (isUnderAttack || (isFrontline && (threatRatio >= 1.35 || (currentS < 220 && enemyTroops > 180) || est.defense < 70))) {
+                        posture = 'EMERGENCY_DEFENSE';
+                    } else if (isFrontline && threatRatio < 0.85 && currentS >= 250 && est.rice >= budget.safeRice * 0.95) {
+                        posture = 'INVASION_PREP';
+                    } else if (!isFrontline && hostileRivalEstates.length === 0) {
+                        const hasFriendlyFrontline = neighbors.some(n => n.hasClan(actingClanId) && PROVINCES[n.id].adj.some(nid => {
+                            const nn = provinceRepository.byId(nid);
+                            return nn && nn.clanId !== actingClanId && !n.allies.includes(nn.clanId);
+                        }));
+                        if (hasFriendlyFrontline) posture = 'REAR_LOGISTICS';
+                    }
+
+                    const spendingPenalty = (est.rice < budget.pureMilitarySafeRice) ? 25 : ((est.rice < budget.safeRice) ? 10 : 0);
+                    const doctrine = this.getArmDoctrine(aiProv, est, actingClanId);
+                    const targetArmsTotal = Math.floor(budget.totalSoldiers * (doctrine.gun + doctrine.cav + doctrine.bow));
+                    const curEquippedTotal = budget.totalGun + budget.totalCav + budget.totalBow;
+                    const curWarehouseArms = (est.guns || 0) + (est.horses || 0) + (est.bows || 0);
+                    const armReadiness = targetArmsTotal > 0 ? (curEquippedTotal / targetArmsTotal) : 1.0;
+                    const shouldArmBeforeMarch = (isFrontline || policy === 'military' || policy === 'attack')
+                        && armReadiness < 0.55 && budget.totalInf >= 25 && (budget.discretionaryGold >= 120 || curWarehouseArms >= 15);
+
+                    // Identify Martial Lead Commanders vs Civil/Craftsman Specialists
+                    const combatantAll = pCommanders.filter(cm => cm.isCombatant && cm.age >= 15);
+                    combatantAll.sort((a, b) => ((b.war * 1.35 + b.cha * 0.35 + (b.isDaimyo ? 20 : 0)) - (a.war * 1.35 + a.cha * 0.35 + (a.isDaimyo ? 20 : 0))));
+                    const leadCount = Math.max(1, Math.min(3, Math.floor(combatantAll.length * 0.5)));
+                    const leadUidSet = new Set(combatantAll.slice(0, leadCount).map(cm => cm.uid));
+                    pCommanders.forEach(cm => { if (cm.isCombatant && (cm.soldiers || 0) >= 600) leadUidSet.add(cm.uid); });
+                    const hasUnactedLead = activeC.some(cm => leadUidSet.has(cm.uid));
+
+                    const bestTrader = activeC.reduce((best, cm) => (!best || cm.int > best.int) ? cm : best, null);
+
+                    // Cap-aware bulk investment helper (zero waste above maxUseful)
+                    const calcBulkInvest = (actor, minCost, maxUseful, score, poolOverride = null) => {
+                        const pool = poolOverride != null ? poolOverride : budget.discretionaryGold;
+                        if (pool < minCost || est.gold < minCost) return 0;
+                        const cappedMax = Math.max(minCost, Math.min(Math.floor(est.gold), Math.ceil(maxUseful)));
+                        let urgency = Math.max(0.18, Math.min(0.85, score / 160));
+                        // If estate can comfortably finish the entire remaining cap in 1 action, do so
+                        let ideal = (pool >= cappedMax && urgency >= 0.30) ? cappedMax : Math.floor(pool * urgency);
+                        let intPrecision = (actor.int || 50) / 100;
+                        let variance = (1 - intPrecision) * (Math.random() * 0.30 - 0.10);
+                        let invest = Math.floor(ideal * (1 + variance));
+                        return Math.max(minCost, Math.min(invest, cappedMax, Math.floor(est.gold)));
                     };
 
-                    // AI Decision Logic
+                    // Clan-wide stats for strategic diplomacy (AI only, computed once outside officer loop)
+                    let clanProvs = null, myTotalSoldiers = 0, myTotalPower = 0, hostileClanIds = null;
+                    if (actingClanId !== PLAYER_ID) {
+                        clanProvs = provinceRepository.byClan(actingClanId);
+                        hostileClanIds = new Set();
+                        clanProvs.forEach(cp => {
+                            const rcp = provinceRepository.byId(cp.id);
+                            if (!rcp) return;
+                            myTotalSoldiers += rcp.clanCommanders(actingClanId).reduce((s, cm) => s + cm.soldiers, 0);
+                            const ce = rcp.estate(actingClanId);
+                            if (ce) myTotalPower += ce.power;
+                            PROVINCES[cp.id].adj.forEach(nid => {
+                                const np = provinceRepository.byId(nid);
+                                if (np && np.clanId != null && np.clanId !== actingClanId && !rcp.allies.includes(np.clanId)) {
+                                    hostileClanIds.add(np.clanId);
+                                }
+                            });
+                        });
+                    }
+
+                    // --- Score Actions per Available Officer ---
                     activeC.forEach(c => {
                         let myPolicy = (c.policy && c.policy !== 'neutral') ? c.policy : policy;
+                        const isLead = leadUidSet.has(c.uid);
+                        const isCivilSpecialist = !c.isCombatant || ((c.int >= c.war + 12) && !isLead);
+                        const civilRoleBonus = isCivilSpecialist ? 18 : 0;
 
-                        // Apply Policy Bonuses
                         const getPolicyBonus = (actionType) => {
-                            if (myPolicy === 'agri' && actionType === 'farm') return 50;
-                            if (myPolicy === 'comm' && actionType === 'commerce') return 50;
-                            if (myPolicy === 'military') {
-                                if (['recruit', 'equip_gun', 'equip_horse', 'train'].includes(actionType)) return 50;
+                            const isMilAction = ['recruit', 'equip_gun', 'equip_horse', 'equip_bow', 'buy_gun', 'buy_horse', 'buy_bow', 'train', 'fortify'].includes(actionType);
+                            if (myPolicy === 'agri') {
+                                if (['farm', 'yield', 'suiri', 'kenchi'].includes(actionType)) return 50;
+                                if (isMilAction) return -35;
                             }
+                            if (myPolicy === 'comm') {
+                                if (['commerce', 'active_commerce', 'repair_facility', 'kenchi_comm'].includes(actionType)) return 50;
+                                if (isMilAction) return -35;
+                            }
+                            if (myPolicy === 'military' && isMilAction) return 45;
                             if (myPolicy === 'attack') {
-                                if (actionType === 'attack') return 50;
-                                if (actionType === 'recruit') return 30; // Recruit to attack
+                                if (actionType === 'attack' || actionType === 'civilWar') return 50;
+                                if (['recruit', 'equip_gun', 'equip_horse', 'equip_bow', 'buy_gun', 'buy_horse', 'buy_bow'].includes(actionType)) return 30;
                             }
                             return 0;
                         };
-                        const aiProv = provinceRepository.byId(p.id);
-                        let currentS = aiProv.clanCommanders(actingClanId).reduce((s, cm) => s + cm.soldiers, 0);
-                        let cap = aiProv.power * 2;
-                        let totalSoldiers = currentS;
 
-                        // 地政学的脅威度の計算
-                        let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid));
-                        let enemyNeighbors = neighbors.filter(n => n.clanId !== actingClanId && !p.allies.includes(n.clanId));
-                        let isFrontline = enemyNeighbors.length > 0;
+                        // 1. Bulk Recruit (feudal gun'yaku targetArmy scaling; concentrate onto martial lead commanders; leave budget for arms)
+                        const baseGunyakuRate = posture === 'EMERGENCY_DEFENSE' ? 0.065 : (posture === 'INVASION_PREP' ? 0.045 : 0.030);
+                        const desiredByPower = Math.max(120, Math.round((est.power || 3000) * baseGunyakuRate));
+                        const desiredByThreat = isFrontline ? Math.round(enemyTroops * (posture === 'EMERGENCY_DEFENSE' ? 1.35 : 1.20)) : 0;
+                        const maxSafeMilitarization = Math.max(150, Math.floor(aiProv.nomin * (posture === 'EMERGENCY_DEFENSE' ? 0.22 : 0.15)) + aiProv.bushi);
+                        const targetArmy = Math.min(cap, maxSafeMilitarization, Math.max(desiredByPower, desiredByThreat));
 
-                        // 隣接する敵勢力の総兵力
-                        let enemyTroops = enemyNeighbors.reduce((sum, n) => {
-                            return sum + provinceRepository.byId(n.id).clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0);
-                        }, 0);
-
-                        // 自国の総兵力に対する敵の兵力比（脅威比率）
-                        let threatRatio = enemyTroops / Math.max(1, currentS);
-                        let daimyo = Clan.daimyoOf(actingClanId);
-
-                        // Dynamic Thresholds
-                        let turnsToHarvest = (this.model.month <= 9) ? (9 - this.model.month) : (12 - this.model.month + 9);
-                        if (turnsToHarvest === 0) turnsToHarvest = 12;
-
-                        // Defense Stockpile: 50 rice per commander (min) or 0.2 per soldier (approx 40 battle turns)
-                        let pCommanders = provinceRepository.byId(p.id).clanCommanders(actingClanId);
-                        let defenseStockpile = Math.max(pCommanders.length * 50, Math.ceil(totalSoldiers * 0.2));
-                        // Base Safe Rice = Seasonal Consumption + Defense Stockpile
-                        let safeRice = Math.ceil(totalSoldiers * turnsToHarvest * 1.1) + defenseStockpile;
-
-                        // Saving Penalty
-                        let spendingPenalty = (est.rice < safeRice) ? 20 : 0;
-
-                        // AI Budget Management
-                        // Monthly expense: soldier maintenance + spy upkeep
-                        let monthlyExpense = Math.ceil(totalSoldiers * 2);
-                        // 2-month defense reserve: gold needed for 2 months of wartime operations
-                        let defenseReserveGold = totalSoldiers * 5 + pCommanders.length * 100;
-                        // Available budget for discretionary spending
-                        let aiBudget = Math.max(0, est.gold - monthlyExpense - defenseReserveGold);
-
-
-                        // 1. Recruit (combatant officers only)
-                        if (c.isCombatant && currentS < cap && est.gold >= 3) {
-                            let score = 40 + ((1 - currentS / cap) * 70);
-                            score += Math.max(0, (c.war - 60) * 0.4); // 武力による軍事適性 (+0〜+16)
-                            if (daimyo) {
-                                score += Math.max(0, (daimyo.amb - 50) * 0.3); // 大名の野心による影響
-                            }
-                            if (isFrontline) {
-                                score += Math.min(80, Math.floor(threatRatio * 25)); // 敵の脅威に応じた加算
-                            }
-
-                            // 金は毎月徴収されるため、季節による極端な徴兵制限を避けるべく、安全保証月数を3ヶ月に固定します
-                            let turnsToSpringTax = 3;
-
+                        if (c.isCombatant && currentS < targetArmy && est.gold >= 2) {
                             const M = CONFIG.MILITARY;
-                            let currentGoldUpkeep = 0;
-                            let currentRiceUpkeep = 0;
-                            pCommanders.forEach(cm => {
-                                if (!cm.troops) { cm.troops = { inf: cm.soldiers, cav: 0, gun: 0, bow: 0 }; }
-                                currentRiceUpkeep += (cm.troops.inf * M.UPKEEP_INF_RICE) / 12;
-                                currentGoldUpkeep += (cm.troops.inf * M.UPKEEP_INF_GOLD) / 12;
-                                currentRiceUpkeep += (cm.troops.gun * M.UPKEEP_GUN_RICE) / 12;
-                                currentGoldUpkeep += (cm.troops.gun * M.UPKEEP_GUN_GOLD) / 12;
-                                currentRiceUpkeep += (cm.troops.cav * M.UPKEEP_CAV_RICE) / 12;
-                                currentGoldUpkeep += (cm.troops.cav * M.UPKEEP_CAV_GOLD) / 12;
-                                currentRiceUpkeep += ((cm.troops.bow || 0) * M.UPKEEP_BOW_RICE) / 12;
-                                currentGoldUpkeep += ((cm.troops.bow || 0) * M.UPKEEP_BOW_GOLD) / 12;
-                            });
+                            const ashigaruDisc = Math.min(0.40, FacilityBonus.getClanBonus(actingClanId, 'ashigaruRecruitDiscount'));
+                            const ashigaruUnitGold = Math.max(1, CONFIG.ACTION_COST.RECRUIT_ASHIGARU * (1.0 - ashigaruDisc));
 
-                            // Upkeep per new ashigaru unit until next tax/harvest
-                            let goldUpkeepPerUnit = (M.UPKEEP_INF_GOLD / 12) * turnsToSpringTax;
-                            let riceUpkeepPerUnit = (M.UPKEEP_INF_RICE / 12) * turnsToHarvest;
-                            let goldNeededPerUnit = CONFIG.ACTION_COST.RECRUIT_ASHIGARU + goldUpkeepPerUnit;
+                            const minRequiredNomin = Math.ceil(aiProv.totalCho * aiProv.nominPerCho * (posture === 'EMERGENCY_DEFENSE' ? 0.96 : 1.03));
+                            const surplusNomin = Math.max(0, aiProv.nomin - minRequiredNomin);
 
-                            // Available resources after reserving upkeep for existing troops
-                            let existingGoldUpkeepTotal = currentGoldUpkeep * turnsToSpringTax;
-                            let existingRiceUpkeepTotal = currentRiceUpkeep * turnsToHarvest;
+                            // Use peasant levy only in urgent low-gold defense when surplus rice cannot simply be sold for ashigaru cash
+                            const usePeasant = (
+                                posture === 'EMERGENCY_DEFENSE' &&
+                                aiProv.bushi < 40 &&
+                                est.gold < 60 &&
+                                budget.surplusRice < 300 &&
+                                est.rice > budget.pureMilitarySafeRice * 1.05 &&
+                                aiProv.civilLoyalty >= 48 &&
+                                surplusNomin >= 50
+                            );
 
-                            let availableGold = Math.max(0, est.gold - existingGoldUpkeepTotal);
-                            let availableRice = Math.max(0, est.rice - existingRiceUpkeepTotal - defenseStockpile);
+                            const unitGold = (usePeasant ? CONFIG.ACTION_COST.RECRUIT_PEASANT : ashigaruUnitGold) + (M.UPKEEP_INF_GOLD / 12) * 3;
+                            const unitRiceToHarvest = (M.UPKEEP_INF_RICE / 12) * budget.turnsToHarvest * 1.15;
 
-                            let maxByGoldUpkeep = Math.floor(availableGold / goldNeededPerUnit);
-                            let maxByRiceUpkeep = Math.floor(availableRice / riceUpkeepPerUnit);
+                            // Reserve 35% of discretionary gold for weapons if army already has infantry waiting for arms
+                            const armReserveFrac = (!usePeasant && currentS >= 200 && armReadiness < 0.50) ? 0.65 : 1.0;
+                            const rawGoldPool = posture === 'EMERGENCY_DEFENSE' ? Math.max(0, est.gold - 15) : budget.discretionaryGold;
+                            const goldPool = Math.floor(rawGoldPool * armReserveFrac);
+                            const ricePool = posture === 'EMERGENCY_DEFENSE' ? Math.max(0, est.rice - budget.pureMilitarySafeRice * 0.75) : budget.surplusRice;
 
-                            // Pop, Gold & Cap Check (bushi reserve + surplus farmers above cultivation minimum)
-                            let minRequiredNomin = Math.ceil(p.totalCho * p.nominPerCho);
-                            let availableRecruitPool = p.bushi + Math.max(0, p.nomin - minRequiredNomin);
-                            let recruitAmt = Math.min(1000, cap - currentS, maxByGoldUpkeep, maxByRiceUpkeep, availableRecruitPool);
+                            const maxByGold = Math.floor(goldPool / Math.max(0.5, unitGold));
+                            const maxByRice = Math.floor(ricePool / Math.max(0.15, unitRiceToHarvest));
+                            const availPop = usePeasant ? surplusNomin : (aiProv.bushi + surplusNomin);
+                            const armyShortfall = Math.max(0, targetArmy - currentS);
 
-                            if (recruitAmt <= 0) {
-                                score = -999;
-                            } else {
-                                let popCost = recruitAmt;
-                                let fromNomin = Math.max(0, popCost - p.bushi);
-                                let projectedNomin = p.nomin - fromNomin;
-                                let ratio = (totalSoldiers + recruitAmt) / Math.max(1, projectedNomin);
-                                if (ratio > 0.3) score -= 50; // High militarization penalty
-                                if (p.civilLoyalty < 40) score -= 50; // Risk of riot
+                            const recruitAmt = Math.min(cap - currentS, armyShortfall, availPop, maxByGold, maxByRice);
+                            const minBatch = targetArmy < 120 ? 5 : Math.max(20, Math.min(80, Math.floor(currentS * 0.10)));
 
-                                // Rice & Gold Sustainability Warning (if remaining resources are tight)
-                                let postRecruitGold = est.gold - (recruitAmt * CONFIG.ACTION_COST.RECRUIT_ASHIGARU);
-                                let postRecruitGoldUpkeep = currentGoldUpkeep + (recruitAmt * M.UPKEEP_INF_GOLD / 12);
-                                let totalRequiredGoldBeforeTax = postRecruitGoldUpkeep * turnsToSpringTax;
+                            if (recruitAmt >= minBatch && est.gold >= Math.max(1, Math.round(recruitAmt * (usePeasant ? CONFIG.ACTION_COST.RECRUIT_PEASANT : ashigaruUnitGold)))) {
+                                const shortfallRatio = armyShortfall / Math.max(1, targetArmy);
+                                let score = 38 + (shortfallRatio * 62);
+                                score += Math.max(0, (c.war - 60) * 0.5);
+                                if (daimyo) score += Math.max(0, (daimyo.amb - 50) * 0.25);
+                                if (posture === 'EMERGENCY_DEFENSE') score += 48 + Math.min(40, Math.floor(threatRatio * 15));
+                                else if (posture === 'INVASION_PREP') score += 22;
+                                else if (posture === 'REAR_LOGISTICS' && currentS > targetArmy * 0.6) score -= 20;
 
-                                let postRecruitRiceUpkeep = currentRiceUpkeep + (recruitAmt * M.UPKEEP_INF_RICE / 12);
-                                let totalRequiredRiceBeforeHarvest = postRecruitRiceUpkeep * turnsToHarvest + defenseStockpile;
+                                // Martial concentration: funnel recruits into lead generals
+                                if (isLead) score += 22;
+                                else if (hasUnactedLead) score -= 45;
+                                if (shouldArmBeforeMarch && (currentS >= 450 || currentS >= targetArmy * 0.55)) score -= 45;
 
-                                // Buffer check: if we have less than 20% margin, apply penalty to prioritize economy
-                                if (postRecruitGold < totalRequiredGoldBeforeTax * 1.2) {
-                                    score -= 80;
-                                }
-                                if (est.rice < totalRequiredRiceBeforeHarvest * 1.2) {
-                                    score -= 80;
-                                }
+                                const fromNomin = usePeasant ? recruitAmt : Math.max(0, recruitAmt - aiProv.bushi);
+                                const projectedNomin = Math.max(1, aiProv.nomin - fromNomin);
+                                if ((currentS + recruitAmt) / projectedNomin > 0.30) score -= 45;
+                                if (aiProv.civilLoyalty < 42) score -= 50;
+
+                                score -= spendingPenalty;
+                                score += getPolicyBonus('recruit');
+                                submitAction('recruit', score, c, { amount: recruitAmt, usePeasant });
                             }
-
-                            score -= spendingPenalty;
-                            score += getPolicyBonus('recruit');
-                            submitAction('recruit', score, c, recruitAmt);
                         }
 
-                        // 1. Charity (Ikki Prevention)
-                        if (p.civilLoyalty < 50 && est.rice > 300) {
-                            let risk = 50 - p.civilLoyalty;
-                            let score = 70 + risk * 2.5;
-                            if (daimyo) {
-                                score += Math.max(0, (daimyo.cha - 50) * 0.4); // 大名の魅力による影響
+                        // 2. Charity (Inverse-solved exact rice; works for small islands & large provinces alike)
+                        const charityThreshold = isFrontline ? 54 : 48;
+                        if (aiProv.civilLoyalty < charityThreshold && est.rice >= 10) {
+                            const targetCivLoy = isFrontline ? 62 : 56;
+                            const chaBonus = Math.floor((c.cha || 50) / 20);
+                            const neededGain = Math.max(1, targetCivLoy - aiProv.civilLoyalty);
+                            const idealRice = Math.max(5, (neededGain - chaBonus) * 5);
+                            const maxSpendRice = (aiProv.civilLoyalty < 40)
+                                ? Math.max(5, Math.floor(est.rice * 0.55))
+                                : Math.max(0, Math.floor(est.rice - budget.pureMilitarySafeRice * 0.80));
+                            const riceAmt = Math.min(idealRice, maxSpendRice);
+
+                            if (riceAmt >= 5 && est.rice >= riceAmt) {
+                                let risk = charityThreshold - aiProv.civilLoyalty;
+                                let score = 68 + risk * 2.6 + Math.max(0, (c.cha - 60) * 0.35) + civilRoleBonus * 0.5;
+                                if (aiProv.civilLoyalty < 40) score += 35; // Imminent Ikki prevention
+                                if (isFrontline) score += 18;
+                                submitAction('charity', score, c, riceAmt);
                             }
-                            if (isFrontline) score += 20; // 前線では一揆のダメージが大きいため治安を重視
-                            if (est.rice < 100) score = -999;
-                            submitAction('charity', score, c);
                         }
 
-                        // 2. Economy
-                        if (aiBudget >= CONFIG.ACTION_COST.FARM || aiBudget >= CONFIG.ACTION_COST.COMMERCE) {
-                            // Farm
-                            if (p.totalCho < p.maxCho) {
-                                let farmPotential = Math.max(0, (p.maxCho - p.totalCho) / Math.max(1, p.maxCho));
-                                let fScore = 40 + Math.floor(farmPotential * 40);
-                                fScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
-                                if (!isFrontline) fScore += 30; // 安全なら内政に注力
-                                if (est.rice < safeRice) fScore += 40; // 米不足時の緊急度
+                        // 3. Domestic Economy, Infrastructure & Historical Facilities (Cap-clamped & ROI-aware)
+                        if (budget.discretionaryGold >= 20 || est.gold >= 40) {
+                            const geoRemCho = Math.max(0, aiProv.maxCho - aiProv.totalCho);
+                            const safeMaxChoByLabor = Math.floor(aiProv.nomin / (aiProv.nominPerCho * 1.02));
+                            const laborRemCho = Math.max(0, safeMaxChoByLabor - aiProv.totalCho);
+                            const targetFarmCho = Math.min(geoRemCho, laborRemCho);
+
+                            // 3a. Farm (Kaikon) — strictly bounded by peasant workforce so farmland never ruins!
+                            if (targetFarmCho > 2 && budget.discretionaryGold >= CONFIG.ACTION_COST.FARM) {
+                                const agriBonus = 1.0 + FacilityBonus.getClanBonus(actingClanId, 'agriBuildBonus');
+                                const maxFarmInvest = Math.max(
+                                    CONFIG.ACTION_COST.FARM,
+                                    Math.ceil((targetFarmCho / agriBonus - Math.floor(c.int / 10)) * 10)
+                                );
+                                let fScore = 40 + Math.floor((targetFarmCho / Math.max(1, aiProv.maxCho)) * 42);
+                                fScore += Math.max(0, (c.int - 55) * 0.45) + civilRoleBonus;
+                                if (posture === 'DEVELOPMENT' || posture === 'REAR_LOGISTICS') fScore += 25;
+                                if (est.rice < budget.safeRice) fScore += 32;
                                 fScore -= spendingPenalty;
                                 fScore += getPolicyBonus('farm');
-                                submitAction('farm', fScore, c);
+                                const invest = calcBulkInvest(c, CONFIG.ACTION_COST.FARM, maxFarmInvest, fScore);
+                                if (invest >= CONFIG.ACTION_COST.FARM) {
+                                    submitAction('farm', fScore, c, invest);
+                                }
                             }
 
-                            // Yield (農法改良)
-                            let originalTanshu = aiProv.static ? aiProv.static.tanshu : 10;
-                            let maxTanshu = Math.round(originalTanshu * 1.35 * 10000) / 10000;
-                            if (aiBudget >= (CONFIG.ACTION_COST.YIELD || 20) && aiProv.tanshu < maxTanshu) {
-                                let yScore = 40 + (est.cho > 10000 ? 25 : 0);
-                                if (c.int > 70) yScore += 20;
-                                if (aiProv.tanshu >= originalTanshu * 1.28) yScore -= 40;
-                                
+                            // 3b. Yield (Tanshu improvement) — especially high ROI when farm labor is saturated
+                            const origTanshu = aiProv.static ? aiProv.static.tanshu : 10;
+                            const maxTanshu = Math.round(origTanshu * 1.35 * 10000) / 10000;
+                            const remTanshu = maxTanshu - aiProv.tanshu;
+                            if (remTanshu > 0.01 && budget.discretionaryGold >= (CONFIG.ACTION_COST.YIELD || 20)) {
+                                const agriBonus = 1.0 + FacilityBonus.getClanBonus(actingClanId, 'agriBuildBonus');
+                                const hidenBonus = (1 + (est.hiden || 0) / 200) * agriBonus;
+                                const denom = Math.max(0.01, (c.int / 100) * hidenBonus * 50);
+                                const maxYieldInvest = Math.max(
+                                    CONFIG.ACTION_COST.YIELD || 20,
+                                    Math.ceil((remTanshu * Math.max(1, aiProv.totalCho) * 20) / denom)
+                                );
+                                let yScore = 42 + (est.cho >= 4000 ? 18 : 0) + (laborRemCho <= 2 && geoRemCho > 0 ? 22 : 0);
+                                yScore += Math.max(0, (c.int - 60) * 0.5) + civilRoleBonus;
+                                if (posture === 'DEVELOPMENT' || posture === 'REAR_LOGISTICS') yScore += 18;
+                                if (aiProv.tanshu >= origTanshu * 1.30) yScore -= 25;
                                 yScore -= spendingPenalty;
-                                if (myPolicy === 'agri') yScore += 30; 
-                                submitAction('yield', yScore, c);
-                            }
-
-                            // Kenchi (agricultural land survey & commercial guild survey)
-                            if (est.omotedakaRitsu < 0.90 && p.nominLoyalty > 60) {
-                                let kScore = 40 + Math.floor((p.nominLoyalty - 60) * 1.5);
-                                if (myPolicy === 'agri') kScore += 15;
-                                submitAction('kenchi', kScore, c);
-                            }
-                            if (est.shogyoHaakuRitsu < 0.85 && p.chominLoyalty > 60 && est.chomin >= 3000) {
-                                let kcScore = 38 + Math.floor((p.chominLoyalty - 60) * 1.4);
-                                if (myPolicy === 'comm') kcScore += 20;
-                                submitAction('kenchi_comm', kcScore, c);
-                            }
-
-                            // Commerce
-                            let commPotential = Math.max(0, (p.maxCommerceArea - p.totalCommerceArea) / Math.max(1, p.maxCommerceArea));
-                            let cScore = 40 + Math.floor(commPotential * 40);
-                            cScore += Math.max(0, (c.int - 60) * 0.5); // 知略ボーナス
-                            if (!isFrontline) cScore += 30; // 安全なら内政に注力
-                            if (est.gold < (totalSoldiers * 1.5 + 200)) cScore += 40; // 資金難時の緊急度
-                            cScore -= spendingPenalty;
-                            cScore += getPolicyBonus('commerce');
-
-                            // Skip commercial actions if province is under attack
-                            let isUnderAttack = (this.model.pendingBattles && this.model.pendingBattles.some(b => b.targetProvinceId === p.id)) || (this.model.activeWars && this.model.activeWars.some(w => w.targetProvinceId === p.id));
-                            if (!isUnderAttack) {
-                                if (p.totalCommerceArea < p.maxCommerceArea) {
-                                    submitAction('commerce', cScore, c);
-                                }
-                                if (p.coeff < p.maxCoeff) {
-                                    let acScore = cScore - 10 + (p.coeff < 1.0 ? 20 : 0);
-                                    submitAction('active_commerce', acScore, c);
+                                yScore += getPolicyBonus('yield');
+                                const invest = calcBulkInvest(c, CONFIG.ACTION_COST.YIELD || 20, maxYieldInvest, yScore);
+                                if (invest >= (CONFIG.ACTION_COST.YIELD || 20)) {
+                                    submitAction('yield', yScore, c, invest);
                                 }
                             }
 
-                            // Kufu
-                            if (aiBudget >= CONFIG.ACTION_COST.KUFU) {
-                                let kScore = 50 - ((est.hiden || 0) / 2);
-                                if (c.int > 80) kScore += 20;
-                                if ((est.hiden || 0) < 50) kScore += 20;
+                            // 3c. Commerce Area vs Active Commerce (Rakuichi-Rakuza) with Direct ROI Comparison
+                            if (!isUnderAttack && budget.discretionaryGold >= CONFIG.ACTION_COST.COMMERCE) {
+                                const remCommArea = Math.max(0, aiProv.maxCommerceArea - aiProv.totalCommerceArea);
+                                const remCoeff = Math.max(0, aiProv.maxCoeff - aiProv.coeff);
+                                const strongholdMult = (est.strongholdType === 'MANSION') ? 1.10 : 1.0;
+                                const barrierPenalty = FacilityBonus.getEstateBonus(est, 'barrierCommercePenalty');
+                                const effMult = Math.max(0.5, strongholdMult - barrierPenalty);
+                                const surplusNominForTown = Math.max(0, aiProv.nomin - Math.ceil(aiProv.totalCho * aiProv.nominPerCho * 1.02));
+                                const baseAC = (c.int / 300) * aiProv.terrainEconomicMod('active_commerce');
+
+                                const commGainPer100 = ((Math.floor(c.int / 12) + 10) * effMult) * (surplusNominForTown > 50 ? aiProv.density * 0.35 : aiProv.density * 0.12) * aiProv.coeff * est.shogyoHaakuRitsu;
+                                const acGainPer100 = (est.chomin || 0) * (baseAC * 0.08) * est.shogyoHaakuRitsu;
+
+                                let baseCommScore = 40 + Math.max(0, (c.int - 55) * 0.45) + civilRoleBonus;
+                                if (posture === 'DEVELOPMENT' || posture === 'REAR_LOGISTICS') baseCommScore += 24;
+                                if (budget.expectedMonthlyGoldIn < budget.monthlyGoldOut * 1.2) baseCommScore += 30;
+                                baseCommScore -= spendingPenalty;
+
+                                if (remCommArea > 0) {
+                                    const maxCommInvest = Math.max(
+                                        CONFIG.ACTION_COST.COMMERCE,
+                                        Math.ceil((remCommArea / effMult - Math.floor(c.int / 12)) * 10)
+                                    );
+                                    let cScore = baseCommScore + Math.floor((remCommArea / Math.max(1, aiProv.maxCommerceArea)) * 32);
+                                    if (surplusNominForTown >= 150) cScore += 14;
+                                    if (commGainPer100 >= acGainPer100) cScore += 12;
+                                    cScore += getPolicyBonus('commerce');
+                                    const invest = calcBulkInvest(c, CONFIG.ACTION_COST.COMMERCE, maxCommInvest, cScore);
+                                    if (invest >= CONFIG.ACTION_COST.COMMERCE) {
+                                        submitAction('commerce', cScore, c, invest);
+                                    }
+                                }
+
+                                if (remCoeff > 0.005) {
+                                    const maxACInvest = Math.max(
+                                        CONFIG.ACTION_COST.COMMERCE,
+                                        Math.ceil((remCoeff / Math.max(0.0001, baseAC * 0.08)) * 100)
+                                    );
+                                    let acScore = baseCommScore + (aiProv.coeff < 1.05 ? 16 : 0);
+                                    if (acGainPer100 > commGainPer100) acScore += 18;
+                                    acScore += getPolicyBonus('active_commerce');
+                                    const invest = calcBulkInvest(c, CONFIG.ACTION_COST.COMMERCE, maxACInvest, acScore);
+                                    if (invest >= CONFIG.ACTION_COST.COMMERCE) {
+                                        submitAction('active_commerce', acScore, c, invest);
+                                    }
+                                }
+                            }
+
+                            // 3d. Kufu (Hiden) & Suiri (Kawayoke) — capped so AI stops wasting gold once mature
+                            if ((est.hiden || 0) < 120 && budget.discretionaryGold >= CONFIG.ACTION_COST.KUFU) {
+                                const baseKufu = Math.max(1, Math.floor(c.int * 0.15) + 2);
+                                const maxKufuInvest = Math.max(
+                                    CONFIG.ACTION_COST.KUFU,
+                                    Math.ceil(((120 - (est.hiden || 0)) / baseKufu) * CONFIG.ACTION_COST.KUFU)
+                                );
+                                let kScore = 44 - ((est.hiden || 0) * 0.35) + (c.int > 75 ? 16 : 0) + ((est.hiden || 0) < 40 ? 18 : 0) + civilRoleBonus * 0.6;
                                 kScore -= spendingPenalty;
-                                submitAction('kufu', kScore, c);
+                                const invest = calcBulkInvest(c, CONFIG.ACTION_COST.KUFU, maxKufuInvest, kScore);
+                                if (invest >= CONFIG.ACTION_COST.KUFU) {
+                                    submitAction('kufu', kScore, c, invest);
+                                }
                             }
 
-                            // Suiri
-                            if (aiBudget >= CONFIG.ACTION_COST.SUIRI) {
-                                let sScore = 50 - ((est.kawayoke || 0) / 2);
-                                // Summer (6-8) or Autumn (9-11)
-                                if (this.model.month >= 6 && this.model.month <= 11) sScore += 40;
-                                if ((est.kawayoke || 0) < 50) sScore += 30;
+                            if ((est.kawayoke || 0) < 95 && budget.discretionaryGold >= CONFIG.ACTION_COST.SUIRI) {
+                                const suiriMult = (1 + (est.hiden || 0) / 200) * (1.0 + FacilityBonus.getClanBonus(actingClanId, 'suiriBuildBonus'));
+                                const baseSuiri = Math.max(1, Math.floor(c.war * 0.15) + 2);
+                                const maxSuiriInvest = Math.max(
+                                    CONFIG.ACTION_COST.SUIRI,
+                                    Math.ceil(((100 - (est.kawayoke || 0)) / Math.max(1, baseSuiri * suiriMult)) * CONFIG.ACTION_COST.SUIRI)
+                                );
+                                let sScore = 45 - ((est.kawayoke || 0) * 0.4);
+                                if (this.model.month >= 6 && this.model.month <= 11) sScore += 32;
+                                if ((est.kawayoke || 0) < 50) sScore += 26;
                                 sScore -= spendingPenalty;
-                                submitAction('suiri', sScore, c);
+                                sScore += getPolicyBonus('suiri');
+                                const invest = calcBulkInvest(c, CONFIG.ACTION_COST.SUIRI, maxSuiriInvest, sScore);
+                                if (invest >= CONFIG.ACTION_COST.SUIRI) {
+                                    submitAction('suiri', sScore, c, invest);
+                                }
                             }
 
-                            // Historical Facility Repair / Development
-                            if (aiBudget >= 60) {
-                                const myFacs = aiProv.ownedFacilities(actingClanId);
-                                const targetFac = myFacs.find(f => !f.closed && (!f.active || f.durability < 80))
-                                    || myFacs.find(f => !f.closed && (f.durability < 100 || f.development < f.maxDevelopment));
-                                if (targetFac) {
-                                    let fScore = (!targetFac.active || targetFac.durability < 80)
-                                        ? 85
-                                        : (48 + Math.floor((1 - targetFac.development / Math.max(1, targetFac.maxDevelopment)) * 30));
-                                    if (c.int > 70) fScore += 12;
-                                    if (myPolicy === 'comm') fScore += 20;
+                            // 3e. Historical Facility Repair & Development (clamped to maxMonthlyStep & remaining dev/durability)
+                            if (budget.discretionaryGold >= 30) {
+                                const myFacs = aiProv.ownedFacilities(actingClanId).filter(f => !f.closed && (f.durability < 100 || f.development < f.maxDevelopment));
+                                if (myFacs.length > 0) {
+                                    myFacs.sort((a, b) => {
+                                        const aUrgent = (!a.active || a.durability < 75) ? 1 : 0;
+                                        const bUrgent = (!b.active || b.durability < 75) ? 1 : 0;
+                                        if (bUrgent !== aUrgent) return bUrgent - aUrgent;
+                                        return (a.tier || 3) - (b.tier || 3); // Prefer Tier 1 silver/port/smithy assets
+                                    });
+                                    const targetFac = myFacs[0];
+                                    const repairMult = 1.0 + FacilityBonus.getClanBonus(actingClanId, 'repairBuildBonus');
+                                    const abilityMult = (0.80 + ((c.int || 50) + (c.cha || 50)) / 250) * repairMult;
+                                    const costPerDev = targetFac.tier === 1 ? 10 : (targetFac.tier === 2 ? 5.5 : 3.5);
+                                    const maxMonthlyStep = targetFac.tier === 1 ? 120 : (targetFac.tier === 2 ? 150 : 180);
+                                    const remDev = Math.max(0, (targetFac.maxDevelopment || 1000) - (targetFac.development || 0));
+                                    const devStepTarget = Math.min(maxMonthlyStep, remDev);
+                                    const maxDevInvest = devStepTarget > 0 ? Math.ceil((devStepTarget * costPerDev) / Math.max(0.1, abilityMult)) : 0;
+                                    const remDur = Math.max(0, 100 - (targetFac.durability ?? 100));
+                                    const maxDurInvest = remDur > 0 ? Math.max(30, Math.ceil((remDur / repairMult - (c.int || 50) / 4) * 4)) : 0;
+                                    const maxFacInvest = Math.max(30, maxDevInvest, maxDurInvest);
+
+                                    let fScore = (!targetFac.active || targetFac.durability < 75)
+                                        ? 88
+                                        : (52 + Math.floor((1 - targetFac.development / Math.max(1, targetFac.maxDevelopment)) * 32) + (targetFac.tier === 1 ? 14 : 0));
+                                    fScore += Math.max(0, (c.int + c.cha - 120) * 0.25) + civilRoleBonus;
                                     fScore -= spendingPenalty;
-                                    submitAction('repair_facility', fScore, c, targetFac.id);
+                                    fScore += getPolicyBonus('repair_facility');
+                                    const invest = calcBulkInvest(c, 30, maxFacInvest, fScore);
+                                    if (invest >= 30) {
+                                        submitAction('repair_facility', fScore, c, { facilityId: targetFac.id, invest });
+                                    }
                                 }
                             }
                         }
 
-                        // Train (combatants only)
-                        if (c.isCombatant && est.gold >= CONFIG.ACTION_COST.TRAIN && (c.morale < 80 || c.proficiency.inf < 80 || c.proficiency.cav < 80 || c.proficiency.gun < 80)) {
-                            let tScore = 40;
-                            if (c.morale < 50) tScore += 30;
+                        // 3f. Kenchi (Land & Commercial Guild Surveys — free of gold, gated by civil loyalty)
+                        if (est.omotedakaRitsu < 0.92 && aiProv.nominLoyalty > 62) {
+                            let kScore = 42 + Math.floor((aiProv.nominLoyalty - 60) * 1.4) + civilRoleBonus;
+                            kScore += getPolicyBonus('kenchi');
+                            submitAction('kenchi', kScore, c);
+                        }
+                        if (est.shogyoHaakuRitsu < 0.88 && aiProv.chominLoyalty > 62 && est.chomin >= 2500) {
+                            let kcScore = 40 + Math.floor((aiProv.chominLoyalty - 60) * 1.4) + civilRoleBonus;
+                            kcScore += getPolicyBonus('kenchi_comm');
+                            submitAction('kenchi_comm', kcScore, c);
+                        }
+
+                        // 4. Fortify (MANSION 180 cap -> 60+ kan CASTLE upgrade -> 300 cap, exact inverse sizing)
+                        const minFortCost = (est.strongholdType === 'MANSION' && est.defense >= 180) ? 60 : CONFIG.ACTION_COST.FORTIFY;
+                        const canFortify = (est.strongholdType === 'MANSION' || est.defense < est.maxDefense)
+                            && (posture === 'EMERGENCY_DEFENSE' ? est.gold >= minFortCost + 15 : budget.discretionaryGold >= minFortCost);
+                        if (canFortify && (isFrontline || (est.defense < 110 && budget.discretionaryGold >= 300))) {
+                            const fortMult = 1.0 + FacilityBonus.getClanBonus(actingClanId, 'fortifyBuildBonus');
+                            const baseFort = Math.max(1, Math.floor(c.war / 5) + Math.floor(c.int / 10));
+                            const targetMaxDef = (est.strongholdType === 'MANSION' && est.defense < 180 && budget.discretionaryGold < 120) ? 180 : 300;
+                            const remDef = Math.max(1, targetMaxDef - est.defense);
+                            const maxFortInvest = Math.max(
+                                minFortCost,
+                                Math.ceil((remDef / Math.max(1, baseFort * fortMult)) * CONFIG.ACTION_COST.FORTIFY)
+                            );
+                            let defScore = isFrontline ? (36 + Math.min(75, Math.floor(threatRatio * 22))) : 28;
+                            if (isFrontline && est.defense < 100) defScore += 42;
+                            else if (isFrontline && est.strongholdType === 'MANSION' && est.defense >= 180) defScore += 28;
+                            else if (est.defense > 260) defScore -= 35;
+                            defScore -= spendingPenalty;
+                            defScore += getPolicyBonus('fortify');
+                            const fortPool = posture === 'EMERGENCY_DEFENSE' ? Math.max(0, est.gold - 15) : budget.discretionaryGold;
+                            const invest = calcBulkInvest(c, minFortCost, maxFortInvest, defScore, fortPool);
+                            if (invest >= minFortCost) {
+                                submitAction('fortify', defScore, c, invest);
+                            }
+                        }
+
+                        // 5. Bulk 3-Arm Equipment Procurement & Equipping (gun / horse / bow, zero 10-unit cap!)
+                        const armSpecs = [
+                            { arm: 'gun', troopsKey: 'gun', stockKey: 'guns', share: doctrine.gun },
+                            { arm: 'horse', troopsKey: 'cav', stockKey: 'horses', share: doctrine.cav },
+                            { arm: 'bow', troopsKey: 'bow', stockKey: 'bows', share: doctrine.bow }
+                        ];
+
+                        // 5a. Bulk Equip from Warehouse Stock (combatants with infantry)
+                        if (c.isCombatant && (c.troops?.inf || 0) >= 5 && (c.soldiers || 0) >= 25) {
+                            armSpecs.forEach(spec => {
+                                const stock = est[spec.stockKey] || 0;
+                                if (stock <= 0) return;
+                                const targetCount = Math.floor(c.soldiers * spec.share);
+                                const curCount = c.troops[spec.troopsKey] || 0;
+                                const need = Math.max(0, targetCount - curCount);
+                                const equipCount = Math.min(stock, c.troops.inf, need);
+                                const minEquip = c.soldiers < 60 ? 2 : 5;
+                                if (equipCount >= minEquip) {
+                                    let eScore = 66 + (c.war / 4) + Math.min(30, Math.floor(equipCount / 6));
+                                    if (isLead) eScore += 24;
+                                    else if (hasUnactedLead && stock < budget.totalInf * spec.share) eScore -= 25;
+                                    if (posture === 'EMERGENCY_DEFENSE' || posture === 'INVASION_PREP') eScore += 26;
+                                    if (shouldArmBeforeMarch) eScore += 26;
+                                    eScore -= spendingPenalty;
+                                    eScore += getPolicyBonus(`equip_${spec.arm}`);
+                                    submitAction(`equip_${spec.arm}`, eScore, c, equipCount);
+                                }
+                            });
+                        }
+
+                        // 5b. Bulk Buy Equipment into Warehouse (craftsmen/merchants/magistrates excel at procurement, freeing generals to equip!)
+                        if (!isUnderAttack && budget.totalInf >= 10 && budget.discretionaryGold >= 15) {
+                            const buyFrac = (posture === 'EMERGENCY_DEFENSE' || posture === 'INVASION_PREP') ? 0.72 : 0.55;
+                            const hasArmsRole = c.roles.some(r => ['刀鍛冶', '職人', '商人', '水軍', '海賊'].includes(r)) ? 18 : 0;
+                            armSpecs.forEach(spec => {
+                                const provTarget = Math.floor(budget.totalSoldiers * spec.share);
+                                const curEquipped = spec.troopsKey === 'gun' ? budget.totalGun : (spec.troopsKey === 'cav' ? budget.totalCav : budget.totalBow);
+                                const curStock = est[spec.stockKey] || 0;
+                                const shortage = Math.min(budget.totalInf, Math.max(0, provTarget - (curEquipped + curStock)));
+                                if (shortage < 5) return;
+                                const unitPrice = FacilityBonus.getEquipmentUnitPrice(spec.arm, est);
+                                const maxAffordable = Math.floor((budget.discretionaryGold * buyFrac) / Math.max(0.5, unitPrice));
+                                const buyCount = Math.min(shortage, maxAffordable);
+                                const totalCost = Math.max(1, Math.round(buyCount * unitPrice));
+                                if (buyCount >= 5 && est.gold >= totalCost) {
+                                    const unequippedUrgency = (currentS >= 250 && armReadiness < 0.45)
+                                        ? Math.round((1 - armReadiness) * (spec.share >= 0.25 ? 54 : 28))
+                                        : 0;
+                                    let bScore = 48 + Math.min(26, Math.floor(buyCount / 8)) + (spec.share >= 0.25 ? 14 : 0) + unequippedUrgency + civilRoleBonus * 0.7 + hasArmsRole;
+                                    if (posture === 'EMERGENCY_DEFENSE' || posture === 'INVASION_PREP') bScore += 24;
+                                    if (shouldArmBeforeMarch) bScore += 22;
+                                    bScore -= spendingPenalty;
+                                    bScore += getPolicyBonus(`buy_${spec.arm}`);
+                                    submitAction(`buy_${spec.arm}`, bScore, c, buyCount);
+                                }
+                            });
+                        }
+
+                        // 6. Train (combatants with meaningful troops)
+                        if (c.isCombatant && (c.soldiers || 0) >= 20 && est.gold >= CONFIG.ACTION_COST.TRAIN &&
+                            (c.morale < 82 || c.proficiency.inf < 80 || c.proficiency.cav < 80 || c.proficiency.gun < 80 || (c.proficiency.bow || 0) < 80)) {
+                            let tScore = 38 + (isLead ? 12 : 0);
+                            if (c.morale < 55) tScore += 32;
+                            if (posture === 'INVASION_PREP' || posture === 'EMERGENCY_DEFENSE') tScore += 14;
                             tScore -= spendingPenalty;
+                            tScore += getPolicyBonus('train');
                             submitAction('train', tScore, c);
                         }
 
-                        // Succession (Daimyo Only)
-                        if (c.isDaimyo && est.gold >= 0) {
-                            let currentDaimyo = c;
-                            // AI considers succession if: Age > 60 OR (Age > 50 and Stats are low)
-                            let isOld = currentDaimyo.age >= 60;
-                            let isWeakAndOld = currentDaimyo.age >= 50 && (currentDaimyo.war + currentDaimyo.int + currentDaimyo.cha) < 180;
-
-                            if (isOld || isWeakAndOld) {
-                                // Find adult combatant candidates in the same province
-                                let candidates = officerRepository.byClan(actingClanId).filter(b => b.locationId === p.id && !b.isDaimyo && b.age >= 15 && b.isCombatant);
-
-                                candidates.forEach(candidate => {
-                                    let sScore = 0;
-
-                                    // Bloodline check (Highest priority)
-                                    let isChild = candidate.parentId === currentDaimyo.uid;
-                                    let isSibling = currentDaimyo.parentId && candidate.parentId === currentDaimyo.parentId;
-
-                                    if (isChild) sScore += 150;
-                                    else if (isSibling) sScore += 100;
-                                    else {
-                                        // Not direct family, check stats to see if they are a prodigy
-                                        let candStats = candidate.war + candidate.int + candidate.cha;
-                                        let daimyoStats = currentDaimyo.war + currentDaimyo.int + currentDaimyo.cha;
-                                        if (candStats > daimyoStats + 30) {
-                                            sScore += 80;
-                                        } else {
-                                            sScore = 0; // Don't give it to strangers unless they are way better
-                                        }
-                                    }
-
-                                    if (sScore > 0) {
-                                        sScore -= spendingPenalty;
-                                        submitAction('succession', sScore, currentDaimyo, candidate);
-                                    }
-                                });
+                        // 7. Bulk Rice Market (sell surplus rice FIRST when cash-hungry via highest-INT officer; buy exact deficit)
+                        if (budget.surplusRice >= 80) {
+                            const rate = modalView.getMarketRate(c, aiProv, 'sell');
+                            const urgentCashShortage = budget.discretionaryGold < 80;
+                            const highCashDemand = budget.discretionaryGold < 260 || (isFrontline && est.defense < 180);
+                            const sellRatio = highCashDemand ? 0.70 : (rate >= 0.72 || budget.surplusRice > 3000 ? 0.50 : 0.35);
+                            const sellAmt = Math.max(50, Math.min(budget.surplusRice, Math.floor(budget.surplusRice * sellRatio)));
+                            if (sellAmt >= 50 && (highCashDemand || budget.surplusRice >= 400 || rate >= 0.70)) {
+                                let sellScore = 36 + (rate * 28) + (highCashDemand ? 42 : 0) + (urgentCashShortage ? 42 : 0) + (budget.surplusRice > 4000 ? 18 : 0);
+                                if (bestTrader && c.uid === bestTrader.uid) sellScore += 24;
+                                else sellScore -= 30;
+                                submitAction('market_sell', sellScore, c, sellAmt);
                             }
                         }
 
-                        // Fortify (respect MANSION 180 cap / 60-kan castle-upgrade threshold & CASTLE 300 cap)
-                        const canFortify = (est.strongholdType === 'MANSION')
-                            ? (est.defense < 180 ? aiBudget >= CONFIG.ACTION_COST.FORTIFY : aiBudget >= 60)
-                            : (est.defense < est.maxDefense && aiBudget >= CONFIG.ACTION_COST.FORTIFY);
-                        if (canFortify) {
-                            let defScore = 30;
-                            if (isFrontline) {
-                                defScore += Math.min(80, Math.floor(threatRatio * 20));
-                                if (est.defense < 100) defScore += 40; // 防御が紙なら最優先
-                                else if (est.strongholdType === 'MANSION' && est.defense >= 180) defScore += 25; // 城郭化普請
-                                else if (est.defense > 250) defScore -= 40; // 十分堅牢なら優先度を下げる
-                            } else {
-                                defScore = -999; // 敵がいないなら築城しない
+                        if (est.rice < budget.safeRice * 0.92 && est.gold >= 20) {
+                            const rate = modalView.getMarketRate(c, aiProv, 'buy');
+                            const deficit = Math.ceil(budget.safeRice - est.rice);
+                            const starving = est.rice < budget.pureMilitarySafeRice * 0.70;
+                            const goldReserve = starving ? 5 : Math.min(60, Math.floor(budget.safeGold * 0.4));
+                            const spendableGold = Math.max(0, Math.floor(est.gold - goldReserve));
+                            let buyAmt = Math.min(deficit, Math.floor(spendableGold / rate));
+                            while (buyAmt > 0 && Math.ceil(buyAmt * rate) > Math.floor(est.gold)) buyAmt--;
+                            if (buyAmt >= (est.rice < 40 ? 5 : 15)) {
+                                let buyScore = 54 - (rate * 8) + (starving ? 78 : Math.min(42, Math.floor((deficit / Math.max(50, budget.safeRice)) * 55)));
+                                if (bestTrader && c.uid === bestTrader.uid) buyScore += 20;
+                                else buyScore -= 22;
+                                submitAction('market_buy', buyScore, c, buyAmt);
                             }
-                            defScore -= spendingPenalty;
-                            submitAction('fortify', defScore, c);
                         }
 
-                        // Search
-                        if (est.gold >= CONFIG.ACTION_COST.SEARCH && c.int > 60) {
+                        // 8. Talent Search, Hire & Exact-Sized Loyalty Reward
+                        if (est.gold >= CONFIG.ACTION_COST.SEARCH + 20 && est.rice >= budget.pureMilitarySafeRice * 0.70 && c.int > 58) {
                             const hiddenBushos = officerRepository.byProvince(p.id).filter(hb => hb.age >= 15 && !hb.isDiscovered);
                             if (hiddenBushos.length > 0) {
-                                let sScore = 70; // High value to find bushos
-                                sScore -= spendingPenalty;
+                                let sScore = 68 + civilRoleBonus * 0.5 - spendingPenalty;
                                 submitAction('search', sScore, c);
                             }
                         }
 
-                        // Hire
-                        let ronins = officerRepository.byProvince(p.id).filter(hb => hb.isDiscovered && hb.clanId === null);
+                        const ronins = officerRepository.byProvince(p.id).filter(hb => hb.isDiscovered && hb.clanId === null && hb.age >= 15);
                         ronins.forEach(ronin => {
                             let hireCost = ronin.war + ronin.int + ronin.cha;
-                            if (est.gold >= hireCost + 100) { // Keep buffer
-                                let hScore = 90 + (ronin.war + ronin.int + ronin.cha) / 5; // Very high priority
-                                hScore -= spendingPenalty;
+                            const foodEmergencyReserve = est.rice < budget.pureMilitarySafeRice * 0.75 ? 180 : Math.min(60, Math.floor(budget.safeGold * 0.5));
+                            if (est.gold >= hireCost + foodEmergencyReserve) {
+                                let hScore = 92 + (ronin.war + ronin.int + ronin.cha) / 5 - spendingPenalty;
                                 submitAction('hire', hScore, c, ronin);
                             }
                         });
 
-                        // 3. Market Logic
-                        if (est.rice > safeRice + 100) {
-                            let rate = modalView.getMarketRate(c, p, 'sell');
-                            let sellScore = 30 + (rate * 20);
-                            if (est.gold < totalSoldiers * 0.5) sellScore += 40;
-                            let sellAmt = Math.min(est.rice - safeRice, 200);
-                            submitAction('market_sell', sellScore, c, sellAmt);
-                        }
-
-                        if (est.rice < safeRice && est.gold > 200) {
-                            let rate = modalView.getMarketRate(c, p, 'buy');
-                            let buyScore = 40 - (rate * 10);
-                            let deficit = safeRice - est.rice;
-                            if (deficit > 0) buyScore += (deficit / (totalSoldiers || 1)) * 50;
-                            let buyAmt = Math.min(deficit + 50, Math.floor(est.gold / rate));
-                            submitAction('market_buy', buyScore, c, buyAmt);
-                        }
-
-                        // Equip (use dynamic equipment unit prices respecting CONFIG.EQUIP_COST & facility discounts)
-                        let safeGold = totalSoldiers * 0.5 + 200;
-                        if (c.isCombatant && est.gold > safeGold) {
-                            const gunBatchCost = Math.max(1, Math.round(10 * FacilityBonus.getEquipmentUnitPrice('gun', est)));
-                            const horseBatchCost = Math.max(1, Math.round(10 * FacilityBonus.getEquipmentUnitPrice('horse', est)));
-                            if (c.troops.inf > 20 && c.troops.gun < c.soldiers * 0.3) {
-                                let gScore = 40 + (c.war / 5);
-                                gScore -= spendingPenalty;
-                                gScore += getPolicyBonus('equip_gun');
-                                if ((est.guns || 0) >= 10) {
-                                    submitAction('equip_gun', gScore, c, 10);
-                                } else if (est.gold >= gunBatchCost) {
-                                    submitAction('buy_gun', gScore - 10, c, 10);
-                                }
-                            }
-                            if (c.troops.inf > 20 && c.troops.cav < c.soldiers * 0.3) {
-                                let hScore = 40 + (c.war / 5);
-                                hScore -= spendingPenalty;
-                                hScore += getPolicyBonus('equip_horse');
-                                if ((est.horses || 0) >= 10) {
-                                    submitAction('equip_horse', hScore, c, 10);
-                                } else if (est.gold >= horseBatchCost) {
-                                    submitAction('buy_horse', hScore - 10, c, 10);
+                        if (!c.isDaimyo && est.gold >= CONFIG.ACTION_COST.REWARD) {
+                            const targetOfficer = officerRepository.byId(c.uid);
+                            const curLoy = targetOfficer.loyalty;
+                            const targetLoy = Math.min(90, 72 + Math.max(0, Math.floor((targetOfficer.amb - 55) * 0.4)) + (isFrontline ? 6 : 0));
+                            if (curLoy < targetLoy - 5) {
+                                const rewardMult = 1.0 + FacilityBonus.getClanBonus(actingClanId, 'rewardLoyaltyBonus');
+                                const neededGain = Math.max(1, targetLoy - curLoy);
+                                const exactGold = Math.max(CONFIG.ACTION_COST.REWARD, Math.ceil((neededGain / rewardMult) * 5));
+                                const maxRewardPool = budget.discretionaryGold >= CONFIG.ACTION_COST.REWARD
+                                    ? budget.discretionaryGold
+                                    : (curLoy < 48 ? Math.floor(est.gold * 0.55) : 0);
+                                const rewardAmt = Math.min(exactGold, maxRewardPool);
+                                if (rewardAmt >= CONFIG.ACTION_COST.REWARD && est.gold >= rewardAmt) {
+                                    let valCoeff = Math.max(0.6, targetOfficer.totalDeviation / 50);
+                                    let rScore = Math.floor((52 + (targetLoy - curLoy) * 1.4) * valCoeff) + Math.max(0, (targetOfficer.amb - 50) * 0.3) - spendingPenalty;
+                                    submitAction('reward', rScore, c, rewardAmt);
                                 }
                             }
                         }
 
-                        // 4. Talent (Reward)
-                        if (est.gold >= 100 && officerRepository.byId(c.uid).loyalty < 70) {
-                            let targetOfficer = officerRepository.byId(c.uid);
-                            let score = 50 + (100 - targetOfficer.loyalty);
-                            let valCoeff = Math.max(0.5, targetOfficer.totalDeviation / 50);
-                            score = Math.floor(score * valCoeff);
-                            score += Math.max(0, (targetOfficer.amb - 50) * 0.3); // 野心の高い家臣はケア
-                            score -= spendingPenalty;
-                            submitAction('reward', score, c);
-                        }
-
-                        // 5. Diplomacy
-                        if (actingClanId !== PLAYER_ID) {
-                            let myTotalSoldiers = provinceRepository.byClan(actingClanId).reduce((s, prov) => s + provinceRepository.byId(prov.id).clanCommanders(actingClanId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
-
-                            // Alliance
-                            if (est.gold >= 150 && myTotalSoldiers < 300) {
-                                let score = 70;
-                                score -= spendingPenalty;
-                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== actingClanId && !p.allies.includes(n.clanId));
-                                neighbors.forEach(n => {
-                                    let nSoldiers = provinceRepository.byId(n.id).clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0);
-                                    if (nSoldiers > myTotalSoldiers * 1.5) {
-                                        submitAction('alliance', score, c, n.clanId);
-                                    }
+                        // 9. Succession (Daimyo Only)
+                        if (c.isDaimyo && est.gold >= 0) {
+                            let isOld = c.age >= 60;
+                            let isWeakAndOld = c.age >= 50 && (c.war + c.int + c.cha) < 180;
+                            if (isOld || isWeakAndOld) {
+                                let candidates = officerRepository.byClan(actingClanId).filter(b => b.locationId === p.id && !b.isDaimyo && b.age >= 15 && b.isCombatant);
+                                candidates.forEach(candidate => {
+                                    let sScore = 0;
+                                    let isChild = candidate.parentId === c.uid;
+                                    let isSibling = c.parentId && candidate.parentId === c.parentId;
+                                    if (isChild) sScore += 150;
+                                    else if (isSibling) sScore += 100;
+                                    else if ((candidate.war + candidate.int + candidate.cha) > (c.war + c.int + c.cha + 30)) sScore += 80;
+                                    if (sScore > 0) submitAction('succession', sScore - spendingPenalty, c, candidate);
                                 });
                             }
+                        }
 
-                            // Gift
-                            if (est.gold >= 200) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== actingClanId);
-                                neighbors.forEach(n => {
-                                    let targetDaimyo = Clan.daimyoOf(n.clanId);
-                                    let myDaimyo = Clan.daimyoOf(actingClanId);
-                                    if (targetDaimyo && myDaimyo) {
-                                        let rel = officerRepository.byId(targetDaimyo.uid).getRelation(myDaimyo.uid);
-                                        if (rel < 40) {
-                                            submitAction('gift', 50 - spendingPenalty, c, { target: targetDaimyo, amount: 100 });
+                        // 10. Bulk Disband (food starvation survival OR peacetime farm-labor restoration)
+                        if ((c.soldiers || 0) >= 20) {
+                            const M = CONFIG.MILITARY;
+                            const starving = est.rice < budget.pureMilitarySafeRice * 0.78 && est.gold < 60;
+                            const laborCrisis = !isFrontline && aiProv.nomin < Math.floor(aiProv.totalCho * aiProv.nominPerCho * 0.96) && (c.troops?.peasant || 0) >= 15;
+                            if (starving) {
+                                const riceShortfall = Math.max(10, budget.pureMilitarySafeRice * 0.90 - est.rice);
+                                const ricePerMan = Math.max(0.25, (M.UPKEEP_INF_RICE / 12) * budget.turnsToHarvest);
+                                const neededDisband = Math.ceil(riceShortfall / ricePerMan);
+                                const floorKeep = isFrontline ? Math.min(c.soldiers - 10, 25) : 0;
+                                const disbandAmt = Math.max(10, Math.min(c.soldiers - floorKeep, neededDisband));
+                                if (disbandAmt >= 10) {
+                                    let dScore = 130 + (pCommanders.length > 1 ? (isLead ? -12 : 12) : 0);
+                                    submitAction('disband', dScore, c, disbandAmt);
+                                }
+                            } else if (laborCrisis) {
+                                const laborDeficit = Math.ceil(aiProv.totalCho * aiProv.nominPerCho * 1.01 - aiProv.nomin);
+                                const disbandAmt = Math.min(c.troops.peasant || 0, laborDeficit);
+                                if (disbandAmt >= 15) {
+                                    submitAction('disband', 82, c, disbandAmt);
+                                }
+                            }
+                        }
+
+                        // 11. Strategic Diplomacy & Espionage (Strictly AI-Only: never triggered for player delegated officers)
+                        if (actingClanId !== PLAYER_ID) {
+                            const myClan = clanRepository.byId(actingClanId);
+                            const myDaimyo = daimyo;
+                            const diploMult = 1.0 + FacilityBonus.getClanBonus(actingClanId, 'diplomacyBonus');
+                            const diploBonus = Math.max(0, (c.cha + c.int - 120) * 0.25) + civilRoleBonus * 0.5;
+
+                            const foreignNeighbors = neighbors.filter(n => n.clanId != null && n.clanId !== actingClanId);
+                            foreignNeighbors.forEach(n => {
+                                const targetClanId = n.clanId;
+                                const targetClan = clanRepository.byId(targetClanId);
+                                const targetDaimyo = Clan.daimyoOf(targetClanId);
+                                if (!targetClan || !targetDaimyo || !myDaimyo) return;
+
+                                const isAlly = aiProv.allies.includes(targetClanId);
+                                const curRel = officerRepository.byId(myDaimyo.uid).getRelation(targetDaimyo.uid);
+                                const targetClanSoldiers = provinceRepository.byClan(targetClanId)
+                                    .reduce((s, tp) => s + provinceRepository.byId(tp.id).clanCommanders(targetClanId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
+
+                                // 11a. Strategic Alliance & Inverse-Sized Pre-Alliance Gift Chain (minor survival OR multi-front relief)
+                                const wantsStrategicPact = !isAlly && (
+                                    (myTotalSoldiers < 600 && targetClanSoldiers > myTotalSoldiers * 1.35) ||
+                                    (hostileClanIds.size >= 2 && targetClanSoldiers >= myTotalSoldiers * 0.55)
+                                );
+                                if (wantsStrategicPact) {
+                                    const expectedAcceptChance = curRel * diploMult;
+                                    if (expectedAcceptChance >= 55 && est.gold >= CONFIG.ACTION_COST.ALLIANCE + 20 && !this._hasPendingMail(actingClanId, targetClanId, 'alliance_req')) {
+                                        let aScore = 72 + (hostileClanIds.size >= 3 ? 12 : 0) + diploBonus - spendingPenalty;
+                                        submitAction('alliance', aScore, c, targetClanId);
+                                    } else if (expectedAcceptChance < 55 && !this._hasPendingMail(actingClanId, targetClanId, 'gift')) {
+                                        const targetRel = Math.min(80, Math.ceil(58 / diploMult));
+                                        const neededBoost = Math.max(4, targetRel - curRel);
+                                        const rawUnits50 = Math.ceil(neededBoost / diploMult) * 50;
+                                        let giftData = null;
+                                        if (budget.surplusRice >= Math.max(150, rawUnits50) && budget.discretionaryGold < rawUnits50 * 1.5) {
+                                            const gAmt = Math.min(rawUnits50, Math.floor(budget.surplusRice * 0.5));
+                                            if (gAmt >= 100) giftData = { target: targetDaimyo, amount: gAmt, giftType: 'rice' };
+                                        } else if (budget.discretionaryGold >= Math.max(100, Math.min(rawUnits50, 150))) {
+                                            const gAmt = Math.min(rawUnits50, Math.floor(budget.discretionaryGold * 0.45));
+                                            if (gAmt >= 50) giftData = { target: targetDaimyo, amount: gAmt, giftType: 'gold' };
+                                        }
+                                        if (giftData) {
+                                            let gScore = 58 + diploBonus - spendingPenalty;
+                                            submitAction('gift', gScore, c, giftData);
                                         }
                                     }
-                                });
-                            }
+                                }
 
-                            // Bribe (調略)
-                            let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== actingClanId);
-                            neighbors.forEach(n => {
-                                // 1. スパイが潜入しており情報レベルが 3 以上である場合のみ検知可能
-                                if (world.getIntelLevel(n.id) < 3) return;
+                                // 11b. Vassalize Demand (overwhelming regional hegemon vs adjacent independent minor clan)
+                                if (!isAlly && !myClan?.isVassal && !targetClan.isVassal &&
+                                    est.gold >= CONFIG.ACTION_COST.VASSALIZE + budget.safeGold &&
+                                    myTotalPower >= Math.max(15000, targetClan.totalPower * 4.5) &&
+                                    myTotalSoldiers >= Math.max(800, targetClanSoldiers * 3.5) &&
+                                    curRel >= 40 &&
+                                    !this._hasPendingMail(actingClanId, targetClanId, 'vassalize_req')) {
+                                    let vScore = 66 + diploBonus - spendingPenalty;
+                                    submitAction('vassalize', vScore, c, targetClanId);
+                                }
 
-                                provinceRepository.byId(n.id).clanCommanders(n.clanId).forEach(targetC => {
-                                    if (targetC.isDaimyo) return;
-                                    let targetOfficer = officerRepository.byId(targetC.uid);
-                                    let loy = targetOfficer.loyalty;
-                                    if (loy >= 50) return; // 忠誠が半分以上ある武将はターゲット外
-
-                                    // 2. 武将の能力偏差値に基づいた必要資金の算出
-                                    let bribeAmount = Math.max(5, 20 + Math.floor((targetOfficer.totalDeviation - 50) * 1.5));
-                                    let fee = 2; // 密使派遣手数料
-                                    if (est.gold < (bribeAmount + fee)) return; // 資金不足
-
-                                    // 3. 外交・友好関係のチェック
-                                    let isAlly = p.allies.includes(n.clanId);
-                                    let myDaimyo = Clan.daimyoOf(actingClanId);
-                                    let targetDaimyo = Clan.daimyoOf(n.clanId);
-                                    let relation = 50;
-                                    if (myDaimyo && targetDaimyo) {
-                                        relation = officerRepository.byId(myDaimyo.uid).getRelation(targetDaimyo.uid);
-                                    }
-
-                                    // 窮地度（残り領国が少ない）または大名の野心が高ければ、外交リスクを無視して強行
-                                    let isDesperate = (provinceRepository.byClan(actingClanId).length <= 2) || (c.amb >= 70);
-                                    if ((isAlly || relation >= 50) && !isDesperate) return; // 平時は友好国への調略を避ける
-
-                                    let score = isDesperate ? (90 - spendingPenalty) : (65 - spendingPenalty);
-                                    submitAction('bribe', score, c, { target: targetC, province: n, amount: bribeAmount });
-                                });
-                            });
-
-                            // Spy Deployment (AI uses busho command like player)
-                            if (est.gold >= 20 && c.int >= 50) {
-                                let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.clanId !== actingClanId);
-                                neighbors.forEach(n => {
-                                    // Don't deploy if already have a spy there
-                                    if (spyService.hasEnemySpy(n.id)) return;
-                                    // Higher score for high-INT busho, adjacent player provinces prioritized
-                                    let spyScore = 20 + (c.int - 50) * 0.3;
-                                    if (n.clanId === PLAYER_ID) spyScore += 15; // Prefer spying on player
-                                    spyScore -= spendingPenalty;
+                                // 11c. Spy Deployment (CONFIG.ACTION_COST.SPY = 15 kan)
+                                if (!isAlly && est.gold >= CONFIG.ACTION_COST.SPY + 15 && c.int >= 55 && !spyService.hasEnemySpy(n.id)) {
+                                    let spyScore = 28 + (c.int - 50) * 0.35 + (n.clanId === PLAYER_ID ? 12 : 0) - spendingPenalty;
                                     submitAction('deploy_spy', spyScore, c, { targetProvince: n });
-                                });
-                            }
-                        }
+                                }
 
-                        // 5.5 Disband
-                        if (est.rice < safeRice * 0.5 && c.soldiers > 30) {
-                            let score = 90;
-                            submitAction('disband', score, c, 20);
-                        }
+                                // 11d. Clan-Aware Bribery with Dynamic Bonus Gold Sizing
+                                if (world.getIntelLevel(n.id, actingClanId) >= 3) {
+                                    const isDesperate = clanProvs.length <= 2 || c.amb >= 72;
+                                    if (!((isAlly || curRel >= 55) && !isDesperate)) {
+                                        n.clanCommanders(targetClanId).forEach(targetC => {
+                                            if (targetC.isDaimyo) return;
+                                            const targetOfficer = officerRepository.byId(targetC.uid);
+                                            const loy = targetOfficer.loyalty;
+                                            if (loy >= 52) return;
 
-                        // 6. Attack
-                        let battleCostPerTurn = Math.ceil(totalSoldiers * 0.005) + (activeC.length * 1);
-                        // 7. Reinforce Move
-                        if (c.isCombatant && pCommanders.length > 1 && est.rice >= 10) {
-                            let myNeighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => n.hasClan(actingClanId));
-                            myNeighbors.forEach(n => {
-                                let nEnemies = PROVINCES[n.id].adj.some(nid => provinceRepository.byId(nid).clanId !== actingClanId);
-                                if (nEnemies) {
-                                    let nCmdCount = provinceRepository.byId(n.id).clanCommanders(actingClanId).length;
-                                    let nStrength = provinceRepository.byId(n.id).clanCommanders(actingClanId).reduce((s, cm) => s + cm.soldiers, 0);
+                                            const minReq = Math.max(5, 20 + Math.floor((targetOfficer.totalDeviation - 50) * 1.5));
+                                            // Inverse-solve gold for ~60% success chance: chance ≈ (c.cha - loy) + amb/2 + amount/2
+                                            const baseTerm = (c.cha - loy) + (targetOfficer.amb / 2);
+                                            const desiredAmount = Math.max(minReq, Math.ceil((60 - baseTerm) * 2));
+                                            const maxBribeGold = Math.max(minReq, Math.min(minReq + 120, Math.floor((budget.discretionaryGold > 0 ? budget.discretionaryGold : est.gold * 0.4) * 0.5)));
+                                            const bribeAmount = Math.min(desiredAmount, maxBribeGold);
+                                            const fee = 2;
+                                            if (est.gold < bribeAmount + fee) return;
 
-                                    if (nCmdCount === 0 || nStrength < 50) {
-                                        let myEnemies = PROVINCES[p.id].adj.some(nid => provinceRepository.byId(nid).clanId !== actingClanId);
-                                        let mySafety = myEnemies ? 0 : 50;
-
-                                        let score = 40 + mySafety;
-                                        if (nCmdCount === 0) score += 60;
-                                        else if (nStrength < 30) score += 30;
-
-                                        score -= spendingPenalty;
-                                        submitAction('move', score, c, { targetId: n.id });
+                                            let bScore = (isDesperate ? 86 : 66) + Math.min(18, Math.floor((targetC.soldiers || 0) / 80)) + Math.max(0, (c.cha - 60) * 0.3) - spendingPenalty;
+                                            submitAction('bribe', bScore, c, { target: targetC, province: n, amount: bribeAmount });
+                                        });
                                     }
                                 }
                             });
-                        }
-                        let neededCarried = battleCostPerTurn * 5;
-                        let neededStoredWar = Math.ceil(neededCarried / 0.3);
 
-                        if (c.isCombatant && c.soldiers > 15 && est.rice > (safeRice + neededStoredWar) && est.gold > (neededStoredWar + 50)) {
-                            let neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(n => {
+                            // 11e. Counter-Espionage (CONFIG.ACTION_COST.COUNTER_SPY = 10 kan)
+                            if (isFrontline && c.int >= 65 && est.gold >= CONFIG.ACTION_COST.COUNTER_SPY + 20) {
+                                const enemyAiSpy = spyService.hasEnemySpy(p.id) ? spyService.getEnemySpy(p.id) : null;
+                                const hasHostileAiSpy = !!(enemyAiSpy && enemyAiSpy.clanId !== actingClanId);
+                                const periodicPlayerCheck = spyService.hasSpy(p.id) && (aiProv.civilLoyalty < 65 || ((this.model.year * 12 + this.model.month + p.id) % 3 === 0));
+                                if (hasHostileAiSpy || periodicPlayerCheck) {
+                                    let csScore = 56 + (c.int - 65) * 0.4 - spendingPenalty;
+                                    submitAction('counter_spy', csScore, c);
+                                }
+                            }
+                        }
+
+                        // 12. Rear-to-Frontline Troop Reinforcement & Bulk Logistics Transport (move)
+                        const allowMove = (actingClanId !== PLAYER_ID) || (myPolicy === 'military' || myPolicy === 'attack');
+                        if (allowMove && pCommanders.length > 1 && est.rice >= 20) {
+                            const myNeighbors = neighbors.filter(n => n.hasClan(actingClanId));
+                            myNeighbors.forEach(n => {
+                                const nReal = provinceRepository.byId(n.id);
+                                const nEst = nReal ? nReal.estate(actingClanId) : null;
+                                if (!nReal || !nEst) return;
+                                const nEnemyList = PROVINCES[n.id].adj.map(nid => provinceRepository.byId(nid)).filter(nn => nn && nn.clanId !== actingClanId && !nReal.allies.includes(nn.clanId));
+                                const nIsFront = nEnemyList.length > 0;
+                                if (!nIsFront) return;
+
+                                const nCmds = nReal.clanCommanders(actingClanId);
+                                const nStrength = nCmds.reduce((s, cm) => s + cm.soldiers, 0);
+                                const nEnemyTroops = nEnemyList.reduce((sum, en) => sum + en.clanCommanders(en.clanId).reduce((s, cm) => s + cm.soldiers, 0), 0);
+                                const nBudget = this.computeEstateBudget(nReal, nEst, actingClanId, nCmds, true);
+
+                                const needsTroops = nCmds.length === 0 || nStrength < Math.max(120, nEnemyTroops * 0.85);
+                                const needsSupplies = !isFrontline && (
+                                    (budget.discretionaryGold >= 350 && nEst.gold < nBudget.safeGold + 150) ||
+                                    (budget.surplusRice >= 800 && nEst.rice < nBudget.safeRice * 1.05)
+                                );
+
+                                if (isFrontline && !(nCmds.length === 0 && pCommanders.length >= 3 && threatRatio < 0.65)) return;
+
+                                if ((needsTroops && c.isCombatant) || needsSupplies) {
+                                    const carryGold = !isFrontline ? Math.floor(budget.discretionaryGold * (needsSupplies ? 0.60 : 0.45)) : 0;
+                                    const carryRice = !isFrontline ? Math.floor(budget.surplusRice * (needsSupplies ? 0.60 : 0.45)) : 0;
+                                    if (!needsTroops && carryGold < 150 && carryRice < 300) return;
+
+                                    let mScore = 48 + (!isFrontline ? 40 : 0);
+                                    if (nCmds.length === 0) mScore += 60;
+                                    else if (needsTroops && (c.soldiers || 0) >= 150) mScore += 30;
+                                    if (needsSupplies) {
+                                        mScore += 32;
+                                        if (nEst.rice < nBudget.safeRice || nEst.gold < nBudget.safeGold + 80) mScore += 28;
+                                    }
+                                    mScore -= spendingPenalty;
+                                    submitAction('move', mScore, c, { targetId: n.id, carryGold, carryRice });
+                                }
+                            });
+                        }
+
+                        // 13. Foreign Invasion (attack) — Operation-Duration Logistics Sizing
+                        const allowOffensiveWar = (actingClanId !== PLAYER_ID) ? (myPolicy !== 'agri' && myPolicy !== 'comm' && myPolicy !== 'military') : (myPolicy === 'attack');
+                        const marchingPeers = pCommanders.filter(friend => !friend.acted && friend.age >= 15 && friend.isCombatant && friend.soldiers > 10);
+                        const totalAtkSoldiers = marchingPeers.reduce((s, cm) => s + cm.soldiers, 0);
+
+                        if (allowOffensiveWar && !isUnderAttack && c.isCombatant && c.soldiers > 15 && totalAtkSoldiers >= 60 && est.gold > 45) {
+                            const myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? (clanRepository.byId(actingClanId).overlord?.id ?? null) : null;
+                            const atkTargets = neighbors.filter(n => {
                                 if (n.clanId === actingClanId) return false;
-                                if (p.allies.includes(n.clanId)) return false;
-                                // Vassal constraint: don't attack fellow vassals of same overlord
-                                let myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? ((_o => _o ? _o.id : null)(clanRepository.byId(actingClanId).overlord)) : null;
-                                if (myOverlord && (n.clanId != null && clanRepository.byId(n.clanId) ? ((_o => _o ? _o.id : null)(clanRepository.byId(n.clanId).overlord)) : null) === myOverlord) return false;
-                                // Don't attack own overlord (redundant with allies, but safety)
-                                if (myOverlord && n.clanId == myOverlord) return false;
+                                if (aiProv.allies.includes(n.clanId)) return false;
+                                const tOverlord = (n.clanId != null && clanRepository.byId(n.clanId)) ? (clanRepository.byId(n.clanId).overlord?.id ?? null) : null;
+                                if (myOverlord && (tOverlord === myOverlord || n.clanId == myOverlord)) return false;
                                 return true;
                             });
-                            neighbors.forEach(target => {
-                                let totalAtkSoldiers = pCommanders.filter(friend => !friend.acted && friend.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
-                                let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
 
-                                let daimyoOfTarget = Clan.daimyoOf(target.clanId);
-                                let targetDaimyoProv = daimyoOfTarget ? provinceRepository.byId(officerRepository.byId(daimyoOfTarget.uid).locationId) : null;
-                                let targetDaimyo = targetDaimyoProv ? provinceRepository.byId(targetDaimyoProv.id).clanCommanders(target.clanId).find(cmd => cmd.isDaimyo) : provinceRepository.byClan(target.clanId).map(m => provinceRepository.byId(m.id).clanCommanders(target.clanId)[0]).filter(Boolean)[0];
+                            const avgWar = marchingPeers.reduce((s, cm) => s + cm.war, 0) / Math.max(1, marchingPeers.length);
+                            atkTargets.forEach(target => {
+                                const sup = this.calcCampaignSupplies(marchingPeers, target.defense, est, budget, actingClanId, false);
+                                if (sup.cRice < sup.idealRice * 0.75 || est.rice < budget.pureMilitarySafeRice + sup.cRice * 0.5) return;
 
-                                if (targetDaimyo) {
-                                    let rel = officerRepository.byId(c.uid).getRelation(targetDaimyo.uid);
-                                    if (rel > 60) return;
-                                }
+                                const targetDaimyo = Clan.daimyoOf(target.clanId);
+                                if (targetDaimyo && officerRepository.byId(c.uid).getRelation(targetDaimyo.uid) > 65) return;
 
-                                let atkPower = totalAtkSoldiers * (avgWar / 40);
+                                const atkPower = totalAtkSoldiers * (avgWar / 40);
+                                const defSoldiers = target.clanCommanders(target.clanId).reduce((s, cm) => s + cm.soldiers, 0);
+                                const defPower = defSoldiers + (target.power / 40) + (target.defense || 0) * 1.2;
+                                const ratio = atkPower / Math.max(1, defPower);
 
-                                let defPower = provinceRepository.byId(target.id).clanCommanders(target.clanId).reduce((s, cm) => s + cm.soldiers, 0) + (target.power / 5) + (target.defense);
-                                let ratio = atkPower / (defPower + 1);
-                                if (ratio > 1.0) {
-                                    let score = 80 + (ratio > 1.3 ? 40 : 0);
-                                    if (daimyo) {
-                                        score += Math.floor((daimyo.amb - 50) * 0.8); // 大名の野心を反映
+                                if (ratio > 1.05) {
+                                    let score = 78 + (ratio > 1.35 ? 38 : 0);
+                                    if (daimyo) score += Math.floor((daimyo.amb - 50) * 0.75);
+                                    if (isLead) score += 15;
+                                    if (world.getIntelLevel(target.id, actingClanId) >= 2) {
+                                        if (target.civilLoyalty < 40) score += 28;
+                                        if (target.defense < 60) score += 18;
                                     }
-                                    if (world.getIntelLevel(target.id) >= 2) {
-                                        if (target.civilLoyalty < 40) score += 30; // 治安崩壊中の敵を狙う
-                                        if (target.defense < 50) score += 20; // 防壁の低い敵を狙う
-                                    }
-
-                                    // Vassal bonus: prioritize attacking overlord's enemies
-                                    let myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? ((_o => _o ? _o.id : null)(clanRepository.byId(actingClanId).overlord)) : null;
                                     if (myOverlord) {
-                                        // Check if target is adjacent to overlord's territory
-                                        let overlordProvs = provinceRepository.byClan(myOverlord);
-                                        let adjToOverlord = overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id));
-                                        if (adjToOverlord) score += 40; // Strong bonus for protecting/assisting overlord
+                                        const overlordProvs = provinceRepository.byClan(myOverlord);
+                                        if (overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id))) score += 38;
                                     }
-
-                                    let myAllies = p.allies || [];
-                                    if (myAllies.length > 0) {
-                                        let allyAdj = PROVINCES[target.id].adj.some(nid => provinceRepository.byId(nid).clanId !== target.clanId && myAllies.includes(provinceRepository.byId(nid).clanId));
-                                        if (allyAdj) score += 40;
+                                    const myAllies = aiProv.allies || [];
+                                    if (myAllies.length > 0 && PROVINCES[target.id].adj.some(nid => {
+                                        const np = provinceRepository.byId(nid);
+                                        return np && np.clanId !== target.clanId && myAllies.includes(np.clanId);
+                                    })) {
+                                        score += 35;
                                     }
-
-                                    let warRiceC = (est.rice - safeRice) * 0.3;
-                                    let warGoldC = est.gold * 0.3;
-                                    let turnsSustain = Math.min(warRiceC, warGoldC) / (battleCostPerTurn || 1);
-                                    if (turnsSustain > 10) score += 20;
-                                    else if (turnsSustain < 6) score -= 10;
-
-                                    score += Math.random() * 20;
-                                    score += getPolicyBonus('attack');
-
+                                    if (shouldArmBeforeMarch && ratio < 2.4 && myPolicy !== 'attack') score -= 35;
+                                    score += Math.random() * 18 + getPolicyBonus('attack');
                                     submitAction('attack', score, c, target);
                                 }
                             });
                         }
-                        
-                        // 6b. Civil War — attack rival estates in same province
-                        let rivalEstates = estateRepository.byProvince(p.id).filter(e => e.clanId !== actingClanId);
-                        if (c.isCombatant && c.soldiers > 15 && rivalEstates.length > 0 && est.rice > safeRice && est.gold > 50) {
-                            rivalEstates.forEach(rivalEst => {
-                                let rivalClanId = rivalEst.clanId;
-                                if (p.allies.includes(rivalClanId)) return;
-                                // Don't attack overlord or fellow vassals
-                                let myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? ((_o => _o ? _o.id : null)(clanRepository.byId(actingClanId).overlord)) : null;
-                                if (myOverlord && rivalClanId === myOverlord) return;
-                                if (myOverlord && (clanRepository.byId(rivalClanId)?.overlord?.id === myOverlord)) return;
 
-                                let rivalCommanders = provinceRepository.byId(p.id).clanCommanders(rivalClanId);
-                                let defPower = rivalCommanders.reduce((s, cm) => s + cm.soldiers, 0) + (rivalEst.defense || 0) * 0.5;
-                                let totalAtkSoldiers = pCommanders.filter(f => !f.acted && f.soldiers > 10).reduce((s, cm) => s + cm.soldiers, 0);
-                                let avgWar = pCommanders.reduce((s, cm) => s + cm.war, 0) / pCommanders.length;
-                                let atkPower = totalAtkSoldiers * (avgWar / 40);
-                                let ratio = atkPower / Math.max(1, defPower);
+                        // 14. Domestic Unification War (civilWar) — Operation-Duration Logistics Sizing
+                        if (allowOffensiveWar && !isUnderAttack && c.isCombatant && c.soldiers > 15 && hostileRivalEstates.length > 0 && est.rice > budget.pureMilitarySafeRice && est.gold > 35) {
+                            const myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? (clanRepository.byId(actingClanId).overlord?.id ?? null) : null;
+                            const avgWar = marchingPeers.reduce((s, cm) => s + cm.war, 0) / Math.max(1, marchingPeers.length);
 
-                                if (ratio > 1.0) {
-                                    let score = 80 + (ratio > 1.3 ? 40 : 0) - 30; // -30 penalty vs normal attack
-                                    if (rivalEst.cho > 10) score += 15; // Worth conquering
-                                    score += Math.random() * 15;
-                                    submitAction('civilWar', score, c, { rivalClanId, provinceId: p.id });
+                            hostileRivalEstates.forEach(rivalEst => {
+                                const rivalClanId = rivalEst.clanId;
+                                if (myOverlord && (rivalClanId === myOverlord || clanRepository.byId(rivalClanId)?.overlord?.id === myOverlord)) return;
+
+                                const sup = this.calcCampaignSupplies(marchingPeers, rivalEst.defense || 80, est, budget, actingClanId, true);
+                                if (sup.cRice < sup.idealRice * 0.70) return;
+
+                                const rivalCommanders = aiProv.clanCommanders(rivalClanId);
+                                const defPower = rivalCommanders.reduce((s, cm) => s + cm.soldiers, 0) + (rivalEst.defense || 0) * 0.8;
+                                const atkPower = totalAtkSoldiers * (avgWar / 40);
+                                const ratio = atkPower / Math.max(1, defPower);
+
+                                if (ratio > 1.05) {
+                                    let score = 60 + (ratio > 1.35 ? 36 : 0) + (rivalEst.cho > 50 ? 18 : 0) + (isLead ? 12 : 0);
+                                    if (shouldArmBeforeMarch && ratio < 2.4 && myPolicy !== 'attack') score -= 35;
+                                    score += Math.random() * 15 + getPolicyBonus('civilWar');
+                                    submitAction('civilWar', score, c, { rivalClanId, provinceId: p.id, rivalDefense: rivalEst.defense || 80 });
                                 }
                             });
                         }
                     });
 
-                    // Execute Best Action
+                    // --- Execute Selected Best Action ---
                     if (bestAction.type === 'wait' || bestAction.score < 0) break;
                     let actor = bestAction.actor;
-                    actor.acted = true; // Fix: ensure actor is marked acted even if action fails
+                    actor.acted = true;
 
                     if (bestAction.type === 'attack') {
                         let target = bestAction.data;
                         let moving = [actor];
-                        provinceRepository.byId(p.id).clanCommanders(actingClanId).forEach(friend => {
-                            if (!friend.acted && friend !== actor && friend.age >= 15 && friend.isCombatant && friend.soldiers > 10) {
+                        aiProv.clanCommanders(actingClanId).forEach(friend => {
+                            if (!friend.acted && friend.uid !== actor.uid && friend.age >= 15 && friend.isCombatant && friend.soldiers > 10) {
                                 friend.acted = true;
                                 moving.push(friend);
                             }
                         });
 
-                        // Move attackers to target province immediately
+                        const supBudget = this.computeEstateBudget(aiProv, est, actingClanId, aiProv.clanCommanders(actingClanId), true);
+                        const { cGold, cRice } = this.calcCampaignSupplies(moving, target.defense, est, supBudget, actingClanId, false);
+
                         moving.forEach(b => officerService.move(b, target.id));
+                        est.gold = Math.max(0, est.gold - cGold);
+                        est.rice = Math.max(0, est.rice - 10 - cRice);
 
-                        let cGold = Math.floor(est.gold * 0.3);
-                        let cRice = Math.floor(est.rice * 0.3);
-                        est.gold -= cGold; est.rice = Math.max(0, est.rice - 10 - cRice);
-                        actor.acted = true;
-
-                        // Queue for End-of-Month Resolution
                         this.model.pendingBattles.push({
                             attackerUids: moving.map(b => b.uid),
                             targetProvinceId: target.id,
@@ -13755,25 +14207,24 @@ const OFFICERS = [
                         });
 
                         this._refreshMapIfInteractive();
-                        log(`【AI出陣】${p.name}の${actor.name}軍が${target.name} へ向けて出陣しました。`, 'danger');
-
+                        log(`【AI出陣】${p.name}の${actor.name}軍が${target.name} へ向けて出陣しました。(携行: 金${strKan(cGold)}貫・米${cRice}石)`, 'danger');
                         break;
                     }
                     else if (bestAction.type === 'civilWar') {
-                        let { rivalClanId, provinceId } = bestAction.data;
+                        let { rivalClanId, provinceId, rivalDefense } = bestAction.data;
                         let moving = [actor];
-                        provinceRepository.byId(p.id).clanCommanders(actingClanId).forEach(friend => {
-                            if (!friend.acted && friend !== actor && friend.age >= 15 && friend.isCombatant && friend.soldiers > 10) {
+                        aiProv.clanCommanders(actingClanId).forEach(friend => {
+                            if (!friend.acted && friend.uid !== actor.uid && friend.age >= 15 && friend.isCombatant && friend.soldiers > 10) {
                                 friend.acted = true;
                                 moving.push(friend);
                             }
                         });
 
-                        // 国内戦: コスト半額、部隊移動なし
-                        let cGold = Math.floor(est.gold * 0.15);
-                        let cRice = Math.floor(est.rice * 0.15);
-                        est.gold -= cGold; est.rice = Math.max(0, est.rice - 5 - cRice);
-                        actor.acted = true;
+                        const supBudget = this.computeEstateBudget(aiProv, est, actingClanId, aiProv.clanCommanders(actingClanId), true);
+                        const { cGold, cRice } = this.calcCampaignSupplies(moving, rivalDefense, est, supBudget, actingClanId, true);
+
+                        est.gold = Math.max(0, est.gold - cGold);
+                        est.rice = Math.max(0, est.rice - 5 - cRice);
 
                         this.model.pendingBattles.push({
                             attackerUids: moving.map(b => b.uid),
@@ -13786,272 +14237,265 @@ const OFFICERS = [
                         });
 
                         this._refreshMapIfInteractive();
-                        log(`【AI国内戦】${p.name}の${actor.name}軍が${clanRepository.byId(rivalClanId)?.name || '?'}勢力を攻撃！`, 'danger');
-
+                        log(`【AI国内戦】${p.name}の${actor.name}軍が${clanRepository.byId(rivalClanId)?.name || '?'}勢力を攻撃！(携行: 金${strKan(cGold)}貫・米${cRice}石)`, 'danger');
                         break;
                     }
                     else if (bestAction.type === 'recruit') {
-                        let amount = bestAction.data;
-                        let usePeasant = est.gold < amount * 3;
-                        let result = officerRepository.byId(actor.uid).recruit(amount, usePeasant, p, false);
+                        let { amount, usePeasant } = (typeof bestAction.data === 'object' && bestAction.data !== null)
+                            ? bestAction.data
+                            : { amount: bestAction.data, usePeasant: est.gold < bestAction.data * 3 };
+                        let result = officerRepository.byId(actor.uid).recruit(amount, usePeasant, aiProv, false);
                         if (!result.error) {
                             let typeLabel = usePeasant ? '農兵' : '足軽';
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が${typeLabel}徴兵(兵+${amount} 人-${result.popCost} 民忠-${result.loyaltyDrop})`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'charity') {
-                        let result = provinceRepository.byId(p.id).charity(actor, 100, actingClanId);
+                        let riceAmt = bestAction.data || 50;
+                        let result = aiProv.charity(actor, riceAmt, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name} が施しを実行(民忠+${result.gain})`, 'info');
+                            log(`[AI] ${actor.name} が施しを実行(米-${riceAmt}石, 民忠+${result.gain})`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'farm') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.FARM, bestAction.score);
-                        let result = provinceRepository.byId(p.id).developFarm(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.developFarm(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が開墾を実行(耕地 + ${result.gain}町, 石高 + ${result.kokudakaGain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'yield') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.YIELD || 20, bestAction.score);
-                        let result = provinceRepository.byId(p.id).developYield(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.developYield(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が農法改良を実行(反収 +${result.gain.toFixed(4)}, 石高 +${result.kokudakaGain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'kenchi' || bestAction.type === 'kenchi_comm') {
                         let kMode = bestAction.type === 'kenchi_comm' ? 'comm' : 'agri';
-                        let result = provinceRepository.byId(p.id).executeKenchi(actor, actingClanId, kMode);
+                        let result = aiProv.executeKenchi(actor, actingClanId, kMode);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が${kMode === 'comm' ? '町方・座改め' : '田畑検地'}を実行`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'commerce') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.COMMERCE, bestAction.score);
-                        let result = provinceRepository.byId(p.id).developCommerce(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.developCommerce(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が商業地拡大を実行(面積 + ${result.gain}町, 商値 + ${result.commGain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'active_commerce') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.COMMERCE, bestAction.score);
-                        let result = provinceRepository.byId(p.id).activeCommerce(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.activeCommerce(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が楽市楽座（商業活性）を実行(係数 + ${result.gain.toFixed(3)}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'kufu') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.KUFU, bestAction.score);
-                        let result = provinceRepository.byId(p.id).researchKufu(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.researchKufu(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が工夫を実施(秘伝 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'suiri') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.SUIRI, bestAction.score);
-                        let result = provinceRepository.byId(p.id).buildSuiri(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.buildSuiri(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が水利工事を実施(川除 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'repair_facility') {
-                        let invest = getAiInvestment(actor, 60, bestAction.score);
-                        let result = provinceRepository.byId(p.id).repairFacility(actor, invest, actingClanId, bestAction.data);
+                        let { facilityId, invest } = bestAction.data;
+                        let result = aiProv.repairFacility(actor, invest, actingClanId, facilityId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が【${result.targetName}】へ改修投資(開発+${result.devGain}→${result.newDev}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'train') {
-                        let result = officerRepository.byId(actor.uid).train(p);
-                        actor.acted = true;
-                        log(`[AI] ${actor.name} が訓練を実施(兵忠+${result.loyaltyBonus}・練度上昇)`, 'info');
-                        this._refreshMapIfInteractive();
+                        let result = officerRepository.byId(actor.uid).train(aiProv);
+                        if (!result.error) {
+                            log(`[AI] ${actor.name} が訓練を実施(兵忠+${result.loyaltyBonus}・練度上昇)`, 'info');
+                            this._refreshMapIfInteractive();
+                        }
                     }
                     else if (bestAction.type === 'fortify') {
-                        const minFortCost = (est.strongholdType === 'MANSION' && est.defense >= 180) ? 60 : CONFIG.ACTION_COST.FORTIFY;
-                        let invest = getAiInvestment(actor, minFortCost, bestAction.score);
-                        let result = provinceRepository.byId(p.id).fortify(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.fortify(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が普請を実施(${result.upgradedToCastle ? `🏯${result.strongholdName}へ城郭化！ ` : ''}城防御 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'succession') {
                         const newDaimyo = bestAction.data;
-                        let clan = clanRepository.byId(actingClanId);
-                        if (clan && newDaimyo && actor.uid !== newDaimyo.uid) {
-                            let clanObj = clanRepository.byId(actingClanId);
+                        let clanObj = clanRepository.byId(actingClanId);
+                        if (clanObj && newDaimyo && actor.uid !== newDaimyo.uid) {
                             clanObj.succeedDaimyo(officerRepository.byId(newDaimyo.uid));
-                            actor.acted = true;
                             log(`[AI] 【家督譲渡】当主 ${actor.name} は隠居し、 ${newDaimyo.name} に家督を譲りました！`, 'history');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'search') {
-                        let result = provinceRepository.byId(p.id).search(actor, actingClanId);
-                        actor.acted = true;
-                        if (result.found) {
-                            log(`[AI] ${actor.name} が未発見の武将【${result.found.name}】を見出しました`, 'success');
-                        } else {
-                            log(`[AI] ${actor.name} が尋出を行いましたが、未発見の武将は見つかりませんでした`, 'info');
+                        let result = aiProv.search(actor, actingClanId);
+                        if (!result.error) {
+                            if (result.found) {
+                                log(`[AI] ${actor.name} が未発見の武将【${result.found.name}】を見出しました`, 'success');
+                            } else {
+                                log(`[AI] ${actor.name} が尋出を行いましたが、未発見の武将は見つかりませんでした`, 'info');
+                            }
+                            this._refreshMapIfInteractive();
                         }
-                        this._refreshMapIfInteractive();
                     }
                     else if (bestAction.type === 'hire') {
                         let ronin = bestAction.data;
-                        let result = officerService.hire(ronin, p, actingClanId);
+                        let result = officerService.hire(ronin, aiProv, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} が【${ronin.name}】を金 ${strKan(result.cost)}貫で召抱えました`, 'success');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'market_sell') {
                         let amount = bestAction.data;
-                        let rate = modalView.getMarketRate(actor, p, 'sell');
-                        let result = economyService.trade(p, 'sell', amount, rate, actingClanId);
+                        let rate = modalView.getMarketRate(actor, aiProv, 'sell');
+                        let result = economyService.trade(aiProv, 'sell', amount, rate, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name}が米${amount} を売却(金 + ${strKan(result.gain)}貫)`, 'trade');
+                            log(`[AI] ${actor.name}が米${amount}石を一括売却(金 + ${strKan(result.gain)}貫)`, 'trade');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'market_buy') {
                         let amount = bestAction.data;
-                        let rate = modalView.getMarketRate(actor, p, 'buy');
-                        let result = economyService.trade(p, 'buy', amount, rate, actingClanId);
+                        let rate = modalView.getMarketRate(actor, aiProv, 'buy');
+                        let result = economyService.trade(aiProv, 'buy', amount, rate, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name}が米${amount} を購入(金 - ${strKan(result.cost)}貫)`, 'trade');
+                            log(`[AI] ${actor.name}が米${amount}石を一括購入(金 - ${strKan(result.cost)}貫)`, 'trade');
                             this._refreshMapIfInteractive();
                         }
                     }
-                    else if (bestAction.type === 'buy_gun') {
-                        let result = provinceRepository.byId(p.id).buyEquipment('gun', 10, actingClanId);
+                    else if (bestAction.type === 'buy_gun' || bestAction.type === 'buy_horse' || bestAction.type === 'buy_bow') {
+                        const armType = bestAction.type === 'buy_gun' ? 'gun' : (bestAction.type === 'buy_horse' ? 'horse' : 'bow');
+                        const count = bestAction.data;
+                        let result = aiProv.buyEquipment(armType, count, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name} が鉄砲在庫を購入(在庫 + 10, 金 - ${strKan(result.cost)}貫)`, 'trade');
+                            log(`[AI] ${actor.name} が${result.label}を一括購入(在庫 + ${count}${result.unit}, 金 - ${strKan(result.cost)}貫)`, 'trade');
                             this._refreshMapIfInteractive();
                         }
                     }
-                    else if (bestAction.type === 'buy_horse') {
-                        let result = provinceRepository.byId(p.id).buyEquipment('horse', 10, actingClanId);
+                    else if (bestAction.type === 'equip_gun' || bestAction.type === 'equip_horse' || bestAction.type === 'equip_bow') {
+                        const armType = bestAction.type === 'equip_gun' ? 'gun' : (bestAction.type === 'equip_horse' ? 'horse' : 'bow');
+                        const num = bestAction.data;
+                        let result = officerRepository.byId(actor.uid).equip(armType, num, aiProv);
                         if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name} が騎馬在庫を購入(在庫 + 10, 金 - ${strKan(result.cost)}貫)`, 'trade');
-                            this._refreshMapIfInteractive();
-                        }
-                    }
-                    else if (bestAction.type === 'equip_gun') {
-                        let num = 10;
-                        let result = officerRepository.byId(actor.uid).equip('gun', num, p);
-                        if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name} が鉄砲を装備(在庫 - ${num})`, 'info');
-                            this._refreshMapIfInteractive();
-                        }
-                    }
-                    else if (bestAction.type === 'equip_horse') {
-                        let num = 10;
-                        let result = officerRepository.byId(actor.uid).equip('horse', num, p);
-                        if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name} が騎馬を装備(在庫 - ${num})`, 'info');
+                            log(`[AI] ${actor.name} が${result.typeLabel}を一括編成(+${num}名)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'reward') {
-                        let invest = getAiInvestment(actor, CONFIG.ACTION_COST.REWARD, bestAction.score);
-                        let result = provinceRepository.byId(p.id).giveReward(actor, invest, actingClanId);
+                        let invest = bestAction.data;
+                        let result = aiProv.giveReward(actor, invest, actingClanId);
                         if (!result.error) {
-                            actor.acted = true;
                             log(`[AI] ${actor.name} への恩賞(忠誠 + ${result.gain}, 金 - ${strKan(invest)}貫)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'alliance') {
-                        est.gold -= 150;
-                        let targetClanId = bestAction.data;
-
-                        let targetDaimyo = Clan.daimyoOf(targetClanId);
-                        let targetP = provinceRepository.byClan(targetClanId)[0];
-
-                        if (targetP && targetDaimyo) {
-                            let dist = this.model.getProvinceDistance(p.id, targetP.id);
-                            let delay = Math.max(1, dist);
-
-                            this.model.queueMail({
-                                type: 'alliance_req',
-                                fromClanId: actingClanId,
-                                fromProvId: p.id,
-                                toClanId: targetClanId,
-                                toProvId: targetP.id,
-                                actorUid: actor.uid,
-                                targetUid: targetDaimyo.uid,
-                                data: {}
-                            }, delay);
-                            log(`[AI] ${actor.name} が ${clanRepository.byId(targetClanId).name} へ同盟打診の使者を送りました。`, 'info');
+                        const cost = CONFIG.ACTION_COST.ALLIANCE;
+                        if (est.gold >= cost) {
+                            est.gold -= cost;
+                            let targetClanId = bestAction.data;
+                            let targetDaimyo = Clan.daimyoOf(targetClanId);
+                            let targetP = provinceRepository.byClan(targetClanId)[0];
+                            if (targetP && targetDaimyo) {
+                                let dist = this.model.getProvinceDistance(p.id, targetP.id);
+                                let delay = Math.max(1, dist);
+                                this.model.queueMail({
+                                    type: 'alliance_req',
+                                    fromClanId: actingClanId,
+                                    fromProvId: p.id,
+                                    toClanId: targetClanId,
+                                    toProvId: targetP.id,
+                                    actorUid: actor.uid,
+                                    targetUid: targetDaimyo.uid,
+                                    data: {}
+                                }, delay);
+                                log(`[AI] ${actor.name} が ${clanRepository.byId(targetClanId).name} へ同盟打診の使者を送りました。`, 'info');
+                            }
+                            this._refreshMapIfInteractive();
                         }
-                        actor.acted = true;
-                        this._refreshMapIfInteractive();
+                    }
+                    else if (bestAction.type === 'vassalize') {
+                        const cost = CONFIG.ACTION_COST.VASSALIZE;
+                        if (est.gold >= cost) {
+                            est.gold -= cost;
+                            let targetClanId = bestAction.data;
+                            let targetDaimyo = Clan.daimyoOf(targetClanId);
+                            let targetP = provinceRepository.byClan(targetClanId)[0];
+                            if (targetP && targetDaimyo) {
+                                let dist = this.model.getProvinceDistance(p.id, targetP.id);
+                                let delay = Math.max(1, dist);
+                                this.model.queueMail({
+                                    type: 'vassalize_req',
+                                    fromClanId: actingClanId,
+                                    fromProvId: p.id,
+                                    toClanId: targetClanId,
+                                    toProvId: targetP.id,
+                                    actorUid: actor.uid,
+                                    targetUid: targetDaimyo.uid,
+                                    data: {}
+                                }, delay);
+                                log(`[AI] ${actor.name} が ${clanRepository.byId(targetClanId).name} へ臣従勧告の使者を送りました。`, 'info');
+                            }
+                            this._refreshMapIfInteractive();
+                        }
                     }
                     else if (bestAction.type === 'gift') {
-                        let { target, amount } = bestAction.data;
-                        est.gold -= amount;
+                        let { target, amount, giftType } = bestAction.data;
+                        const gType = giftType || 'gold';
+                        let canPay = false;
+                        if (gType === 'gold' && est.gold >= amount) { est.gold -= amount; canPay = true; }
+                        else if (gType === 'rice' && est.rice >= amount) { est.rice -= amount; canPay = true; }
+                        else if (gType === 'gun' && (est.guns || 0) >= amount) { est.guns -= amount; canPay = true; }
+                        else if (gType === 'horse' && (est.horses || 0) >= amount) { est.horses -= amount; canPay = true; }
 
-                        let targetP = provinceRepository.byId(officerRepository.byId(target.uid).locationId);
-
-                        if (targetP) {
+                        let targetP = provinceRepository.byId(officerRepository.byId(target.uid)?.locationId) || provinceRepository.byClan(target.clanId)[0];
+                        if (canPay && targetP) {
                             let dist = this.model.getProvinceDistance(p.id, targetP.id);
                             let delay = Math.max(1, dist);
-
                             this.model.queueMail({
                                 type: 'gift',
                                 fromClanId: actingClanId,
                                 fromProvId: p.id,
-                                toClanId: targetP.clanId,
+                                toClanId: target.clanId,
                                 toProvId: targetP.id,
                                 actorUid: actor.uid,
                                 targetUid: target.uid,
-                                data: { amount: amount, giftType: 'gold' }
+                                data: { amount: amount, giftType: gType }
                             }, delay);
-                            log(`[AI] ${actor.name} が ${target.name} (勢力: ${clanRepository.byId(targetP.clanId).name}) へ贈物を送りました。`, 'info');
+                            const gLabel = gType === 'rice' ? `米${amount}石` : (gType === 'gold' ? `金${strKan(amount)}貫` : `${amount}`);
+                            log(`[AI] ${actor.name} が ${target.name} (${clanRepository.byId(target.clanId)?.name || '?'}) へ贈物(${gLabel})を送りました。`, 'info');
+                            this._refreshMapIfInteractive();
                         }
-
-                        actor.acted = true;
-                        this._refreshMapIfInteractive();
                     }
                     else if (bestAction.type === 'bribe') {
                         let { target, province, amount } = bestAction.data;
                         let bribeAmount = amount;
-                        let fee = 2; // 密使派遣手数料
+                        let fee = 2;
                         if (est.gold >= (bribeAmount + fee)) {
                             est.gold -= (bribeAmount + fee);
-
                             let dist = this.model.getProvinceDistance(p.id, province.id);
                             let delay = Math.max(1, dist);
-
                             this.model.queueMail({
                                 type: 'bribe_req',
                                 fromClanId: actingClanId,
@@ -14062,38 +14506,62 @@ const OFFICERS = [
                                 targetUid: target.uid,
                                 data: { amount: bribeAmount }
                             }, delay);
-                            log(`[AI] ${actor.name} が ${target.name} (勢力: ${clanRepository.byId(province.clanId).name}) への引抜工作を開始しました。(手引金: ${bribeAmount}貫)`, 'info');
+                            log(`[AI] ${actor.name} が ${target.name} (${clanRepository.byId(province.clanId)?.name || '?'}) への引抜工作を開始しました。(手引金: ${bribeAmount}貫)`, 'info');
+                            this._refreshMapIfInteractive();
                         }
-
-                        actor.acted = true;
-                        this._refreshMapIfInteractive();
                     }
                     else if (bestAction.type === 'deploy_spy') {
                         let { targetProvince } = bestAction.data;
-                        est.gold -= 20;
-                        spyService.deployEnemy(targetProvince.id, actingClanId, actor.name);
-                        log(`[AI] ${actor.name}(${clanRepository.byId(actingClanId).name})が${targetProvince.name}に密偵を派遣しました`, 'info');
-                        actor.acted = true;
-                        this._refreshMapIfInteractive();
+                        const cost = CONFIG.ACTION_COST.SPY;
+                        if (est.gold >= cost) {
+                            est.gold -= cost;
+                            spyService.deployEnemy(targetProvince.id, actingClanId, actor.name);
+                            log(`[AI] ${actor.name}(${clanRepository.byId(actingClanId).name})が${targetProvince.name}に密偵を派遣しました`, 'info');
+                            this._refreshMapIfInteractive();
+                        }
+                    }
+                    else if (bestAction.type === 'counter_spy') {
+                        const cost = CONFIG.ACTION_COST.COUNTER_SPY;
+                        if (est.gold >= cost) {
+                            est.gold -= cost;
+                            let detectChance = Math.min(80, 20 + actor.int * 0.5);
+                            let detected = Math.random() * 100 < detectChance;
+                            if (detected && actingClanId !== PLAYER_ID && spyService.hasSpy(p.id)) {
+                                spyService.recall(p.id);
+                                log(`⚠️ ${p.name}で${actor.name}の防諜活動により当家の密偵が発見され、追放されました！`, 'warning');
+                            } else if (detected && spyService.hasEnemySpy(p.id) && spyService.getEnemySpy(p.id)?.clanId !== actingClanId) {
+                                const spy = spyService.getEnemySpy(p.id);
+                                const fName = clanRepository.byId(spy.clanId)?.name || '他家';
+                                spyService.removeEnemy(p.id);
+                                log(`[AI] ${actor.name}が${p.name}で${fName}の密偵を発見し、追放しました。`, 'info');
+                            }
+                            this._refreshMapIfInteractive();
+                        }
                     }
                     else if (bestAction.type === 'disband') {
                         let amount = bestAction.data;
-                        let result = officerRepository.byId(actor.uid).disband(amount, p);
+                        let result = officerRepository.byId(actor.uid).disband(amount, aiProv);
                         if (!result.error) {
-                            actor.acted = true;
-                            log(`[AI] ${actor.name} が帰農を実施(兵 - ${amount}, 食料確保)`, 'info');
+                            log(`[AI] ${actor.name} が一括帰農を実施(兵 - ${amount}名)`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
                     else if (bestAction.type === 'move') {
-                        let targetId = bestAction.data.targetId;
+                        let { targetId, carryGold = 0, carryRice = 0 } = bestAction.data;
                         let target = provinceRepository.byId(targetId);
-                        if (target && target.hasClan(actingClanId)) {
-                            est.rice = Math.max(0, est.rice - 10);
-                            // Move Actor
+                        let targetEst = target ? target.estate(actingClanId) : null;
+                        if (target && targetEst) {
+                            const transitRice = Math.min(10, Math.max(2, Math.ceil((actor.soldiers || 0) * 0.01)));
+                            est.rice = Math.max(0, est.rice - transitRice);
+                            const actualGold = Math.max(0, Math.min(carryGold, Math.floor(est.gold)));
+                            const actualRice = Math.max(0, Math.min(carryRice, Math.floor(est.rice)));
+                            est.gold -= actualGold;
+                            est.rice -= actualRice;
+                            targetEst.gold += actualGold;
+                            targetEst.rice += actualRice;
                             officerService.move(actor, targetId);
-                            actor.acted = true;
-                            log(`[AI] ${actor.name}が${p.name}から国${targetId} へ移動（防衛強化）`, 'info');
+                            const supTag = (actualGold > 0 || actualRice > 0) ? ` (輸送: 金${strKan(actualGold)}貫・米${actualRice}石)` : '';
+                            log(`[AI] ${actor.name}が${p.name}から${target.name}へ移動・支援${supTag}`, 'info');
                             this._refreshMapIfInteractive();
                         }
                     }
@@ -14380,7 +14848,6 @@ const OFFICERS = [
                     let senderDaimyo = Clan.daimyoOf(fromFaction);
                     let targetDaimyo = Clan.daimyoOf(toClan);
                     if (!senderDaimyo || !targetDaimyo) return;
-                    log(`[デバッグ] ${targetDaimyo.name} が ${senderDaimyo.name} からの同盟打診を開封しました。`, 'info');
                     let diploMult = 1.0 + FacilityBonus.getClanBonus(fromFaction, 'diplomacyBonus');
                     let chance = officerRepository.byId(senderDaimyo.uid).getRelation(targetDaimyo.uid) * diploMult;
                     let accepted = (Math.random() * 100 < chance);
@@ -14448,9 +14915,13 @@ const OFFICERS = [
                     let diploMult = 1.0 + FacilityBonus.getClanBonus(fromFaction, 'diplomacyBonus');
                     boost = Math.max(1, Math.round(boost * diploMult));
                     officerRepository.byId(senderBusho.uid).modRelation(targetBusho.uid, boost);
+                    officerRepository.byId(targetBusho.uid).modRelation(senderBusho.uid, boost);
+                    let senderDaimyo = Clan.daimyoOf(fromFaction);
                     let targetDaimyo = Clan.daimyoOf(toClan);
-                    if (targetDaimyo && targetBusho !== targetDaimyo) {
-                        officerRepository.byId(senderBusho.uid).modRelation(targetDaimyo.uid, Math.ceil(boost * 0.5));
+                    if (senderDaimyo && targetDaimyo && senderDaimyo.uid !== targetDaimyo.uid) {
+                        const dBoost = (targetBusho.uid === targetDaimyo.uid) ? boost : Math.ceil(boost * 0.5);
+                        officerRepository.byId(senderDaimyo.uid).modRelation(targetDaimyo.uid, dBoost);
+                        officerRepository.byId(targetDaimyo.uid).modRelation(senderDaimyo.uid, dBoost);
                     }
                     if (fromFaction === PLAYER_ID) {
                         log(`[外交結果] ${targetBusho.name} は贈物を受け取りました。友好度が上昇しました。`, 'success');
@@ -14768,9 +15239,13 @@ const OFFICERS = [
                     let diploMult = 1.0 + FacilityBonus.getClanBonus(fromFaction, 'diplomacyBonus');
                     boost = Math.max(1, Math.round(boost * diploMult));
                     officerRepository.byId(senderBusho.uid).modRelation(targetBusho.uid, boost);
+                    officerRepository.byId(targetBusho.uid).modRelation(senderBusho.uid, boost);
+                    let senderDaimyo = Clan.daimyoOf(fromFaction);
                     let targetDaimyo = Clan.daimyoOf(toClan);
-                    if (targetDaimyo && targetBusho !== targetDaimyo) {
-                        officerRepository.byId(senderBusho.uid).modRelation(targetDaimyo.uid, Math.ceil(boost * 0.5));
+                    if (senderDaimyo && targetDaimyo && senderDaimyo.uid !== targetDaimyo.uid) {
+                        const dBoost = (targetBusho.uid === targetDaimyo.uid) ? boost : Math.ceil(boost * 0.5);
+                        officerRepository.byId(senderDaimyo.uid).modRelation(targetDaimyo.uid, dBoost);
+                        officerRepository.byId(targetDaimyo.uid).modRelation(senderDaimyo.uid, dBoost);
                     }
                     log(`[贈物受取] ${clanRepository.byId(fromFaction).name} からの贈物を受け取りました。`, 'success');
                 } else if (mail.type === 'bribe_reply') {
