@@ -1602,9 +1602,24 @@
                 OVERSATURATED_PENALTY: 0.05 / 12,
                 SATURATED_PENALTY: 0.02 / 12,
                 UNDERPOP_BONUS: 0.02 / 12,
-                TAX_GROWTH_BONUS: 0.0005,
-                TAX_GROWTH_PENALTY: 0.001,
+                TAX_GROWTH_BONUS: 0.0005 / 12,
+                TAX_GROWTH_PENALTY: 0.001 / 12,
                 MIN_POPULATION: 1000,
+                RURAL_CAP_MULT: 1.35,
+            },
+            STOCK_FLOW: {
+                SEED_RICE_RATIO: 0.06,          // 種籾控除率 (6%)
+                NOMIN_NORMAL_RICE: 1.00,        // 農民標準飯米 (石/人/年)
+                CHOMIN_NORMAL_RICE: 0.95,       // 町人標準飯米 (石/人/年)
+                SURVIVAL_RICE_MIN: 0.80,        // 生存下限飯米 (石/人/年)
+                COIN_ATTRITION_PRIVATE: 0.0045, // 民間・兵・市場の貨幣月次自然残減 (0.45%/月)
+                COIN_ATTRITION_LORD: 0.0030,    // 御金蔵の貨幣月次自然残減 (0.30%/月)
+                TX_ATTRITION_BASE: 0.025,       // 商取引・換金時の基準撰銭・省陌歩引率 (2.5%)
+                GUN_IMPORT_OUTFLOW: 0.35,       // 鉄砲購入時の硝石・鉛等海外決済流出率 (35%)
+                RICE_SPOILAGE_NORMAL: 0.0040,   // 通常月の古米欠減率 (0.40%/月)
+                RICE_SPOILAGE_SUMMER: 0.0095,   // 梅雨〜盛夏(5〜8月)の古米欠減率 (0.95%/月)
+                PRICE_MIN: 0.35,                // 米相場下限 (貫/石)
+                PRICE_MAX: 2.80,                // 米相場上限 (貫/石)
             },
         };
 
@@ -3785,9 +3800,21 @@ const OFFICERS = [
         }
 
         class OfficerService {
-            /** Move a busho to a target province */
+            /** Move a busho (raw data or Officer wrapper) to a target province, carrying proportional soldier rations & stipends */
             move(busho, targetProvinceId) {
-                busho.location = targetProvinceId;
+                if (!busho) return;
+                const newPid = (typeof targetProvinceId === 'number') ? targetProvinceId : (targetProvinceId?.id ?? null);
+                if (busho.data) {
+                    // Officer wrapper: setter handles transferSoldierAllowance once
+                    busho.location = newPid;
+                } else {
+                    const oldPid = busho.location;
+                    const sCount = busho.soldiers || 0;
+                    if (oldPid != null && newPid != null && oldPid !== newPid && sCount > 0 && typeof Province !== 'undefined' && Province.transferSoldierAllowance) {
+                        Province.transferSoldierAllowance(oldPid, newPid, sCount);
+                    }
+                    busho.location = newPid;
+                }
             }
 
             /** Change a busho's clan */
@@ -3987,68 +4014,132 @@ const OFFICERS = [
                 });
             }
 
-            /** Process monthly supply consumption (military upkeep only) */
+            /** Process monthly supply consumption: Lord stipend -> Soldier stocks -> Deficit market self-buying -> Consumption & Castle-town spending */
             processSupplyConsumption() {
                 const M = CONFIG.MILITARY;
+                const curMonth = world?.month || 1;
                 provinceRepository.all.forEach(p => {
+                    p.ensureEconomyStocksInitialized(curMonth);
+                    let totalProvSoldierReqRice = 0;
+
                     p.estates.forEach(estate => {
                         let eCmdrs = p.clanCommanders(estate.clanId);
                         let reqRice = 0, reqGold = 0;
 
-                        // Target commanders specific to this estate
                         let targetCmdrs = [];
-
                         if (estate.isDirect) {
-                            // Direct land: Daimyo, and direct officers without any assigned estate (no land grant)
                             targetCmdrs = eCmdrs.filter(c => {
                                 if (c.isDaimyo) return true;
                                 let hasLand = estateRepository.byOfficer(c.uid).length > 0;
                                 return !hasLand;
                             });
                         } else {
-                            // Vassal land: The officer who owns this specific estate
                             targetCmdrs = eCmdrs.filter(c => c.uid === estate.officerUid);
                         }
 
+                        let cmdrSoldiers = 0;
                         targetCmdrs.forEach(c => {
-                            if (!c.troops) { c.troops = { inf: c.soldiers, cav: 0, gun: 0 }; }
+                            if (!c.troops) { c.troops = { peasant: 0, inf: c.soldiers || 0, cav: 0, gun: 0, bow: 0 }; }
+                            cmdrSoldiers += (c.soldiers || 0);
 
-                            // 1. Soldier upkeep (for all targeted commanders)
-                            reqRice += (c.troops.inf * M.UPKEEP_INF_RICE) / 12;
-                            reqGold += (c.troops.inf * M.UPKEEP_INF_GOLD) / 12;
-                            reqRice += (c.troops.gun * M.UPKEEP_GUN_RICE) / 12;
-                            reqGold += (c.troops.gun * M.UPKEEP_GUN_GOLD) / 12;
-                            reqRice += (c.troops.cav * M.UPKEEP_CAV_RICE) / 12;
-                            reqGold += (c.troops.cav * M.UPKEEP_CAV_GOLD) / 12;
+                            reqRice += (((c.troops.inf || 0) + (c.troops.peasant || 0)) * M.UPKEEP_INF_RICE) / 12;
+                            reqGold += (((c.troops.inf || 0) + (c.troops.peasant || 0)) * M.UPKEEP_INF_GOLD) / 12;
+                            reqRice += ((c.troops.gun || 0) * M.UPKEEP_GUN_RICE) / 12;
+                            reqGold += ((c.troops.gun || 0) * M.UPKEEP_GUN_GOLD) / 12;
+                            reqRice += ((c.troops.cav || 0) * M.UPKEEP_CAV_RICE) / 12;
+                            reqGold += ((c.troops.cav || 0) * M.UPKEEP_CAV_GOLD) / 12;
                             reqRice += ((c.troops.bow || 0) * M.UPKEEP_BOW_RICE) / 12;
                             reqGold += ((c.troops.bow || 0) * M.UPKEEP_BOW_GOLD) / 12;
 
-                            // 2. Officer stipend (for direct land, except daimyo himself)
                             if (estate.isDirect && !c.isDaimyo) {
                                 let totalSpec = (c.war || 0) + (c.int || 0) + (c.cha || 0);
-                                reqRice += (3.0 + totalSpec * 0.5) / 12; // Base food 3 koku/year + spec scale
-                                reqGold += (totalSpec * 0.05) / 12;      // Gear/upkeep spec scale
+                                reqRice += (3.0 + totalSpec * 0.5) / 12;
+                                reqGold += (totalSpec * 0.05) / 12;
                             }
                         });
 
-                        let consumedRice = Math.ceil(reqRice);
-                        let consumedGold = Math.ceil(reqGold);
-                        estate.rice -= consumedRice;
-                        estate.gold -= consumedGold;
-                        if (estate.gold < 0) estate.gold = 0;
-                        if (estate.rice < 0) {
-                            // Starvation only affects soldiers under the commanders belonging to this estate
+                        totalProvSoldierReqRice += reqRice;
+
+                        // 1. 領主蔵(estate)から兵＝武士(soldierRice / soldierGold)への月次兵糧・俸禄支給
+                        const targetRiceIssue = Math.ceil(reqRice);
+                        const targetGoldIssue = Math.ceil(reqGold);
+                        const issuedRice = Math.min(Math.max(0, estate.rice), targetRiceIssue);
+                        const issuedGold = Math.min(Math.max(0, estate.gold), targetGoldIssue);
+                        estate.rice = Math.max(0, estate.rice - issuedRice);
+                        estate.gold = Math.max(0, estate.gold - issuedGold);
+                        p.soldierRice += issuedRice;
+                        p.soldierGold += issuedGold * (1.0 - p.txAttritionRate * 0.5);
+
+                        if (reqRice <= 0 && cmdrSoldiers <= 0) return;
+
+                        // 2. 兵の手元兵糧が当月必要量に足りない場合、兵自身の保有金(soldierGold)で地域米市場(marketRice)から自腹買付
+                        const provSoldiers = Math.max(1, p.totalSoldiers);
+                        const sShare = cmdrSoldiers > 0 ? Math.min(1.0, cmdrSoldiers / provSoldiers) : 1.0;
+                        let availSRice = p.soldierRice * sShare;
+
+                        if (availSRice < reqRice && p.marketRice > 1 && p.soldierGold * sShare > 0.5) {
+                            const shortRice = reqRice - availSRice;
+                            const buyPrice = Math.max(CONFIG.STOCK_FLOW.PRICE_MIN, p.marketPrice * 1.04);
+                            const maxBuyByGold = (p.soldierGold * sShare * 0.85) / buyPrice;
+                            const boughtRice = Math.min(shortRice, p.marketRice * 0.65, maxBuyByGold);
+                            if (boughtRice > 0.1) {
+                                const paidKan = boughtRice * buyPrice;
+                                p.soldierGold = Math.max(0, p.soldierGold - paidKan);
+                                p.marketGold += paidKan * (1.0 - p.txAttritionRate);
+                                p.marketRice = Math.max(0, p.marketRice - boughtRice);
+                                p.soldierRice += boughtRice;
+                                availSRice += boughtRice;
+                                const surge = 1.0 + Math.min(0.25, (boughtRice / Math.max(25, p.monthlyMarketTurnoverBase)) * 0.22);
+                                p.updateMarketPrice(curMonth, surge);
+                            }
+                        }
+
+                        // 3. 毎月の兵糧・軍馬飼葉の実消費 ＆ 不足時の脱走帰農(soldiers -> nomin)
+                        const eatenRice = Math.min(p.soldierRice, Math.min(availSRice, reqRice));
+                        p.soldierRice = Math.max(0, p.soldierRice - eatenRice);
+                        const foodFulfillment = reqRice > 0 ? Math.min(1.0, eatenRice / reqRice) : 1.0;
+                        p.data._lastSoldierFoodRatio = foodFulfillment;
+
+                        if (foodFulfillment < 0.92 && cmdrSoldiers > 0) {
+                            const deficitSeverity = 1.0 - foodFulfillment;
+                            const desertRate = (1.0 - M.STARVATION_RATIO) * Math.min(1.0, deficitSeverity * 1.35);
+                            let totalDeserted = 0;
                             targetCmdrs.forEach(c => {
                                 let oldSoldiers = c.soldiers;
-                                let newSoldiers = Math.max(0, Math.floor(oldSoldiers * M.STARVATION_RATIO));
-                                let loss = oldSoldiers - newSoldiers;
+                                let loss = Math.max(1, Math.floor(oldSoldiers * desertRate));
+                                loss = Math.min(oldSoldiers, loss);
                                 if (loss > 0) {
                                     c.reduceTroops(loss);
+                                    totalDeserted += loss;
                                 }
                             });
-                            estate.rice = 0;
+                            if (totalDeserted > 0) {
+                                // 餓えた兵は消滅せず在方へ脱走帰農 (総人口恒等式を維持)
+                                p.nomin += totalDeserted;
+                                p.data.population = p.population;
+                            }
                         }
                     });
+
+                    // 4. 兵の余剰扶持米の市場払米 ＆ 城下・駐屯地での酒食・武具・日用品消費(soldierGold -> chominGold)
+                    const safeSoldierKeep = Math.max(10, totalProvSoldierReqRice * 1.6);
+                    if (p.soldierRice > safeSoldierKeep && p.marketGold > 5) {
+                        const sellOffer = (p.soldierRice - safeSoldierKeep) * 0.30;
+                        const sellP = Math.max(CONFIG.STOCK_FLOW.PRICE_MIN, p.marketPrice * 0.96);
+                        const sold = Math.min(sellOffer, (p.marketGold * 0.25) / sellP);
+                        if (sold > 0.5) {
+                            const pay = sold * sellP;
+                            p.soldierRice -= sold;
+                            p.marketRice += sold;
+                            p.marketGold = Math.max(0, p.marketGold - pay);
+                            p.soldierGold += pay * (1.0 - p.txAttritionRate);
+                        }
+                    }
+                    if (p.soldierGold > 1) {
+                        const spendTown = p.soldierGold * 0.30;
+                        p.soldierGold -= spendTown;
+                        p.chominGold += spendTown * (1.0 - p.txAttritionRate);
+                    }
                 });
             }
         }
@@ -4150,8 +4241,10 @@ const OFFICERS = [
                 
                 estate.rice = Math.max(0, estate.rice - consumedRice);
                 estate.gold = Math.max(0, estate.gold - consumedGold);
-                
-                // 設定予算に対する実支払割合（充足率）を計算
+                if (estate.province) {
+                    if (consumedRice > 0) estate.province.nominRice += consumedRice * 0.85;
+                    if (consumedGold > 0) estate.province.circulateLordSpending(consumedGold, { nomin: 0.70, chomin: 0.30 });
+                }
                 let payRateRice = reqRice > 0 ? (consumedRice / reqRice) : 1.0;
                 let payRateGold = reqGold > 0 ? (consumedGold / reqGold) : 1.0;
                 let payRate = Math.min(1.0, Math.min(payRateRice, payRateGold));
@@ -4180,6 +4273,9 @@ const OFFICERS = [
                 let consumedGold = Math.min(estate.gold, Math.ceil(reqGold));
                 
                 estate.gold = Math.max(0, estate.gold - consumedGold);
+                if (estate.province && consumedGold > 0) {
+                    estate.province.circulateLordSpending(consumedGold, { chomin: 0.75, market: 0.25 });
+                }
                 
                 // 設定予算に対する実支払割合を計算
                 let payRate = reqGold > 0 ? Math.min(1.0, consumedGold / reqGold) : 1.0;
@@ -4211,6 +4307,10 @@ const OFFICERS = [
                 
                 estate.rice = Math.max(0, estate.rice - consumedRice);
                 estate.gold = Math.max(0, estate.gold - consumedGold);
+                if (estate.province) {
+                    if (consumedRice > 0) estate.province.nominRice += consumedRice * 0.85;
+                    if (consumedGold > 0) estate.province.circulateLordSpending(consumedGold, { nomin: 0.65, chomin: 0.35 });
+                }
                 
                 // 設定予算に対する実支払割合を計算
                 let payRateRice = reqRice > 0 ? (consumedRice / reqRice) : 1.0;
@@ -4242,6 +4342,9 @@ const OFFICERS = [
                 let consumedGold = Math.min(estate.gold, Math.ceil(reqGold));
                 
                 estate.gold = Math.max(0, estate.gold - consumedGold);
+                if (estate.province && consumedGold > 0) {
+                    estate.province.circulateLordSpending(consumedGold, { chomin: 0.75, market: 0.25 });
+                }
                 
                 // 設定予算に対する実支払割合を計算
                 let payRate = reqGold > 0 ? Math.min(1.0, consumedGold / reqGold) : 1.0;
@@ -4317,19 +4420,22 @@ const OFFICERS = [
             }
 
             processSeasonalTax(month) {
-                // インフラ維持費と自動増減を処理
+                provinceRepository.all.forEach(p => p.ensureEconomyStocksInitialized(month));
+
+                // インフラ維持費と自動増減を処理 (支払金・扶持米は民間へ還流)
                 this.processInfrastructureUpkeepAndGrowth();
                 // 労働力不足による耕地荒廃チェックを毎ターン実行
                 this.processLaborShortage();
 
                 const E = CONFIG.ECONOMY;
+                const SF = CONFIG.STOCK_FLOW;
                 let playerMonthlyGoldRevenue = 0;
 
                 provinceRepository.all.forEach(p => {
                     let estates = p.estates;
                     if (estates.length === 0) return;
 
-                    // 1.2 歴史的施設の維持費支払い・鉱脈減衰／閉山判定・現物納入・直接収入処理（勢力別Estate帰属）
+                    // 1. 歴史的施設の維持費支払い・鉱脈減衰／閉山判定・現物納入・山元民間銀流入処理
                     if (p.facilities && p.facilities.length > 0) {
                         p.facilities.forEach(fac => {
                             if (!Number.isFinite(fac.development)) fac.development = fac.maxDevelopment || 1000;
@@ -4340,7 +4446,6 @@ const OFFICERS = [
                             if (!ownerEst) return;
                             const isPlayerOwner = (ownerEst.clanId === PLAYER_ID);
 
-                            // 鉱山の可採埋蔵量・採算限界チェック
                             const prevVein = FacilityBonus.getMineVeinStatus(fac);
                             const fin = FacilityBonus.computeAnnualFinancials(fac, ownerEst.clanId);
                             if (fac.type === 'MINE' && fac.reserves != null && (fac.reserves <= 0 || fin.grossGold <= fin.upkeepGold)) {
@@ -4362,7 +4467,13 @@ const OFFICERS = [
 
                             if (canPayGold && canPayRice) {
                                 ownerEst.gold -= monthlyUpkeepGold;
-                                if (monthlyUpkeepRice > 0) ownerEst.rice -= monthlyUpkeepRice;
+                                if (monthlyUpkeepGold > 0) {
+                                    p.circulateLordSpending(monthlyUpkeepGold, { chomin: 0.65, nomin: 0.35 });
+                                }
+                                if (monthlyUpkeepRice > 0) {
+                                    ownerEst.rice -= monthlyUpkeepRice;
+                                    p.nominRice += monthlyUpkeepRice * 0.70;
+                                }
                                 if (fac.durability < fac.maxDurability) {
                                     fac.durability = Math.min(fac.maxDurability, fac.durability + 2);
                                 }
@@ -4380,7 +4491,7 @@ const OFFICERS = [
 
                             if (!fac.active || fac.closed) return;
 
-                            // 直接金収入（月割り）＋ 鉱山残存埋蔵量の減算
+                            // 直接金収入（月割り）＋ 鉱山からの民間灰吹銀・判金流通供給
                             if (fin.grossGold > 0) {
                                 let monthlyGross = fin.grossGold / 12;
                                 if (fac.type === 'MINE' && fac.reserves != null) {
@@ -4400,6 +4511,13 @@ const OFFICERS = [
                                     }
                                 }
                                 ownerEst.gold += monthlyGross;
+                                if (fac.type === 'MINE') {
+                                    // 山師・銀山町人を通じて新規産出金銀が民間市場へ流入 (貨幣残減を補填する実体供給源)
+                                    p.chominGold += monthlyGross * 1.15;
+                                    p.marketGold += monthlyGross * 0.45;
+                                } else {
+                                    p.chominGold += monthlyGross * 0.35;
+                                }
                                 if (isPlayerOwner) {
                                     playerMonthlyGoldRevenue += (monthlyGross - (canPayGold ? monthlyUpkeepGold : 0));
                                 }
@@ -4407,17 +4525,17 @@ const OFFICERS = [
                                 playerMonthlyGoldRevenue -= monthlyUpkeepGold;
                             }
 
-                            // 交易兵糧搬入（対馬朝鮮公貿米・蝦夷北方交易食糧：端数繰越付き）
+                            // 交易兵糧・海産食糧搬入（対馬朝鮮公貿米・蝦夷北方交易食糧）
                             if (fin.addRice > 0) {
                                 fac._riceFrac = (fac._riceFrac || 0) + (fin.addRice / 12);
                                 const gainRice = Math.floor(fac._riceFrac + 1e-9);
                                 if (gainRice > 0) {
                                     fac._riceFrac -= gainRice;
                                     ownerEst.rice += gainRice;
+                                    p.marketRice += gainRice * 1.5;
                                 }
                             }
 
-                            // 馬牧の現物軍馬納入（端数繰越付き）
                             if (fin.addHorses > 0) {
                                 fac._horseFrac = (fac._horseFrac || 0) + (fin.addHorses / 12);
                                 const gainHorses = Math.floor(fac._horseFrac + 1e-9);
@@ -4427,7 +4545,6 @@ const OFFICERS = [
                                 }
                             }
 
-                            // 鉄砲工房の現物火縄銃納入（端数繰越付き）
                             if (fin.addGuns > 0) {
                                 fac._gunFrac = (fac._gunFrac || 0) + (fin.addGuns / 12);
                                 const gainGuns = Math.floor(fac._gunFrac + 1e-9);
@@ -4437,7 +4554,6 @@ const OFFICERS = [
                                 }
                             }
 
-                            // 大寺社・門前町の民忠自然安定効果
                             if (fac.bonus && fac.bonus.civilLoyaltyRecovery) {
                                 const rec = fac.bonus.civilLoyaltyRecovery * FacilityBonus.getOperatingScale(fac);
                                 p.nominLoyalty = Math.min(100, p.nominLoyalty + rec);
@@ -4446,14 +4562,19 @@ const OFFICERS = [
                         });
                     }
 
-                    // 1. 金の税収処理と町民民忠変動（毎月 1/12 ずつ加算・適用）
+                    // 2. 町人の手工業・交易付加価値 ＆ 農民の在方余業(木綿・菜種・薪炭・漁労・駄賃)流入 ＆ 月次商業金税の実徴収
+                    const craftTradeInflow = (p.chomin * p.coeff * 0.14) / 12;
+                    const ruralSidelineInflow = (p.nomin * (0.045 + Math.max(0, p.coeff - 1.0) * 0.05)) / 12;
+                    p.chominGold += craftTradeInflow * 0.75;
+                    p.marketGold += craftTradeInflow * 0.25;
+                    p.nominGold += ruralSidelineInflow;
+
                     let totalCho = p.totalCho || 1;
                     let weightedLoyChange = 0;
                     estates.forEach(estate => {
                         let rate = (estate.taxRateGold ?? E.DEFAULT_TAX_RATE) / 100;
                         let baseRevenue = ((estate.commerce || 0) * rate) / 12;
 
-                        // 施設による商業税収倍率補正 (commerceTaxMult / 旧taxRevenueMultiplierGold互換)
                         let mult = 1.0 + FacilityBonus.getEstateBonus(estate, 'commerceTaxMult');
                         p.facilities.forEach(fac => {
                             if (fac.active && !fac.closed && fac.bonus && fac.bonus.taxRevenueMultiplierGold) {
@@ -4463,14 +4584,17 @@ const OFFICERS = [
                                 }
                             }
                         });
-                        let revenue = baseRevenue * mult;
+                        let targetTax = baseRevenue * mult;
+                        // 町人の実保有金(chominGold)から徴収 (枯渇時は実保有上限までしか取れず撰銭残減が入る)
+                        let paidFromChomin = Math.min(targetTax, p.chominGold * 0.38);
+                        p.chominGold = Math.max(0, p.chominGold - paidFromChomin);
+                        let netLordGold = paidFromChomin * (1.0 - p.txAttritionRate * 0.4);
 
-                        estate.gold += revenue;
+                        estate.gold += netLordGold;
                         if (estate.clanId === PLAYER_ID) {
-                            playerMonthlyGoldRevenue += revenue;
+                            playerMonthlyGoldRevenue += netLordGold;
                         }
 
-                        // 税負担感による民忠変動（商業把握率を反映して1/12し、小数のまま累積）
                         let taxRate = estate.taxRateGold ?? E.DEFAULT_TAX_RATE;
                         let shogyoHaakuG = estate.shogyoHaakuRitsu ?? E.DEFAULT_SHOGYO_HAAKU_RITSU;
                         let effectiveBurdenG = taxRate * shogyoHaakuG;
@@ -4485,7 +4609,6 @@ const OFFICERS = [
                         weightedLoyChange += (loyChange / 12) * share;
                     });
 
-                    // 町民民心へ小数のまま加算し、全体民忠も人口比率で同期
                     let oldChominLoy = p.chominLoyalty;
                     let finalLoyChange = weightedLoyChange;
                     if (oldChominLoy < E.LOW_LOYALTY_THRESHOLD && finalLoyChange < 0) {
@@ -4496,23 +4619,25 @@ const OFFICERS = [
                     p.nominLoyalty = curNomLoyForG;
                     p.data.civil_loyalty = Math.round((p.nominLoyalty * p.nomin + p.chominLoyalty * p.chomin) / Math.max(1, p.nomin + p.chomin));
 
-                    // 2. 秋収穫 (米税収: 表高ベース)
+                    // 3. 秋収穫 (9月: 年1回の実収穫 -> 種籾控除 -> 領主年貢米(estate.rice) ＆ 農民作徳米(nominRice) 一括供給)
                     if (month === E.HARVEST_MONTH) {
-                        // Collect per-estate revenue and compute weighted loyalty change
                         let totalCho = p.totalCho || 1;
                         let weightedLoyChangeRice = 0;
-                        
-                        // 農民不足による収穫量低下ペナルティの計算
+
                         let reqNomin = p.totalCho * p.nominPerCho;
                         let laborRatio = reqNomin > 0 ? Math.min(1.0, p.nomin / reqNomin) : 1.0;
-                        
+                        let grossRealHarvest = p.totalCho * p.tanshu * laborRatio;
+                        let seedDeduction = grossRealHarvest * SF.SEED_RICE_RATIO;
+                        let totalLordRiceTax = 0;
+
                         estates.forEach(estate => {
                             let baseHarvest = estate.agriKokudaka;
-                            // 農民不足ペナルティ適用
                             let actualHarvest = Math.floor(baseHarvest * laborRatio);
                             let rate = (estate.taxRateRice ?? E.DEFAULT_TAX_RATE) / 100;
                             let revenue = Math.floor(actualHarvest * rate);
                             estate.rice += revenue;
+                            totalLordRiceTax += revenue;
+
                             let taxRate = estate.taxRateRice ?? E.DEFAULT_TAX_RATE;
                             let omotedaka = estate.omotedakaRitsu ?? E.DEFAULT_OMOTEDAKA_RITSU;
                             let effectiveBurden = taxRate * omotedaka;
@@ -4524,14 +4649,19 @@ const OFFICERS = [
                             }
                             let share = (estate.cho || 0) / totalCho;
                             weightedLoyChangeRice += loyChange * share;
-                            
+
                             if (estate.clanId === PLAYER_ID) {
-                                log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 米 + ${revenue} (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
+                                log(`【秋収穫(${E.HARVEST_MONTH}月)】${p.name}: 年貢米 +${revenue}石 (税率${taxRate}%, 民忠${(loyChange > 0 ? "+" : "") + loyChange})`, 'success');
                                 if (laborRatio < 1.0) {
                                     log(`【収穫減少】${p.name}: 農民不足(現在:${Math.floor(p.nomin)}人 / 必要:${Math.ceil(reqNomin)}人)により、米の収穫量が ${Math.round((1 - laborRatio) * 100)}% 減少しました。`, 'warning');
                                 }
                             }
                         });
+
+                        // 種籾と年貢米を差し引いた残りの作徳米全量が農民保有米(nominRice)へ入る
+                        let peasantSakutoku = Math.max(0, grossRealHarvest - seedDeduction - totalLordRiceTax);
+                        p.nominRice += peasantSakutoku;
+
                         let loyChange = Math.round(weightedLoyChangeRice);
                         let oldNominLoy = p.nominLoyalty;
                         if (oldNominLoy < E.LOW_LOYALTY_THRESHOLD && loyChange < 0) loyChange *= E.LOW_LOYALTY_TAX_MULT;
@@ -4540,45 +4670,362 @@ const OFFICERS = [
                         p.chominLoyalty = curChoLoyForR;
                         p.data.civil_loyalty = Math.round((p.nominLoyalty * p.nomin + p.chominLoyalty * p.chomin) / Math.max(1, p.nomin + p.chomin));
                     }
-
-                    // 3. 毎月の飢饉チェック（米備蓄0石時のリアルタイム人口減少と農民民心低下）
-                    let totalRice = estates.reduce((s, e) => s + e.rice, 0);
-                    if (totalRice <= 0) {
-                        let monthlyLossRate = E.FAMINE_POP_LOSS / 12; // 毎月の減少率（年間換算 1/12）
-                        let loss = Math.floor(p.population * monthlyLossRate);
-                        p.population = Math.max(E.FAMINE_POP_MIN, p.population - loss);
-                        
-                        // 農民民心のみの低下（飢饉の怒り: 毎月 -0.5pt）
-                        let famineLoyDrop = -0.5;
-                        p.nominLoyalty = Math.max(0, Math.min(100, p.nominLoyalty + famineLoyDrop));
-                        
-                        let playerEstate = estates.find(e => e.clanId === PLAYER_ID);
-                        if (playerEstate) log(`【飢饉】${p.name}で米が枯渇し飢えが発生...人口 - ${loss} 人`, 'danger');
-                    }
                 });
 
-                // プレイヤー勢力の月次商業税収合計のログ出力
+                // 4. 民間の米売買(余剰売り／不足買い)・地域間廻船裁定・毎月の米消費・酒造・お金の残減・古米欠減を一括実行
+                this._processMarketFlowsAndConsumption(month);
+
                 if (playerMonthlyGoldRevenue > 0) {
                     log(`【月次商業税収】金 + ${playerMonthlyGoldRevenue.toFixed(3)} 貫 (領内総額)`, 'success');
                 }
             }
 
-            /** Execute a market trade (sell or buy rice) — operates on estate */
+            /** 月次の市場取引(余剰売り/不足買い)・廻船裁定・実食糧消費・貨幣残減・古米欠減の実行 */
+            _processMarketFlowsAndConsumption(month) {
+                const SF = CONFIG.STOCK_FLOW;
+                const allProvs = provinceRepository.all;
+                const monthsToHarvest = (month < 9) ? (9 - month) : (month === 9 ? 12 : 21 - month);
+
+                // Phase A0: 領国本拠への廻米(御城米・蔵屋敷送米) ＆ 蔵奉行による余剰年貢米の市場払米
+                const clanCapitalMap = {};
+                clanRepository.all.forEach(cl => {
+                    const d = cl.daimyo;
+                    if (d && d.data.location != null && world.estates.some(e => e && e.provinceId === d.data.location && e.clanId === cl.id)) {
+                        clanCapitalMap[cl.id] = d.data.location;
+                    }
+                });
+                allProvs.forEach(p => {
+                    p.estates.forEach(est => {
+                        // プレイヤー直轄領はプレイヤー自身が米売却・輸送を判断するため自動払米を行わない
+                        if (est.clanId === PLAYER_ID) return;
+                        const eCmdrs = p.clanCommanders(est.clanId);
+                        const eSoldiers = eCmdrs.reduce((s, c) => s + (c.soldiers || 0), 0);
+                        const monthlyNeed = (eSoldiers * 3.6) / 12 + (est.cho || 0) * 0.025 + 25;
+                        const safeKeep = monthlyNeed * (monthsToHarvest + 3.5);
+                        if (est.rice <= safeKeep) return;
+                        let excessRice = est.rice - safeKeep;
+
+                        // 1) 大大名の支藩・分国から本拠地(江戸・大坂等)への廻米輸送 (蔵米＋首都市場への供給)
+                        const capPid = clanCapitalMap[est.clanId];
+                        if (capPid != null && capPid !== p.id && excessRice > 120) {
+                            const capProv = provinceRepository.byId(capPid);
+                            const capEst = capProv ? capProv.estate(est.clanId) : null;
+                            if (capProv && capEst) {
+                                const shipAmt = Math.floor(excessRice * ((month >= 9 && month <= 12) ? 0.22 : 0.10));
+                                if (shipAmt >= 20) {
+                                    est.rice -= shipAmt;
+                                    excessRice -= shipAmt;
+                                    const delivered = Math.floor(shipAmt * 0.97); // 3% 輸送減耗
+                                    // 本拠の軍用兵糧が不足していれば城蔵へ、十分なら蔵屋敷払米として首都市場へ放出
+                                    const capSoldiers = capProv.clanCommanders(est.clanId).reduce((s, c) => s + (c.soldiers || 0), 0);
+                                    const capSafe = ((capSoldiers * 3.8) / 12) * (monthsToHarvest + 3.0) + 500;
+                                    if (capEst.rice < capSafe) {
+                                        const toGranary = Math.min(delivered, Math.ceil(capSafe - capEst.rice));
+                                        capEst.rice += toGranary;
+                                        const remToMkt = delivered - toGranary;
+                                        if (remToMkt > 0 && capProv.marketGold > 10) {
+                                            const sellP = Math.max(SF.PRICE_MIN, capProv.marketPrice * 0.95);
+                                            const sold = Math.min(remToMkt, Math.floor((capProv.marketGold * 0.45) / sellP));
+                                            if (sold > 0) {
+                                                capProv.marketRice += sold;
+                                                const pay = sold * sellP;
+                                                capProv.marketGold = Math.max(0, capProv.marketGold - pay);
+                                                est.gold += Math.floor(pay * (1.0 - capProv.txAttritionRate));
+                                            }
+                                            if (remToMkt > sold) capEst.rice += (remToMkt - sold);
+                                        } else if (remToMkt > 0) {
+                                            capEst.rice += remToMkt;
+                                        }
+                                    } else if (capProv.marketGold > 10) {
+                                        const sellP = Math.max(SF.PRICE_MIN, capProv.marketPrice * 0.95);
+                                        const sold = Math.min(delivered, Math.floor((capProv.marketGold * 0.45) / sellP));
+                                        if (sold > 0) {
+                                            capProv.marketRice += sold;
+                                            const pay = sold * sellP;
+                                            capProv.marketGold = Math.max(0, capProv.marketGold - pay);
+                                            est.gold += Math.floor(pay * (1.0 - capProv.txAttritionRate));
+                                        }
+                                        if (delivered > sold) capEst.rice += (delivered - sold);
+                                    } else {
+                                        capEst.rice += delivered;
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2) 地元市場への年貢払米放出 (9〜11月の収納期に集中放出 -> 収穫期の米相場下落要因にも寄与)
+                        if (excessRice > 40 && p.marketGold > 5) {
+                            const releaseRate = (month === 9) ? 0.30 : ((month === 10 || month === 11) ? 0.22 : 0.08);
+                            const offer = Math.floor(excessRice * releaseRate);
+                            const sellP = Math.max(SF.PRICE_MIN, p.marketPrice * 0.95);
+                            const sold = Math.min(offer, Math.floor((p.marketGold * 0.40) / sellP));
+                            if (sold >= 5) {
+                                est.rice -= sold;
+                                p.marketRice += sold;
+                                const pay = sold * sellP;
+                                p.marketGold = Math.max(0, p.marketGold - pay);
+                                est.gold += Math.floor(pay * (1.0 - p.txAttritionRate * 0.6));
+                            }
+                        }
+                    });
+                });
+
+                // Phase A: 問屋運転資金(marketGold)のリバランス ＆ 農民・町人の市場売買(余剰売り／不足買い)
+                allProvs.forEach(p => {
+                    // 町人資本と米問屋座資金の調整 (商業資本の約32%を米問屋運転資金として維持、超過差益は町人へ配当)
+                    const totalUrbanGold = p.chominGold + p.marketGold;
+                    const desiredMktGold = totalUrbanGold * 0.34;
+                    const shift = (desiredMktGold - p.marketGold) * 0.45;
+                    p.marketGold = Math.max(0, p.marketGold + shift);
+                    p.chominGold = Math.max(0, p.chominGold - shift);
+
+                    p.updateMarketPrice(month, 1.0);
+                    let netBuyMinusSell = 0; // 正=買い超過(高騰圧力), 負=売り超過(暴落圧力)
+                    const mktBase = p.monthlyMarketTurnoverBase;
+
+                    // 1) 農民(nomin): 余剰時は市場へ売却(9〜11月殺到) ／ 飯米不足時はnominGoldで市場から購入！
+                    const nominNormMo = p.nomin * (SF.NOMIN_NORMAL_RICE / 12);
+                    const nominSafeKeep = nominNormMo * (monthsToHarvest + 0.55);
+                    if (p.nominRice > nominSafeKeep && p.marketGold > 5) {
+                        const surplus = p.nominRice - nominSafeKeep;
+                        const sellFrac = (month === 9) ? 0.52 : (month === 10 ? 0.34 : (month === 11 ? 0.22 : 0.08));
+                        const offer = surplus * sellFrac;
+                        const sellP = Math.max(SF.PRICE_MIN, p.marketPrice * 0.96);
+                        const sold = Math.min(offer, (p.marketGold * 0.65) / sellP);
+                        if (sold > 0.5) {
+                            const grossPay = sold * sellP;
+                            p.nominRice -= sold;
+                            p.marketRice += sold;
+                            p.marketGold = Math.max(0, p.marketGold - grossPay);
+                            p.nominGold += grossPay * (1.0 - p.txAttritionRate);
+                            netBuyMinusSell -= offer; // 売出注文全体が相場への下落圧力になる
+                        } else {
+                            netBuyMinusSell -= offer * 0.5;
+                        }
+                    } else if (p.nominRice < nominNormMo * 1.05 && p.marketRice > 1 && p.nominGold > 0.5) {
+                        // 端境期・凶作・重税による農民の飯米不足買い！
+                        const wantBuy = (nominNormMo * 1.10) - p.nominRice;
+                        const buyP = Math.min(SF.PRICE_MAX, p.marketPrice * 1.03);
+                        const bought = Math.min(wantBuy, p.marketRice * 0.55, (p.nominGold * 0.80) / buyP);
+                        if (bought > 0.2) {
+                            const cost = bought * buyP;
+                            p.marketRice = Math.max(0, p.marketRice - bought);
+                            p.nominRice += bought;
+                            p.nominGold = Math.max(0, p.nominGold - cost);
+                            p.marketGold += cost * (1.0 - p.txAttritionRate);
+                            netBuyMinusSell += wantBuy;
+                        } else {
+                            netBuyMinusSell += wantBuy * 0.5;
+                        }
+                    }
+
+                    // 2) 町人(chomin): 自給田畑を持たないため、台所備蓄(chominRice)を補充すべく毎月chominGoldで市場から飯米を購入！
+                    const chominNormMo = p.chomin * (SF.CHOMIN_NORMAL_RICE / 12);
+                    const targetPantryMonths = p.marketPrice <= 0.75 ? 2.2 : (p.marketPrice >= 1.25 ? 1.05 : 1.55);
+                    const desiredChominRice = chominNormMo * targetPantryMonths;
+                    if (p.chominRice < desiredChominRice && p.marketRice > 1 && p.chominGold > 0.5) {
+                        const wantBuy = desiredChominRice - p.chominRice;
+                        const buyP = p.marketPrice;
+                        const bought = Math.min(wantBuy, p.marketRice * 0.72, (p.chominGold * 0.65) / buyP);
+                        if (bought > 0.2) {
+                            const cost = bought * buyP;
+                            p.marketRice = Math.max(0, p.marketRice - bought);
+                            p.chominRice += bought;
+                            p.chominGold = Math.max(0, p.chominGold - cost);
+                            p.marketGold += cost * (1.0 - p.txAttritionRate * 0.6);
+                            if (p.chominRice < chominNormMo) netBuyMinusSell += (chominNormMo - p.chominRice);
+                        }
+                    }
+
+                    const flowMod = 1.0 + Math.max(-0.24, Math.min(0.30, (netBuyMinusSell / Math.max(40, mktBase * 2.5)) * 0.22));
+                    p.updateMarketPrice(month, flowMod);
+                    p.data._lastFlowMod = flowMod;
+                });
+
+                // Phase B: 廻船・街道商人による地域間米裁定移送 (安値米どころ -> 高値大都市への実物移送＆代金決済)
+                for (let iter = 0; iter < 3; iter++) {
+                    const sellers = [...allProvs].sort((a, b) => a.marketPrice - b.marketPrice);
+                    const buyers = [...allProvs].sort((a, b) => b.marketPrice - a.marketPrice);
+                    for (let bi = 0; bi < buyers.length; bi++) {
+                        const buyer = buyers[bi];
+                        const bBase = buyer.monthlyMarketTurnoverBase;
+                        const buyerCapGold = buyer.marketGold + buyer.chominGold * 0.35;
+                        if (buyer.marketRice > bBase * 5.0 || buyerCapGold < 25) continue;
+                        // 大坂・京・堺・博多や政権首都(江戸等)ほど全国からの廻船集荷力が高い
+                        const isCap = (clanCapitalMap[buyer.clanId] === buyer.id);
+                        const hubPull = Math.min(3.8, Math.max(0.8, buyer.coeff / 1.20) + (isCap ? 1.4 : 0));
+                        for (let si = 0; si < sellers.length; si++) {
+                            const seller = sellers[si];
+                            if (seller.id === buyer.id) continue;
+                            if (buyer.marketPrice <= seller.marketPrice * 1.12) break;
+                            const sBase = seller.monthlyMarketTurnoverBase;
+                            const avail = Math.max(0, seller.marketRice - sBase * 2.0);
+                            if (avail < 15) continue;
+
+                            const tradePrice = (seller.marketPrice + buyer.marketPrice) * 0.5;
+                            const maxQty = Math.min(
+                                avail * 0.35,
+                                ((buyer.marketGold + buyer.chominGold * 0.35) * 0.35) / tradePrice,
+                                bBase * 1.35 * hubPull
+                            );
+                            if (maxQty < 8) continue;
+
+                            const payment = maxQty * tradePrice;
+                            const fromMktG = Math.min(buyer.marketGold, payment);
+                            buyer.marketGold -= fromMktG;
+                            buyer.chominGold = Math.max(0, buyer.chominGold - (payment - fromMktG));
+
+                            const transportLoss = 0.018;
+                            const coinFriction = Math.min(0.05, (buyer.txAttritionRate + seller.txAttritionRate) * 0.75);
+                            buyer.marketRice += maxQty * (1.0 - transportLoss);
+                            seller.marketRice = Math.max(0, seller.marketRice - maxQty);
+                            seller.marketGold += payment * (1.0 - coinFriction) * 0.75;
+                            seller.chominGold += payment * (1.0 - coinFriction) * 0.25;
+
+                            buyer.updateMarketPrice(month, buyer.data._lastFlowMod || 1.0);
+                            seller.updateMarketPrice(month, seller.data._lastFlowMod || 1.0);
+                            if (buyer.marketPrice <= seller.marketPrice * 1.15) break;
+                        }
+                    }
+                }
+
+                // Phase C: 毎月の実米消費(農民・町人・秋冬酒造) ＋ 日用品商取引 ＋ お金の残減 ＆ 古米欠減
+                const spoilageRate = (month >= 5 && month <= 8) ? SF.RICE_SPOILAGE_SUMMER : SF.RICE_SPOILAGE_NORMAL;
+                allProvs.forEach(p => {
+                    // 1) 農民飯米消費 (不足時は最終駆け込み買いを試行)
+                    const nominNormMo = p.nomin * (SF.NOMIN_NORMAL_RICE / 12);
+                    const nominSurvMo = p.nomin * (SF.SURVIVAL_RICE_MIN / 12);
+                    if (p.nominRice < nominSurvMo && p.marketRice > 1 && p.nominGold > 0.2) {
+                        const emerg = Math.min(nominSurvMo - p.nominRice, p.marketRice * 0.5, p.nominGold / p.marketPrice);
+                        if (emerg > 0) {
+                            p.marketRice -= emerg;
+                            p.nominRice += emerg;
+                            const c = emerg * p.marketPrice;
+                            p.nominGold = Math.max(0, p.nominGold - c);
+                            p.marketGold += c * (1.0 - p.txAttritionRate);
+                        }
+                    }
+                    const nominAbundance = Math.max(0, p.nominRice - nominNormMo * (monthsToHarvest + 1.2)) * 0.04;
+                    const eatenNomin = Math.min(p.nominRice, nominNormMo);
+                    p.nominRice = Math.max(0, p.nominRice - eatenNomin - nominAbundance);
+                    p.data._lastNominFoodRatio = nominSurvMo > 0 ? (eatenNomin / nominSurvMo) : 1.0;
+
+                    // 2) 町人飯米消費 (不足時は市場から最終駆け込み買い)
+                    const chominNormMo = p.chomin * (SF.CHOMIN_NORMAL_RICE / 12);
+                    const chominSurvMo = p.chomin * (SF.SURVIVAL_RICE_MIN / 12);
+                    if (p.chominRice < chominSurvMo && p.marketRice > 1 && p.chominGold > 0.2) {
+                        const emerg = Math.min(chominSurvMo - p.chominRice, p.marketRice * 0.7, p.chominGold / p.marketPrice);
+                        if (emerg > 0) {
+                            p.marketRice -= emerg;
+                            p.chominRice += emerg;
+                            const c = emerg * p.marketPrice;
+                            p.chominGold = Math.max(0, p.chominGold - c);
+                            p.marketGold += c * (1.0 - p.txAttritionRate * 0.6);
+                        }
+                    }
+                    const eatenChomin = Math.min(p.chominRice, chominNormMo);
+                    p.chominRice = Math.max(0, p.chominRice - eatenChomin);
+                    p.data._lastChominFoodRatio = chominSurvMo > 0 ? (eatenChomin / chominSurvMo) : 1.0;
+
+                    // 3) 秋冬中心の酒造・味噌醤油醸造消費 (余剰市場米を消費し商業売上へ転換)
+                    const mBase = p.monthlyMarketTurnoverBase;
+                    if (p.marketRice > mBase * 3.4) {
+                        const brewRate = (month >= 10 || month <= 2) ? 0.14 : 0.04;
+                        const brewRice = (p.marketRice - mBase * 3.4) * brewRate;
+                        p.marketRice -= brewRice;
+                        const sakeValue = brewRice * Math.max(0.80, p.marketPrice * 1.12) * (1.0 - p.txAttritionRate);
+                        p.chominGold += sakeValue * 0.70;
+                        p.marketGold += sakeValue * 0.30;
+                    }
+
+                    // 4) 農民と町人の相互生活品取引 (農民の塩・鉄農具購入 nomin->chomin ／ 町人の薪炭・青物・海産購入 chomin->nomin)
+                    const buyRuralProduce = Math.min(p.chominGold * 0.08, (p.chomin * p.coeff * 0.14) / 12);
+                    const buyUrbanGoods = p.nominGold > 1 ? (p.nominGold * 0.10) : 0;
+                    if (buyRuralProduce > 0) {
+                        p.chominGold -= buyRuralProduce;
+                        p.nominGold += buyRuralProduce * (1.0 - p.txAttritionRate);
+                    }
+                    if (buyUrbanGoods > 0) {
+                        p.nominGold -= buyUrbanGoods;
+                        p.chominGold += buyUrbanGoods * (1.0 - p.txAttritionRate);
+                    }
+
+                    // 5) 民間・市場保管米の古米欠減 (鼠害・虫損・梅雨傷み; ※領主城蔵は農地治水維持米で別途維持管理済)
+                    p.nominRice *= (1.0 - spoilageRate * 0.55);
+                    p.chominRice *= (1.0 - spoilageRate * 0.85);
+                    p.soldierRice *= (1.0 - spoilageRate * 0.85);
+                    p.marketRice *= (1.0 - spoilageRate * 1.15);
+
+                    // 6) 当時のお金の残減 (摩耗・割れ銭・退蔵死蔵)
+                    p.nominGold *= (1.0 - SF.COIN_ATTRITION_PRIVATE);
+                    p.chominGold *= (1.0 - SF.COIN_ATTRITION_PRIVATE);
+                    p.soldierGold *= (1.0 - SF.COIN_ATTRITION_PRIVATE);
+                    p.marketGold *= (1.0 - SF.COIN_ATTRITION_PRIVATE);
+                    p.estates.forEach(e => {
+                        e.gold = Math.max(0, Math.round(e.gold * (1.0 - SF.COIN_ATTRITION_LORD) * 100) / 100);
+                    });
+
+                    p.updateMarketPrice(month, p.data._lastFlowMod || 1.0);
+                });
+            }
+
+            /** 領主の米売買における現在の市場許容上限(石)を取得 */
+            getMaxTradeLimit(province, mode, rate) {
+                if (!province) return 0;
+                province.ensureEconomyStocksInitialized(world?.month || 1);
+                if (mode === 'sell') {
+                    const buyerCap = province.marketGold + province.chominGold * 0.65;
+                    return Math.max(0, Math.floor(buyerCap / Math.max(0.1, rate || province.marketPrice || 1.0)));
+                } else {
+                    return Math.max(0, Math.floor(province.marketRice * 0.88));
+                }
+            }
+
+            /** Execute a market trade (sell or buy rice) — operates on real market Rice/Gold stocks & moves marketPrice */
             trade(province, mode, amount, rate, clanId) {
                 let estate = clanId != null ? province.estate(clanId) : province.dominantEstate;
                 if (!estate) return { error: '領地なし' };
+                province.ensureEconomyStocksInitialized(world?.month || 1);
+                const reqAmt = Math.floor(amount);
+                if (reqAmt < 1) return { error: '取引量が不正です' };
+
                 if (mode === 'sell') {
-                    if (estate.rice < amount) return { error: '米不足' };
-                    estate.rice -= amount;
-                    let gain = Math.floor(amount * rate);
+                    if (estate.rice < reqAmt) return { error: '米不足' };
+                    const maxSell = this.getMaxTradeLimit(province, 'sell', rate);
+                    if (maxSell < 1) return { error: 'この国の米問屋の買付資金が枯渇しており、売却できません' };
+                    const actualAmt = Math.min(reqAmt, maxSell);
+                    const grossKan = actualAmt * rate;
+                    const fromMkt = Math.min(province.marketGold, grossKan);
+                    province.marketGold = Math.max(0, province.marketGold - fromMkt);
+                    province.chominGold = Math.max(0, province.chominGold - (grossKan - fromMkt));
+
+                    estate.rice -= actualAmt;
+                    province.marketRice += actualAmt;
+                    let gain = Math.max(1, Math.floor(grossKan * (1.0 - province.txAttritionRate * 0.5)));
                     estate.gold += gain;
-                    return { gain, rate };
+
+                    const mBase = province.monthlyMarketTurnoverBase;
+                    const dropMod = Math.max(0.78, (province.data._lastFlowMod || 1.0) - Math.min(0.22, (actualAmt / Math.max(30, mBase)) * 0.12));
+                    province.data._lastFlowMod = dropMod;
+                    province.updateMarketPrice(world?.month || 1, dropMod);
+                    return { gain, rate, amount: actualAmt };
                 } else {
-                    let cost = Math.ceil(amount * rate);
+                    const maxBuyMkt = this.getMaxTradeLimit(province, 'buy', rate);
+                    if (maxBuyMkt < 1) return { error: 'この国の市場に流通米在庫がありません' };
+                    const actualAmt = Math.min(reqAmt, maxBuyMkt);
+                    let cost = Math.ceil(actualAmt * rate);
                     if (estate.gold < cost) return { error: `金不足(必要${cost})` };
+
                     estate.gold -= cost;
-                    estate.rice += amount;
-                    return { cost, rate };
+                    estate.rice += actualAmt;
+                    province.marketRice = Math.max(0, province.marketRice - actualAmt);
+                    province.marketGold += cost * (1.0 - province.txAttritionRate * 0.5);
+
+                    const mBase = province.monthlyMarketTurnoverBase;
+                    const surgeMod = Math.min(1.32, (province.data._lastFlowMod || 1.0) + Math.min(0.25, (actualAmt / Math.max(30, mBase)) * 0.14));
+                    province.data._lastFlowMod = surgeMod;
+                    province.updateMarketPrice(world?.month || 1, surgeMod);
+                    return { cost, rate, amount: actualAmt };
                 }
             }
         }
@@ -4829,15 +5276,26 @@ const OFFICERS = [
                 let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, maxKawayoke / 100);
                 let lossPop = Math.floor(target.population * CONFIG.EVENTS.TYPHOON_POP_LOSS * (1 - mitigation));
                 target.population = Math.max(0, target.population - lossPop);
-                // Distribute rice/commerce loss across all estates
+                // Distribute rice/commerce loss across all estates and exposed civilian/market stocks
                 let totalLossRice = 0;
+                const riceLossRate = CONFIG.EVENTS.TYPHOON_RICE_LOSS * (1 - mitigation);
                 target.estates.forEach(e => {
-                    let lossRice = Math.floor(e.rice * CONFIG.EVENTS.TYPHOON_RICE_LOSS * (1 - mitigation));
+                    let lossRice = Math.floor(e.rice * riceLossRate);
                     e.rice -= lossRice;
                     totalLossRice += lossRice;
                     let lossArea = Math.ceil(CONFIG.EVENTS.TYPHOON_COMMERCE_LOSS * (e.commerceArea / Math.max(1, target.totalCommerceArea)));
                     e.commerceArea = Math.max(0, e.commerceArea - lossArea);
                 });
+                if (target.nominRice > 0) {
+                    let nRiceLoss = Math.floor(target.nominRice * riceLossRate * 0.6);
+                    target.nominRice = Math.max(0, target.nominRice - nRiceLoss);
+                    totalLossRice += nRiceLoss;
+                }
+                if (target.marketRice > 0) {
+                    let mRiceLoss = Math.floor(target.marketRice * riceLossRate * 0.5);
+                    target.marketRice = Math.max(0, target.marketRice - mRiceLoss);
+                    totalLossRice += mRiceLoss;
+                }
                 if (mitigation > CONFIG.EVENTS.TYPHOON_MITIGATION_THRESHOLD) {
                     log(`【天災】台風が${target.name} を直撃しましたが、川除(Lv${maxKawayoke})により被害を軽減しました。(米 - ${totalLossRice}, 人 - ${lossPop})`, 'warning');
                 } else {
@@ -4854,15 +5312,13 @@ const OFFICERS = [
                 let target = allProvs[Math.floor(Math.random() * allProvs.length)];
                 let maxKawayoke = target.estates.reduce((m, e) => Math.max(m, e.kawayoke || 0), 0);
                 let mitigation = Math.min(CONFIG.EVENTS.TYPHOON_MITIGATION_MAX, maxKawayoke / 100);
-                let civPop = target.nomin + target.chomin + target.bushi;
+                let civPop = target.nomin + target.chomin;
                 let lossCiv = Math.floor(civPop * CONFIG.EVENTS.EPIDEMIC_POP_LOSS * (1 - mitigation));
                 if (lossCiv > 0 && civPop > 0) {
                     let nLoss = Math.floor(lossCiv * (target.nomin / civPop));
-                    let cLoss = Math.floor(lossCiv * (target.chomin / civPop));
-                    let bLoss = lossCiv - nLoss - cLoss;
+                    let cLoss = lossCiv - nLoss;
                     target.nomin = Math.max(0, target.nomin - nLoss);
                     target.chomin = Math.max(0, target.chomin - cLoss);
-                    target.bushi = Math.max(0, target.bushi - bLoss);
                 }
                 let lossSoldiers = 0;
                 target.commanders.forEach(c => {
@@ -4881,21 +5337,29 @@ const OFFICERS = [
                 }
             }
 
-            /** Bumper Harvest — Autumn bonus yield */
+            /** Bumper Harvest — Autumn bonus yield into lord granaries & peasant barns (lowers rice price & promotes organic growth) */
             processBumperHarvest(month) {
                 let isAutumn = (month >= 9 && month <= 11);
                 if (!isAutumn) return;
                 if (Math.random() >= CONFIG.EVENTS.HARVEST_CHANCE) return;
-                log(`【豊作】今年は稀に見る豊作です！ 全領地の収穫増・人口増！`, 'success');
+                log(`【豊作】今年は稀に見る大豊作です！ 各地の蔵米・農民保有米が潤い、新米相場も緩みます！`, 'success');
                 provinceRepository.all.forEach(p => {
-                    // Distribute bonus rice across all estates proportionally
-                    let totalPower = p.power || 1;
+                    p.ensureEconomyStocksInitialized(month);
+                    let reqNomin = p.totalCho * p.nominPerCho;
+                    let laborRatio = reqNomin > 0 ? Math.min(1.0, p.nomin / reqNomin) : 1.0;
+                    let realAgri = Math.floor(p.totalCho * p.tanshu * laborRatio);
+                    let totalBonusRice = Math.floor(realAgri * CONFIG.EVENTS.BUMPER_RICE_BONUS);
+                    let lordBonusTotal = 0;
+                    let totalCho = Math.max(1, p.totalCho);
                     p.estates.forEach(e => {
-                        let share = e.power / totalPower;
-                        e.rice += Math.floor(p.power * CONFIG.EVENTS.BUMPER_RICE_BONUS * share);
+                        let share = (e.cho || 0) / totalCho;
+                        let taxShare = ((e.omotedakaRitsu ?? 0.72) * ((e.taxRateRice ?? 40) / 100));
+                        let estBonus = Math.floor(totalBonusRice * share * taxShare);
+                        e.rice += estBonus;
+                        lordBonusTotal += estBonus;
                     });
-                    let gainPop = Math.floor(p.population * CONFIG.EVENTS.BUMPER_POP_BONUS);
-                    p.population += gainPop;
+                    p.nominRice += Math.max(0, totalBonusRice - lordBonusTotal);
+                    p.updateMarketPrice(month);
                 });
             }
 
@@ -5370,8 +5834,7 @@ const OFFICERS = [
                         name: hist.name,
                         terrain: hist.terrain,
                         population: hist.population,
-                        bushi: hist.bushi,
-                        nomin: hist.nomin,
+                        nomin: (hist.nomin || 0) + (hist.bushi || 0),
                         chomin: hist.chomin,
                         nominPerCho: hist.nominPerCho,
                         civil_loyalty: rand(50, 20),
@@ -5487,6 +5950,7 @@ const OFFICERS = [
                     }
 
                     this._assignTroops(prov.id, hist.population);
+                    prov.ensureEconomyStocksInitialized(1);
                 });
 
                 // Pass 5: Set up initial alliances from CLANS relations
@@ -5544,13 +6008,9 @@ const OFFICERS = [
                     }
                 });
 
-                // Draw mobilized soldiers out of prov.bushi (keeping bushi + soldiers === hist.bushi and nomin === hist.nomin)
-                let fromBushi = Math.min(prov.bushi ?? 0, total);
-                prov.bushi = Math.max(0, (prov.bushi ?? 0) - fromBushi);
-                let remFromNomin = total - fromBushi;
-                if (remFromNomin > 0) {
-                    prov.nomin = Math.max(0, prov.nomin - remFromNomin);
-                }
+                //武士＝兵(soldiers)統一: 初期兵数を在方人口(nomin)から引き当て、population === nomin + chomin + totalSoldiers を完全維持
+                prov.nomin = Math.max(0, (prov.nomin ?? 0) - total);
+                delete prov.bushi;
             }
 
             /**
@@ -5853,6 +6313,17 @@ const OFFICERS = [
                     // Restore PLAYER_ID
                     PLAYER_ID = data.PLAYER_ID;
 
+                    // Migrate legacy saves: unify bushi into nomin & initialize stock-flow pools
+                    const curM = this.data.month || 1;
+                    provinceRepository.all.forEach(pObj => {
+                        if ((pObj.data.bushi || 0) > 0) {
+                            pObj.nomin += pObj.data.bushi;
+                            delete pObj.data.bushi;
+                        }
+                        pObj.ensureEconomyStocksInitialized(curM);
+                        pObj.data.population = pObj.population;
+                    });
+
                     // pendingBattles are normalized (preserve both regular battles and Ikki battles)
                     if (world.pendingBattles && Array.isArray(world.pendingBattles)) {
                         world.pendingBattles = world.pendingBattles.filter(pb =>
@@ -5937,48 +6408,218 @@ const OFFICERS = [
                 return this.commanders.reduce((s, o) => s + (o.soldiers || 0), 0);
             }
 
-            /** @returns {number} Population (shared across all estates: nomin + chomin + non-mobilized bushi + soldiers) */
+            /** @returns {number} Population (武士＝兵統一: nomin + chomin + totalSoldiers) */
             get population() {
-                return this.nomin + this.chomin + this.bushi + this.totalSoldiers;
+                return this.nomin + this.chomin + this.totalSoldiers;
             }
             /** @param {number} val */
             set population(val) {
                 let oldPop = this.population;
                 let diff = val - oldPop;
                 if (diff !== 0) {
-                    let totalCiv = this.nomin + this.chomin + this.bushi;
+                    let totalCiv = this.nomin + this.chomin;
                     if (totalCiv > 0) {
-                        let bChange = Math.round(diff * (this.bushi / totalCiv));
                         let cChange = Math.round(diff * (this.chomin / totalCiv));
                         if (diff > 0) {
                             let cCap = Math.max(this.chomin, this.maxChomin);
                             cChange = Math.min(cChange, Math.max(0, cCap - this.chomin));
                         }
-                        let nChange = diff - bChange - cChange;
-                        this.bushi = Math.max(0, this.bushi + bChange);
+                        let nChange = diff - cChange;
+                        if (diff > 0) {
+                            let nCap = Math.max(this.nomin, this.ruralNominCap);
+                            nChange = Math.min(nChange, Math.max(0, nCap - this.nomin));
+                        }
                         this.chomin = Math.max(0, this.chomin + cChange);
                         this.nomin = Math.max(0, this.nomin + nChange);
                     } else if (diff > 0) {
-                        this.nomin = Math.max(0, this.nomin + diff);
+                        let nCap = Math.max(this.nomin, this.ruralNominCap);
+                        this.nomin = Math.min(nCap, Math.max(0, this.nomin + diff));
                     }
                     this.data.population = this.population;
                 }
             }
 
-            /** @returns {number} Non-mobilized Bushi (samurai households/retainers) */
-            get bushi() { return this.data.bushi ?? 0; }
-            /** @param {number} val */
-            set bushi(val) { this.data.bushi = Math.max(0, val); }
+            /** @deprecated 武士＝兵(soldiers)に統一済みのため常に0を返す互換アクセサ */
+            get bushi() { return 0; }
+            set bushi(_) { if (this.data) delete this.data.bushi; }
 
             /** @returns {number} Nomin (farmers) */
             get nomin() { return this.data.nomin ?? 0; }
             /** @param {number} val */
-            set nomin(val) { this.data.nomin = Math.max(0, val); }
+            set nomin(val) { this.data.nomin = Math.max(0, Math.round(val)); }
 
             /** @returns {number} Chomin (townspeople) */
             get chomin() { return this.data.chomin ?? 0; }
             /** @param {number} val */
-            set chomin(val) { this.data.chomin = Math.max(0, val); }
+            set chomin(val) { this.data.chomin = Math.max(0, Math.round(val)); }
+
+            // --- 4主体＋地域米市場の実在庫アクセサ (米: 石, 金: 貫) ---
+            get nominRice() { return this.data.nominRice ?? 0; }
+            set nominRice(val) { this.data.nominRice = Math.max(0, Number.isFinite(val) ? val : 0); }
+            get nominGold() { return this.data.nominGold ?? 0; }
+            set nominGold(val) { this.data.nominGold = Math.max(0, Number.isFinite(val) ? val : 0); }
+
+            get chominRice() { return this.data.chominRice ?? 0; }
+            set chominRice(val) { this.data.chominRice = Math.max(0, Number.isFinite(val) ? val : 0); }
+            get chominGold() { return this.data.chominGold ?? 0; }
+            set chominGold(val) { this.data.chominGold = Math.max(0, Number.isFinite(val) ? val : 0); }
+
+            get soldierRice() { return this.data.soldierRice ?? 0; }
+            set soldierRice(val) { this.data.soldierRice = Math.max(0, Number.isFinite(val) ? val : 0); }
+            get soldierGold() { return this.data.soldierGold ?? 0; }
+            set soldierGold(val) { this.data.soldierGold = Math.max(0, Number.isFinite(val) ? val : 0); }
+
+            get marketRice() { return this.data.marketRice ?? 0; }
+            set marketRice(val) { this.data.marketRice = Math.max(0, Number.isFinite(val) ? val : 0); }
+            get marketGold() { return this.data.marketGold ?? 0; }
+            set marketGold(val) { this.data.marketGold = Math.max(0, Number.isFinite(val) ? val : 0); }
+
+            get marketPrice() { return this.data.marketPrice ?? 1.0; }
+            set marketPrice(val) {
+                const SF = CONFIG.STOCK_FLOW;
+                const v = Number.isFinite(val) ? val : 1.0;
+                this.data.marketPrice = Math.max(SF.PRICE_MIN, Math.min(SF.PRICE_MAX, Math.round(v * 100) / 100));
+            }
+
+            /** 撰銭・省陌による取引時の貨幣残減率 (楽市楽座・商業施設で軽減、関所で増加) */
+            get txAttritionRate() {
+                const SF = CONFIG.STOCK_FLOW;
+                let base = SF.TX_ATTRITION_BASE;
+                const coeffReduction = Math.max(0, (this.coeff - 1.0) * 0.008);
+                let facReduction = 0;
+                let barrierAdd = 0;
+                (this.facilities || []).forEach(fac => {
+                    if (fac.active && !fac.closed && fac.bonus) {
+                        const sc = FacilityBonus.getOperatingScale(fac);
+                        if (fac.bonus.marketRateBonus) facReduction += fac.bonus.marketRateBonus * sc * 0.12;
+                        if (fac.hasTollToggle && fac.tollActive !== false && fac.bonus.barrierCommercePenalty) {
+                            barrierAdd += fac.bonus.barrierCommercePenalty * sc * 0.08;
+                        }
+                    }
+                });
+                return Math.max(0.007, Math.min(0.045, base - coeffReduction - facReduction + barrierAdd));
+            }
+
+            /** 農村扶養上限 (耕地面積×必要農民密度×余剰村落倍率、初期在方人口を下回らない) */
+            get ruralNominCap() {
+                const s = this.static;
+                const histRural = s ? ((s.nomin || 0) + (s.bushi || 0)) : 0;
+                const landCap = Math.round(Math.max(1, this.totalCho) * this.nominPerCho * (CONFIG.POPULATION.RURAL_CAP_MULT || 1.35));
+                return Math.max(histRural, landCap);
+            }
+
+            /** 兵の移動時に手元兵糧・俸禄金(soldierRice/soldierGold)を移動先プロビンスへ按分移転 */
+            static transferSoldierAllowance(fromPid, toPid, movingSoldiers) {
+                if (fromPid == null || toPid == null || fromPid === toPid || movingSoldiers <= 0) return;
+                const src = provinceRepository.byId(fromPid);
+                const dst = provinceRepository.byId(toPid);
+                if (!src || !dst) return;
+                const totalSrcS = Math.max(movingSoldiers, src.totalSoldiers);
+                if (totalSrcS <= 0) return;
+                const ratio = Math.min(1.0, movingSoldiers / totalSrcS);
+                const moveR = src.soldierRice * ratio;
+                const moveG = src.soldierGold * ratio;
+                src.soldierRice = Math.max(0, src.soldierRice - moveR);
+                src.soldierGold = Math.max(0, src.soldierGold - moveG);
+                dst.soldierRice += moveR;
+                dst.soldierGold += moveG;
+            }
+
+            /** 領主の金支出を民間・兵へ還流させる (取引残減・海外輸入流出を控除) */
+            circulateLordSpending(goldAmount, splits = {}) {
+                if (!goldAmount || goldAmount <= 0) return;
+                const importOutflow = Math.max(0, Math.min(0.9, splits.importOutflow || 0));
+                const domesticPool = goldAmount * (1.0 - importOutflow) * (1.0 - this.txAttritionRate);
+                const nW = splits.nomin || 0;
+                const cW = splits.chomin || 0;
+                const sW = splits.soldier || 0;
+                const mW = splits.market || 0;
+                const sumW = nW + cW + sW + mW;
+                if (sumW <= 0) return;
+                this.nominGold += domesticPool * (nW / sumW);
+                this.chominGold += domesticPool * (cW / sumW);
+                this.soldierGold += domesticPool * (sW / sumW);
+                this.marketGold += domesticPool * (mW / sumW);
+            }
+
+            /** 初回・旧セーブロード時に4主体＋市場の金米ストックを現在月に整合する繰越値で初期化 */
+            ensureEconomyStocksInitialized(currentMonth = 1) {
+                if (this.data._stocksInitialized) return;
+                const SF = CONFIG.STOCK_FLOW;
+                const m = currentMonth || 1;
+                const monthsToHarvest = (m < 9) ? (9 - m) : (m === 9 ? 12 : 21 - m);
+                const reqN = Math.max(1, this.totalCho * this.nominPerCho);
+                const lab = Math.min(1.0, this.nomin / reqN);
+                const annualGrossAgri = this.totalCho * this.tanshu * lab;
+                const annualNetSeed = annualGrossAgri * (1.0 - SF.SEED_RICE_RATIO);
+                const annualAgriTax = this.estates.reduce((s, e) => s + Math.floor(e.agriKokudaka * lab) * ((e.taxRateRice ?? 40) / 100), 0);
+                const annualPeasantNet = Math.max(0, annualNetSeed - annualAgriTax);
+
+                const remRatio = Math.min(1.0, (monthsToHarvest + 0.4) / 12);
+                this.nominRice = Math.min(
+                    Math.max(annualPeasantNet * remRatio, this.nomin * (SF.SURVIVAL_RICE_MIN / 12) * Math.min(monthsToHarvest, 4)),
+                    this.nomin * (SF.NOMIN_NORMAL_RICE / 12) * (monthsToHarvest + 1.0)
+                );
+                this.chominRice = this.chomin * (SF.CHOMIN_NORMAL_RICE / 12) * 1.4;
+                const soldiers = this.totalSoldiers;
+                this.soldierRice = soldiers * (3.2 / 12) * 0.9;
+
+                const monthlyMktTurnover = Math.max(30, (this.chomin * SF.CHOMIN_NORMAL_RICE + this.nomin * 0.12 + soldiers * 0.5) / 12);
+                let portStockBonus = 0;
+                (this.facilities || []).forEach(fac => {
+                    if (fac.active && !fac.closed && fac.bonus && fac.bonus.marketRateBonus) {
+                        portStockBonus += fac.bonus.marketRateBonus * 14.0;
+                    }
+                });
+                const seasonalMktMonths = 2.0 + (monthsToHarvest / 12) * 2.2 + portStockBonus;
+                this.marketRice = monthlyMktTurnover * seasonalMktMonths;
+
+                this.nominGold = Math.max(80, this.nomin * (0.12 + Math.max(0, this.coeff - 1.0) * 0.08));
+                this.chominGold = Math.max(400, this.chomin * this.coeff * 0.90 + this.nomin * 0.03);
+                this.soldierGold = Math.max(10, soldiers * 0.25);
+                this.marketGold = Math.max(300, this.chomin * this.coeff * 0.45 + monthlyMktTurnover * 1.2);
+                this.data._lastNominFoodRatio = 1.0;
+                this.data._lastChominFoodRatio = 1.0;
+                this.data._lastSoldierFoodRatio = 1.0;
+                this.data._stocksInitialized = true;
+                this.updateMarketPrice(m);
+            }
+
+            /** 月間市場基準回転量 (石/月) */
+            get monthlyMarketTurnoverBase() {
+                const SF = CONFIG.STOCK_FLOW;
+                return Math.max(25, (this.chomin * SF.CHOMIN_NORMAL_RICE + this.nomin * 0.10 + this.totalSoldiers * 0.45) / 12);
+            }
+
+            /** 国全体の残存米・市場在庫・買付/売却圧力・民間貨幣量からリアルタイム米相場(貫/石)を更新 */
+            updateMarketPrice(month = (world?.month || 1), flowPressure = null) {
+                const SF = CONFIG.STOCK_FLOW;
+                const mktBase = this.monthlyMarketTurnoverBase;
+                const urbanAndMktRice = this.marketRice + this.chominRice * 0.75;
+                const mktMonths = Math.max(0.25, urbanAndMktRice / mktBase);
+
+                const monthlyTotalEat = Math.max(40, (
+                    this.nomin * SF.NOMIN_NORMAL_RICE +
+                    this.chomin * SF.CHOMIN_NORMAL_RICE +
+                    this.totalSoldiers * 3.4
+                ) / 12);
+                const lordRiceTotal = this.totalRice;
+                const totalProvRice = this.nominRice + this.chominRice + this.soldierRice + this.marketRice + lordRiceTotal;
+                const provMonths = Math.max(0.30, totalProvRice / monthlyTotalEat);
+
+                const privLiquidGold = this.chominGold + this.marketGold + this.nominGold * 0.45 + this.soldierGold * 0.65;
+                const refGold = Math.max(600, this.chomin * this.coeff * 1.30 + this.nomin * 0.075 + this.totalSoldiers * 0.25);
+                const moneyFactor = Math.max(0.55, Math.min(1.75, Math.pow(privLiquidGold / refGold, 0.40)));
+
+                const seasonalScarcity = Math.pow(6.2 / provMonths, 0.42);
+                const warehouseScarcity = Math.pow(3.2 / mktMonths, 0.34);
+                const effPressure = flowPressure != null ? flowPressure : (this.data._lastFlowMod ?? 1.0);
+                const pMod = Math.max(0.72, Math.min(1.38, effPressure));
+                this.data._lastFlowMod = pMod;
+                const rawPrice = 0.96 * seasonalScarcity * warehouseScarcity * moneyFactor * pMod;
+                this.marketPrice = rawPrice;
+                return this.marketPrice;
+            }
 
             /** @returns {number} Nomin per Cho (required farmers per cho) */
             get nominPerCho() { return this.data.nominPerCho ?? 6.5; }
@@ -6018,10 +6659,24 @@ const OFFICERS = [
             get coeff() { return this.data.coeff || 1.15; }
             set coeff(val) { this.data.coeff = Math.max(0.40, Math.min(this.maxCoeff, val)); }
 
-            /** @returns {number} Max commerce coefficient reachable via Rakuichi-Rakuza */
+            /** @returns {number} Max commerce coefficient reachable via Rakuichi-Rakuza (政権首都は諸国問屋・両替商集積で上限伸長) */
             get maxCoeff() {
                 let base = this.static ? this.static.coeff : 1.15;
-                return Math.min(3.20, Math.round(base * 1.45 * 100) / 100);
+                let capBonus = 0;
+                const domClanId = this.clanId;
+                if (domClanId != null && domClanId > 0 && world?.clans?.[domClanId]) {
+                    const dUid = world.clans[domClanId].daimyoUid;
+                    const dRaw = dUid != null ? world.officers.find(o => o.uid === dUid) : null;
+                    if (dRaw && dRaw.location === this.id) {
+                        let extCho = 0;
+                        for (let i = 0; i < world.estates.length; i++) {
+                            const re = world.estates[i];
+                            if (re && re.provinceId !== this.id && re.clanId === domClanId) extCho += (re.cho || 0);
+                        }
+                        capBonus = Math.min(0.85, extCho / 900000);
+                    }
+                }
+                return Math.min(3.20, Math.round((base * 1.45 + capBonus) * 100) / 100);
             }
 
             /** @returns {number} Townspeople density per cho (人/町) based on coeff */
@@ -6035,19 +6690,82 @@ const OFFICERS = [
                 return Math.floor(this.totalCommerceArea * this.density);
             }
 
-            /** @returns {number} Geographic limit for commerce area (町) */
+            /** @returns {number} 3層都市集積モデルによる商業地面積上限 (町): ①地方基礎枠 + ②商業中枢・特産施設枠 + ③政権首都集積枠 */
             get maxCommerceArea() {
-                let base = Math.floor(this.maxCho * 0.2);
-                let bonus = 0;
+                const s = this.static;
+                const initDensity = Math.max(100, Math.min(300, 100 + Math.floor(((s?.coeff || 1.15) - 0.80) * 115)));
+                const initCommArea = Math.ceil((s?.chomin || 1000) / initDensity);
+
+                // ① 地方基礎枠 (初期都市基盤 + 可耕地規模に応じた準線形城下・在郷町枠)
+                const localHinterland = Math.round(Math.pow(Math.max(100, this.maxCho), 0.78) * 0.11);
+                let area = Math.max(Math.ceil(initCommArea * 1.8), localHinterland);
+
+                // ② 広域商業中枢・特産施設ボーナス (大坂・京・堺・博多等の「天下の台所」・国際港津集積)
+                let facBonus = 0;
                 this.facilities.forEach(fac => {
                     if (fac.active && !fac.closed && fac.bonus) {
                         const addCho = fac.bonus.commerceMaxAdd ?? fac.bonus.commerceMaxLimit ?? 0;
                         if (addCho > 0) {
-                            bonus += Math.round(addCho * FacilityBonus.getOperatingScale(fac));
+                            facBonus += Math.round(addCho * 1.5 * FacilityBonus.getOperatingScale(fac));
                         }
                     }
                 });
-                return base + bonus;
+                area += facBonus;
+
+                if (s && (s.coeff || 1.15) >= 1.65 && (s.chomin || 0) >= 20000) {
+                    const adjAgri = this.adjacents.reduce((sum, ap) => sum + (ap.totalCho * ap.tanshu), 0);
+                    const sphereFactor = Math.min(2.4, 0.75 + adjAgri / 1600000);
+                    const coeffProgress = Math.max(1.0, this.coeff / Math.max(0.8, s.coeff));
+                    area += Math.round(initCommArea * (s.coeff - 1.35) * 2.2 * sphereFactor * coeffProgress);
+                }
+
+                // ③ 政権首都集積枠 (大大名・天下人の本拠地に他国領・従属領の規模に応じた都市枠を集中加算)
+                const domClanId = this.clanId;
+                if (domClanId != null && domClanId > 0) {
+                    const domClan = clanRepository.byId(domClanId);
+                    if (domClan) {
+                        const daimyo = domClan.daimyo;
+                        let capitalPid = null;
+                        if (daimyo && daimyo.data.location != null) {
+                            const dLoc = daimyo.data.location;
+                            const dProv = world.provinces[dLoc];
+                            if (dProv && world.estates.some(e => e && e.provinceId === dLoc && e.clanId === domClanId)) {
+                                capitalPid = dLoc;
+                            }
+                        }
+                        if (capitalPid == null) {
+                            let bestEst = null;
+                            for (let i = 0; i < world.estates.length; i++) {
+                                const e = world.estates[i];
+                                if (e && e.clanId === domClanId && e.officerUid == null) {
+                                    if (!bestEst || (e.defense || 0) > (bestEst.defense || 0)) bestEst = e;
+                                }
+                            }
+                            if (bestEst) capitalPid = bestEst.provinceId;
+                        }
+                        if (capitalPid === this.id) {
+                            let extOutput = 0;
+                            for (let i = 0; i < world.estates.length; i++) {
+                                const rawE = world.estates[i];
+                                if (!rawE || rawE.provinceId === this.id) continue;
+                                const eClan = world.clans[rawE.clanId];
+                                if (!eClan) continue;
+                                let weight = 0;
+                                if (rawE.clanId === domClanId) weight = 1.0;
+                                else if (eClan.parentClanId === domClanId) weight = 0.5;
+                                if (weight > 0) {
+                                    const ep = world.provinces[rawE.provinceId];
+                                    const realOut = (rawE.cho || 0) * (ep?.tanshu || 10);
+                                    extOutput += realOut * weight;
+                                }
+                            }
+                            area += Math.min(3400, Math.floor(extOutput / 6000));
+                        }
+                    }
+                }
+
+                // 前近代木造・水運都市の物理インフラ上限 (最大5,000町 ≒ 町人最大135〜150万人規模)
+                return Math.min(5000, area);
             }
 
             /** @returns {number} Total commerce area across all estates */
@@ -6359,112 +7077,145 @@ const OFFICERS = [
                 return 1.0;
             }
 
-            /** Calculate and apply population growth (Plan B: real post-tax sustenance & urban migration) */
+            /** Calculate and apply population growth (Stock-Flow Real Consumption + Sector Carrying Capacity + Metropolis Migration) */
             calculatePopulationGrowth() {
                 const P = CONFIG.POPULATION;
-                let curPop = this.population;
-                let estates = this.estates;
-                let totalCho = this.totalCho || 1;
+                this.ensureEconomyStocksInitialized(world?.month || 1);
+                const estates = this.estates;
+                const totalCho = Math.max(1, this.totalCho);
+                const totalCommArea = Math.max(1, this.totalCommerceArea);
 
-                // 1. 物理的な土地収容量 (Capacity: 実生産ベース) による飽和判定
-                let capacity = (this.realPower * P.CAPACITY_POWER_MULT) + (this.maxChomin * P.CAPACITY_COMMERCE_MULT);
-                let saturation = curPop / Math.max(1, capacity);
-
-                let growthRate = P.BASE_GROWTH_RATE;
-                if (saturation > 1.2) growthRate -= P.OVERSATURATED_PENALTY;
-                else if (saturation > 1.0) growthRate -= P.SATURATED_PENALTY;
-                else if (saturation < 0.5) growthRate += P.UNDERPOP_BONUS;
-
-                // 2. 税率による成長補正 (Tax Factor)
-                let avgTax = 40;
+                // 1. 農・商それぞれの平均税率による成長補正 (/12月次換算済)
+                let avgRiceTax = 40, avgGoldTax = 40;
                 if (estates.length > 0) {
-                    let weightedTax = estates.reduce((s, e) => {
-                        let share = this.totalCho > 0 ? (e.cho || 0) / totalCho : (1 / estates.length);
-                        let eTax = ((e.taxRateRice ?? 40) + (e.taxRateGold ?? 40)) / 2;
-                        return s + eTax * share;
-                    }, 0);
-                    avgTax = Math.round(weightedTax);
-                }
-                let taxFactor = 0;
-                if (avgTax <= CONFIG.ECONOMY.NEUTRAL_TAX_RATE) {
-                    taxFactor = (CONFIG.ECONOMY.NEUTRAL_TAX_RATE - avgTax) * P.TAX_GROWTH_BONUS;
-                }
-                if (avgTax >= 60) {
-                    taxFactor = -(avgTax - 60) * P.TAX_GROWTH_PENALTY;
+                    avgRiceTax = Math.round(estates.reduce((s, e) => {
+                        const share = this.totalCho > 0 ? (e.cho || 0) / totalCho : (1 / estates.length);
+                        return s + (e.taxRateRice ?? 40) * share;
+                    }, 0));
+                    avgGoldTax = Math.round(estates.reduce((s, e) => {
+                        const share = this.totalCommerceArea > 0 ? (e.commerceArea || 0) / totalCommArea : (1 / estates.length);
+                        return s + (e.taxRateGold ?? 40) * share;
+                    }, 0));
                 }
 
-                // 3. 案B: 実生産から領主徴税分を差し引いた「民の手元食い扶持」による食糧需給判定
-                // ※動員兵士は領主の蔵米（徴税分）から兵糧支給されるため、非動員住民 (nomin + chomin + bushi) の必要量 (年0.80石/人) と比較
-                let reqNomin = this.totalCho * this.nominPerCho;
-                let laborRatio = reqNomin > 0 ? Math.min(1.0, this.nomin / reqNomin) : 1.0;
-                let realAgriOutput = this.totalCho * this.tanshu * laborRatio;
-                let realCommOutput = this.chomin * this.coeff;
-                let totalAgriTax = estates.reduce((s, e) => s + Math.floor(e.agriKokudaka * laborRatio) * ((e.taxRateRice ?? 40) / 100), 0);
-                let totalCommTax = estates.reduce((s, e) => s + e.commerce * ((e.taxRateGold ?? 40) / 100), 0);
-                let netSustenance = Math.max(0, (realAgriOutput - totalAgriTax) + (realCommOutput - totalCommTax));
+                const calcTaxFactor = (tax) => {
+                    if (tax <= CONFIG.ECONOMY.NEUTRAL_TAX_RATE) {
+                        return (CONFIG.ECONOMY.NEUTRAL_TAX_RATE - tax) * P.TAX_GROWTH_BONUS;
+                    }
+                    if (tax >= 60) {
+                        return -(tax - 60) * P.TAX_GROWTH_PENALTY;
+                    }
+                    return 0;
+                };
+                const riceTaxFactor = calcTaxFactor(avgRiceTax);
+                const goldTaxFactor = calcTaxFactor(avgGoldTax);
 
-                let civPop = this.nomin + this.chomin + this.bushi;
-                let foodRequired = Math.max(1, civPop * 0.80);
-                let foodRatio = netSustenance / foodRequired;
+                // 2. 当月の実米消費充足率 (生存下限 0.80石/年 = 1.0、標準消費 0.95〜1.00石/年 = 1.19〜1.25)
+                const nFood = this.data._lastNominFoodRatio ?? 1.0;
+                const cFood = this.data._lastChominFoodRatio ?? 1.0;
 
-                let foodFactor = 0;
-                if (foodRatio >= 1.0) {
-                    foodFactor = Math.min(0.012 / 12, (foodRatio - 1.0) * 0.005 / 12);
+                // --- A. 農民 (nomin) の増減: 農村扶養上限 ruralNominCap でロジスティック減衰 (都市飽和分の流入なし) ---
+                const ruralCap = Math.max(1, this.ruralNominCap);
+                const nSat = this.nomin / ruralCap;
+                let nFoodFactor = 0;
+                if (nFood >= 1.0) {
+                    nFoodFactor = Math.min(0.008 / 12, (nFood - 1.0) * (0.024 / 12));
                 } else {
-                    foodFactor = -(1.0 - foodRatio) * 0.12 / 12;
+                    const nDeficit = 1.0 - nFood;
+                    nFoodFactor = -nDeficit * (0.18 / 12);
+                    this.nominLoyalty = Math.max(0, this.nominLoyalty - nDeficit * 1.2);
                 }
 
-                // 総増加（減少）率の決定
-                let totalRate = growthRate + taxFactor + foodFactor;
-                let change = Math.floor(curPop * totalRate);
-                if (curPop + change < P.MIN_POPULATION) {
-                    change = P.MIN_POPULATION - curPop;
+                let nRate = P.BASE_GROWTH_RATE + riceTaxFactor + nFoodFactor;
+                if (nSat < 0.60 && nRate > 0) nRate += P.UNDERPOP_BONUS * (0.60 - nSat);
+                if (nRate > 0) {
+                    nRate *= Math.max(0, 1.0 - nSat);
+                }
+                if (nSat > 1.0) {
+                    nRate -= (nSat - 1.0) * (0.06 / 12);
+                }
+                let nDelta = Math.trunc(this.nomin * nRate);
+                if (nDelta > 0) {
+                    nDelta = Math.min(nDelta, Math.max(0, ruralCap - this.nomin));
                 }
 
-                // 飢餓による減少が発生した場合のログ出力 (プレイヤー領地のみ、3ヶ月に1回警告)
-                if (foodRatio < 0.95 && change < 0 && this.clanId === PLAYER_ID) {
-                    let deficitPct = Math.round((1.0 - foodRatio) * 100);
-                    if (world.month % 3 === 0) {
-                        log(`【食糧危機】${this.name}では民の手元食い扶持が${deficitPct}%不足しており、飢餓・逃散が発生しています！ (人口が減少中)`, 'error');
+                // --- B. 町人 (chomin) の増減: 都市収容上限 maxChomin と実飯米買付充足率で決定 ---
+                const urbanCap = Math.max(0, this.maxChomin);
+                const cSat = urbanCap > 0 ? (this.chomin / urbanCap) : 2.0;
+                let cFoodFactor = 0;
+                if (cFood >= 1.0) {
+                    const perCapGold = this.chomin > 0 ? (this.chominGold / this.chomin) : 1.0;
+                    const wealthBoost = Math.min(0.006 / 12, Math.max(0, perCapGold - 0.5) * (0.004 / 12));
+                    cFoodFactor = Math.min(0.010 / 12, (cFood - 1.0) * (0.028 / 12)) + wealthBoost;
+                } else {
+                    const cDeficit = 1.0 - cFood;
+                    cFoodFactor = -cDeficit * (0.20 / 12);
+                    this.chominLoyalty = Math.max(0, this.chominLoyalty - cDeficit * 1.5);
+                }
+
+                let cRate = P.BASE_GROWTH_RATE * 1.15 + goldTaxFactor + cFoodFactor;
+                if (cRate > 0) {
+                    cRate *= (urbanCap > 0 ? Math.max(0, 1.0 - cSat) : 0);
+                }
+                if (cSat > 1.0) {
+                    cRate -= (cSat - 1.0) * (0.08 / 12);
+                }
+                let cDelta = Math.trunc(this.chomin * cRate);
+                if (cDelta > 0) {
+                    cDelta = Math.min(cDelta, Math.max(0, urbanCap - this.chomin));
+                }
+
+                this.nomin = Math.max(0, this.nomin + nDelta);
+                this.chomin = Math.max(0, this.chomin + cDelta);
+
+                // 最低総人口フロア保護
+                if (this.population < P.MIN_POPULATION) {
+                    this.nomin += (P.MIN_POPULATION - this.population);
+                }
+
+                // プレイヤー領地での実食糧不足警告 (3ヶ月に1回)
+                if ((nFood < 0.95 || cFood < 0.95) && (nDelta < 0 || cDelta < 0) && this.hasClan(PLAYER_ID)) {
+                    if ((world?.month || 1) % 3 === 0) {
+                        const worstPct = Math.round((1.0 - Math.min(nFood, cFood)) * 100);
+                        const who = (nFood < 0.95 && cFood < 0.95) ? '農民・町人' : (nFood < 0.95 ? '農民' : '町人');
+                        log(`【食糧危機】${this.name}では${who}の飯米が最大${worstPct}%不足し、市場でも買い切れず飢餓・逃散が発生しています！`, 'error');
                     }
                 }
 
-                if (change > 0) {
-                    let bRatio = civPop > 0 ? this.bushi / civPop : 0.05;
-                    let bGain = Math.round(change * bRatio);
-                    let remGain = change - bGain;
-                    let urbanRoom = Math.max(0, this.maxChomin - this.chomin);
-                    let cGain = 0;
-                    if (urbanRoom > 0 && remGain > 0) {
-                        let commoners = this.nomin + this.chomin;
-                        let baseCRatio = commoners > 0 ? this.chomin / commoners : 0.1;
-                        let targetCRatio = Math.min(0.65, baseCRatio + 0.20);
-                        cGain = Math.min(urbanRoom, Math.round(remGain * targetCRatio));
+                // 3. 商業地枠の空き ＆ 食糧充足時における農村余剰人口の都市流入 (国内 + 大都市への隣接国余剰流入)
+                let urbanRoomAfter = Math.max(0, urbanCap - this.chomin);
+                if (urbanRoomAfter > 0 && cFood >= 1.0 && this.chominLoyalty >= 40) {
+                    const safeNomin = Math.ceil(this.totalCho * this.nominPerCho * 1.03);
+                    const surplusNomin = Math.max(0, this.nomin - safeNomin);
+                    if (surplusNomin > 0) {
+                        const migrateLocal = Math.min(urbanRoomAfter, surplusNomin, Math.max(1, Math.floor(urbanRoomAfter * 0.04)));
+                        this.nomin -= migrateLocal;
+                        this.chomin += migrateLocal;
+                        urbanRoomAfter -= migrateLocal;
                     }
-                    let nGain = remGain - cGain;
-                    this.bushi += bGain;
-                    this.chomin += cGain;
-                    this.nomin += nGain;
-                } else if (change < 0 && civPop > 0) {
-                    let loss = Math.min(civPop, -change);
-                    let nLoss = Math.round(loss * (this.nomin / civPop));
-                    let cLoss = Math.round(loss * (this.chomin / civPop));
-                    let bLoss = loss - nLoss - cLoss;
-                    this.nomin = Math.max(0, this.nomin - nLoss);
-                    this.chomin = Math.max(0, this.chomin - cLoss);
-                    this.bushi = Math.max(0, this.bushi - bLoss);
+                    // 江戸・大坂・京などの大都市圏(maxCommerceArea >= 700町)へは、隣接国の耕作余剰農民も向都流入する(全国人口保存)
+                    if (urbanRoomAfter > 300 && cFood >= 1.05 && this.chominLoyalty >= 50 && this.maxCommerceArea >= 700) {
+                        const adjs = this.adjacents;
+                        for (let i = 0; i < adjs.length && urbanRoomAfter > 50; i++) {
+                            const ap = adjs[i];
+                            const apHistS = ap.static;
+                            const apHistRural = apHistS ? ((apHistS.nomin || 0) + (apHistS.bushi || 0)) : 0;
+                            const apSafe = Math.max(Math.ceil(apHistRural * 1.03), Math.ceil(ap.totalCho * ap.nominPerCho * 1.15));
+                            const apSurplus = Math.max(0, ap.nomin - apSafe);
+                            if (apSurplus > 200) {
+                                const inMig = Math.min(Math.floor(apSurplus * 0.025), Math.floor(urbanRoomAfter * 0.025), 1400);
+                                if (inMig > 0) {
+                                    ap.nomin -= inMig;
+                                    ap.data.population = ap.population;
+                                    this.chomin += inMig;
+                                    urbanRoomAfter -= inMig;
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // 4. 商業地拡大に伴う農村余剰人口の都市流入（耕作維持下限の102%を超える余剰農民のみ移動）
-                let urbanRoomAfter = Math.max(0, this.maxChomin - this.chomin);
-                let safeNomin = Math.ceil(this.totalCho * this.nominPerCho * 1.02);
-                let surplusNomin = Math.max(0, this.nomin - safeNomin);
-                if (urbanRoomAfter > 0 && surplusNomin > 0 && this.chominLoyalty >= 40) {
-                    let migrate = Math.min(urbanRoomAfter, surplusNomin, Math.max(1, Math.floor(urbanRoomAfter * 0.05)));
-                    this.nomin -= migrate;
-                    this.chomin += migrate;
-                }
-
+                this.data.civil_loyalty = Math.round((this.nominLoyalty * this.nomin + this.chominLoyalty * this.chomin) / Math.max(1, this.nomin + this.chomin));
                 this.data.population = this.population;
             }
 
@@ -6528,6 +7279,7 @@ const OFFICERS = [
                 }
 
                 e.gold -= investment;
+                this.circulateLordSpending(investment, { chomin: 0.72, nomin: 0.23, market: 0.05 });
 
                 if (!Number.isFinite(target.development)) target.development = target.maxDevelopment || 1000;
                 if (!Number.isFinite(target.durability)) target.durability = target.maxDurability || 100;
@@ -6767,6 +7519,7 @@ const OFFICERS = [
                 if (this.cho < oldCho) this.cho = oldCho; // safety
                 let actualGain = this.cho - oldCho;
                 this.gold -= investment;
+                prov.circulateLordSpending(investment, { nomin: 0.75, chomin: 0.25 });
                 let kokudakaGain = this.agriKokudaka - oldAgri;
                 return { gain: actualGain, kokudakaGain, hidenBonus, yieldPenalty, newCho: this.cho, maxCho: prov.maxCho };
             }
@@ -6815,6 +7568,7 @@ const OFFICERS = [
                 let gain = Math.floor((Math.floor(busho.int / 12) + Math.floor(investment / 10)) * effMult);
                 gain = Math.max(1, gain);
                 this.gold -= investment;
+                prov.circulateLordSpending(investment, { chomin: 0.70, market: 0.15, nomin: 0.15 });
                 
                 let oldComm = this.commerce;
                 let oldArea = this.commerceArea;
@@ -6852,6 +7606,7 @@ const OFFICERS = [
                 let gain = base * (investment / 100) * 0.08;
                 if (gain < 0.001) gain = 0.001;
                 this.gold -= investment;
+                prov.circulateLordSpending(investment, { chomin: 0.65, market: 0.35 });
                 prov.coeff = Math.min(maxC, Math.round((prov.coeff + gain) * 10000) / 10000);
                 return { gain, newCoeff: prov.coeff, maxCoeff: maxC };
             }
@@ -6872,6 +7627,7 @@ const OFFICERS = [
                 let gain = Math.floor(base * (cost / CONFIG.ACTION_COST.FORTIFY) * fortMult);
                 if (gain < 1) gain = 1;
                 this.gold -= cost;
+                if (this.province) this.province.circulateLordSpending(cost, { chomin: 0.65, nomin: 0.35 });
                 let upgradedToCastle = false;
                 if (this.strongholdType === 'MANSION' && this.defense >= 180 && cost >= 60) {
                     this.strongholdType = 'CASTLE';
@@ -6885,11 +7641,18 @@ const OFFICERS = [
                 return { gain: this.defense - prevDef, cost, upgradedToCastle, strongholdName: this.strongholdName, maxDefense: this.maxDefense };
             }
 
-            /** Give charity (rice) to raise civil loyalty */
+            /** Give charity (rice) to raise civil loyalty & directly replenish commoner rice stocks */
             charity(busho, riceAmount) {
                 let prov = this.province;
                 if (this.rice < riceAmount) return { error: '米不足' };
                 this.rice -= riceAmount;
+                if (prov && riceAmount > 0) {
+                    const civTotal = Math.max(1, prov.nomin + prov.chomin);
+                    const toChomin = riceAmount * (prov.chomin / civTotal);
+                    const toNomin = riceAmount - toChomin;
+                    prov.nominRice += toNomin;
+                    prov.chominRice += toChomin;
+                }
                 let gain = Math.floor(riceAmount / 5);
                 if (gain < 1 && riceAmount > 0) gain = 1;
                 gain += Math.floor(busho.cha / 20);
@@ -6899,10 +7662,11 @@ const OFFICERS = [
                 return { gain };
             }
 
-            /** Give reward (gold) to boost loyalty */
+            /** Give reward (gold) to boost loyalty & circulate stipend to retainers/townspeople */
             giveReward(busho, goldAmount) {
                 if (this.gold < goldAmount) return { error: '金不足' };
                 this.gold -= goldAmount;
+                if (this.province) this.province.circulateLordSpending(goldAmount, { soldier: 0.70, chomin: 0.30 });
                 let rewardMult = 1.0 + FacilityBonus.getClanBonus(this.clanId, 'rewardLoyaltyBonus');
                 let gain = Math.floor((goldAmount / 5) * rewardMult);
                 if (gain < 1 && goldAmount > 0) gain = 1;
@@ -6923,6 +7687,7 @@ const OFFICERS = [
                 let cost = investment || CONFIG.ACTION_COST.KUFU;
                 if (this.gold < cost) return { error: `金不足(必要${cost})` };
                 this.gold -= cost;
+                if (this.province) this.province.circulateLordSpending(cost, { chomin: 0.80, nomin: 0.20 });
                 let base = Math.floor(busho.int * 0.15) + Math.floor(Math.random() * 5);
                 let gain = Math.floor(base * (cost / CONFIG.ACTION_COST.KUFU));
                 if (gain < 1) gain = 1;
@@ -6935,6 +7700,7 @@ const OFFICERS = [
                 let cost = investment || CONFIG.ACTION_COST.SUIRI;
                 if (this.gold < cost) return { error: `金不足(必要${cost})` };
                 this.gold -= cost;
+                if (this.province) this.province.circulateLordSpending(cost, { nomin: 0.65, chomin: 0.35 });
                 let suiriMult = 1.0 + FacilityBonus.getClanBonus(this.clanId, 'suiriBuildBonus');
                 let hidenBonus = (1 + (this.hiden / 200)) * suiriMult;
                 let base = Math.floor(busho.war * 0.15) + Math.floor(Math.random() * 5);
@@ -6944,12 +7710,21 @@ const OFFICERS = [
                 return { gain, cost, hidenBonus };
             }
 
-            /** Buy equipment (gun/bow/horse) with historical facility procurement discounts */
+            /** Buy equipment (gun/bow/horse) — circulates domestic craft/breeder income & drains overseas silver for firearm imports */
             buyEquipment(type, count) {
                 let unitPrice = FacilityBonus.getEquipmentUnitPrice(type, this);
                 let cost = Math.max(1, Math.round(count * unitPrice));
                 if (this.gold < cost) return { error: `資金不足(必要${cost})` };
                 this.gold -= cost;
+                if (this.province) {
+                    if (type === 'gun') {
+                        this.province.circulateLordSpending(cost, { chomin: 0.85, market: 0.15, importOutflow: CONFIG.STOCK_FLOW.GUN_IMPORT_OUTFLOW });
+                    } else if (type === 'horse') {
+                        this.province.circulateLordSpending(cost, { nomin: 0.55, chomin: 0.45 });
+                    } else {
+                        this.province.circulateLordSpending(cost, { chomin: 0.75, nomin: 0.25 });
+                    }
+                }
                 if (type === 'gun') this.guns += count;
                 else if (type === 'bow') this.bows += count;
                 else if (type === 'horse') this.horses += count;
@@ -6964,6 +7739,7 @@ const OFFICERS = [
                 if (this.gold < CONFIG.ACTION_COST.SEARCH) return { error: '資金が足りません。' };
                 this.gold -= CONFIG.ACTION_COST.SEARCH;
                 let prov = this.province;
+                if (prov) prov.circulateLordSpending(CONFIG.ACTION_COST.SEARCH, { chomin: 0.70, nomin: 0.30 });
                 const hiddenBushos = officerRepository.byProvince(prov.id).filter(c => c.age >= 15 && !c.isDiscovered);
                 const successRate = CONFIG.EVENTS.SEARCH_BASE_RATE + (busho.int / 100) * CONFIG.EVENTS.SEARCH_INT_BONUS;
                 if (hiddenBushos.length > 0 && Math.random() < successRate) {
@@ -6998,6 +7774,7 @@ const OFFICERS = [
                 
                 let actualGain = prov.tanshu - oldTanshu;
                 this.gold -= investment;
+                prov.circulateLordSpending(investment, { nomin: 0.65, chomin: 0.35 });
                 
                 // 表高（agriKokudaka）の上昇分を計算（ログ出力用）
                 let kokudakaGain = Math.max(0, this.agriKokudaka - oldAgri);
@@ -7604,8 +8381,16 @@ const OFFICERS = [
             get location() {
                 return this.data.location != null ? provinceRepository.byId(this.data.location) : null;
             }
-            /** @param {Province|null} val */
-            set location(val) { this.data.location = val ? val.id : null; }
+            /** @param {Province|number|null} val */
+            set location(val) {
+                const oldPid = this.data.location;
+                const newPid = (typeof val === 'number') ? val : (val ? val.id : null);
+                const sCount = this.data.soldiers || 0;
+                if (oldPid != null && newPid != null && oldPid !== newPid && sCount > 0 && typeof Province !== 'undefined' && Province.transferSoldierAllowance) {
+                    Province.transferSoldierAllowance(oldPid, newPid, sCount);
+                }
+                this.data.location = newPid;
+            }
 
             // --- Relation Accessors ---
 
@@ -7868,24 +8653,13 @@ const OFFICERS = [
 
                 if (currentSoldiers + count > cap) return { error: `兵数上限を超えます${isWartime ? ' (戦時上限: ' + cap + ')' : ''}` };
                 if (est.gold < cost) return { error: `金不足(必要${cost}${isWartime ? ' ※戦時倍額' : ''})` };
-                if (isPeasant) {
-                    if (province.nomin < popCost) return { error: `農民不足(必要${popCost})` };
-                } else {
-                    if ((province.bushi + province.nomin) < popCost) return { error: `徴募可能人口不足(必要${popCost})` };
-                }
+                if (province.nomin < popCost) return { error: `徴募可能農民不足(必要${popCost})` };
 
                 est.gold -= cost;
-                let fromBushi = 0;
-                let fromNomin = 0;
-                if (isPeasant) {
-                    fromNomin = popCost;
-                    province.nomin -= popCost;
-                } else {
-                    // 足軽徴兵はまず非動員の武家・足軽予備層(bushi)から優先採用し、不足分のみ農民から採用
-                    fromBushi = Math.min(province.bushi, popCost);
-                    fromNomin = popCost - fromBushi;
-                    province.bushi -= fromBushi;
-                    province.nomin -= fromNomin;
+                let fromNomin = popCost;
+                province.nomin -= popCost;
+                if (typeof province.circulateLordSpending === 'function') {
+                    province.circulateLordSpending(cost, { soldier: 0.55, nomin: 0.25, chomin: 0.175 });
                 }
 
                 let newRecMorale = Math.floor((province.civilLoyalty || 50) * 0.5);
@@ -7979,9 +8753,18 @@ const OFFICERS = [
                     if (refundBows > 0) _dEst.bows = (_dEst.bows || 0) + refundBows;
                 }
 
+                const prevProvSoldiers = Math.max(count, province.totalSoldiers);
+                if (prevProvSoldiers > 0 && count > 0) {
+                    const share = Math.min(1, count / prevProvSoldiers);
+                    const retRice = (province.soldierRice || 0) * share;
+                    const retGold = (province.soldierGold || 0) * share;
+                    province.soldierRice = Math.max(0, (province.soldierRice || 0) - retRice);
+                    province.soldierGold = Math.max(0, (province.soldierGold || 0) - retGold);
+                    province.nominRice = (province.nominRice || 0) + retRice;
+                    province.nominGold = (province.nominGold || 0) + retGold;
+                }
                 this.data.soldiers -= count;
-                province.nomin += peasReduce;
-                province.bushi += (count - peasReduce);
+                province.nomin += count;
                 province.data.population = province.population;
                 let loyaltyGain = Math.floor(count / 100);
                 province.civilLoyalty = Math.min(100, province.civilLoyalty + loyaltyGain);
@@ -8030,6 +8813,9 @@ const OFFICERS = [
                 if (!est) return { error: '所領が存在しません' };
                 if (est.gold < CONFIG.ACTION_COST.TRAIN) return { error: '金不足' };
                 est.gold -= CONFIG.ACTION_COST.TRAIN;
+                if (typeof province.circulateLordSpending === 'function') {
+                    province.circulateLordSpending(CONFIG.ACTION_COST.TRAIN, { soldier: 0.60, chomin: 0.40 });
+                }
                 this.data.war = Math.min(100, this.data.war + 2);
                 let loyaltyBonus = Math.max(1, Math.floor(5 * (0.5 + (this.data.morale || 50) / 100)));
                 this.data.morale = Math.min(100, this.data.morale + loyaltyBonus);
@@ -8796,6 +9582,13 @@ const OFFICERS = [
 
                     let commerceArea = p.totalCommerceArea;
                     let density = Math.round(p.chomin / Math.max(1, commerceArea));
+                    const rp = provinceRepository.byId(p.id) || p;
+                    if (typeof rp.ensureEconomyStocksInitialized === 'function') rp.ensureEconomyStocksInitialized(world?.month || 1);
+                    const spotP = rp.marketPrice ?? 1.0;
+                    const priceBadge = spotP <= 0.72
+                        ? `<span style="color:#2ecc71;font-size:0.82em;">▼新米安</span>`
+                        : (spotP >= 1.25 ? `<span style="color:#e74c3c;font-size:0.82em;">▲端境/逼迫高</span>` : `<span style="color:#aaa;font-size:0.82em;">平常</span>`);
+                    const stockTooltip = `【民間・市場の実保有蓄え】&#10;農民: 米${Math.round(rp.nominRice || 0).toLocaleString()}石 / 金${Math.round(rp.nominGold || 0).toLocaleString()}貫&#10;町人: 米${Math.round(rp.chominRice || 0).toLocaleString()}石 / 金${Math.round(rp.chominGold || 0).toLocaleString()}貫&#10;兵(武士): 米${Math.round(rp.soldierRice || 0).toLocaleString()}石 / 金${Math.round(rp.soldierGold || 0).toLocaleString()}貫&#10;米問屋座: 在庫${Math.round(rp.marketRice || 0).toLocaleString()}石 / 買付資金${Math.round(rp.marketGold || 0).toLocaleString()}貫`;
 
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
                 <!-- 1行目: 共通資源 -->
@@ -8826,6 +9619,12 @@ const OFFICERS = [
                     <span title="弓" style="color:#bbb; font-size:0.85em;">🏹 <b>${totalBows}</b></span>
                     <span title="馬" style="color:#bbb; font-size:0.85em;">🐎 <b>${totalHorses}</b></span>
                     <span title="兵士忠誠度" style="color:#e67e22;">🧡 <b>${avgMorale}</b></span>
+                </div>
+                <!-- 5行目: 地域米市場・民間蓄えサマリ -->
+                <div title="${stockTooltip}" style="display:flex; justify-content:space-between; align-items:center; border-top:1px dashed #333; padding-top:4px; font-size:0.83em; color:#ccc; cursor:help;">
+                    <span>🏪相場 <b style="color:#f1c40f">${spotP.toFixed(2)}</b>貫/石 ${priceBadge}</span>
+                    <span>市場米 <b>${Math.round(rp.marketRice || 0).toLocaleString()}</b>石</span>
+                    <span style="color:#95a5a6;">民金 <b>${Math.round((rp.nominGold || 0) + (rp.chominGold || 0)).toLocaleString()}</b>貫</span>
                 </div>
                 ${(!isOwn && presentClans && presentClans.length === 1) ? `<div style="display:flex; justify-content:space-between; border-top:1px dashed #333; padding-top:4px; font-size:0.82em; color:#aaa;">
                     <span>📜 税率: 年貢<b>${presentClans[0].taxRateRice ?? 40}%</b>・商税<b>${presentClans[0].taxRateGold ?? 40}%</b></span>
@@ -8945,8 +9744,7 @@ const OFFICERS = [
                     let density = Math.round(clanChomin / Math.max(1, clanCommerceArea));
                     let pct = p.totalCho > 0 ? Math.round(fc.totalCho / p.totalCho * 100) : 0;
                     let clanNomin = p.totalCho > 0 ? Math.round(p.nomin * (fc.totalCho / p.totalCho)) : 0;
-                    let clanBushi = p.totalCho > 0 ? Math.round(p.bushi * (fc.totalCho / p.totalCho)) : 0;
-                    let clanPopulation = clanNomin + clanChomin + clanBushi + (fc.soldiers || 0);
+                    let clanPopulation = clanNomin + clanChomin + (fc.soldiers || 0);
                     let clanAgriKokudaka = fc.totalAgriKokudaka ?? Math.floor(fc.totalCho * p.tanshu);
 
                     html += `<div style="display:flex; flex-direction:column; gap:6px; background:#222; border:1px solid #444; border-radius:6px; padding:8px; font-size:0.92em; color:#ddd; font-family:'Outfit', 'Inter', sans-serif;">
@@ -10109,7 +10907,7 @@ const OFFICERS = [
                     let totalSoldiers = pCommanders.reduce((s, c) => s + c.soldiers, 0);
                     let cap = p.power * 2;
                     let roomCap = Math.max(0, cap - totalSoldiers);
-                    let roomAshigaru = Math.min(roomCap, p.bushi + p.nomin);
+                    let roomAshigaru = Math.min(roomCap, p.nomin);
                     let roomPeasant = Math.min(roomCap, p.nomin);
                     let room = roomAshigaru;
 
@@ -10560,24 +11358,38 @@ const OFFICERS = [
                     `;
                 }
                 else if (mode === 'sell') {
+                    const rate = modalView.getMarketRate(busho, p, 'sell');
+                    const mktCap = economyService.getMaxTradeLimit(p, 'sell', rate);
+                    const max = Math.min(Math.floor(est?.rice || 0), mktCap);
                     if ((est?.rice || 0) < 1) { this._container.innerHTML = '<span style="color:#e74c3c">売却可能米なし</span>'; return; }
+                    if (max < 1) { this._container.innerHTML = '<span style="color:#e74c3c">市場問屋の買付資金不足により売却不可</span>'; return; }
                     this._container.innerHTML = `
-                        <div style="font-size:0.9em; margin-bottom:5px;">米売却(最大${est?.rice || 0})</div>
+                        <div style="font-size:0.88em; margin-bottom:5px;">
+                            米売却: 単価 <b style="color:#f1c40f">${rate.toFixed(2)}</b>貫/石 (最大<b>${max}</b>石)<br>
+                            <span style="font-size:0.8em; color:#aaa;">問屋買付余力:${mktCap}石 / 蔵米:${Math.floor(est?.rice || 0)}石</span>
+                        </div>
                         <div class="action-controls">
-                            <input type="range" class="amount-slider" min="1" max="${est?.rice || 0}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
-                            <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
+                            <input type="range" class="amount-slider" min="1" max="${max}" step="1" value="${Math.min(100, max)}" oninput="document.getElementById('slider-val-m').innerText = this.value">
+                            <span style="font-weight:bold; width:50px;"><span id="slider-val-m">${Math.min(100, max)}</span></span>
                             <button class="confirm-btn" data-action="execute">売却</button>
                         </div>
                     `;
                 }
                 else if (mode === 'buy') {
-                    let max = Math.floor((est?.gold || 0) / 1.0);
-                    if (max < 1) { this._container.innerHTML = '<span style="color:#e74c3c">金不足</span>'; return; }
+                    const rate = modalView.getMarketRate(busho, p, 'buy');
+                    const mktStock = economyService.getMaxTradeLimit(p, 'buy', rate);
+                    const maxByGold = Math.floor((est?.gold || 0) / rate);
+                    const max = Math.min(mktStock, maxByGold);
+                    if (maxByGold < 1) { this._container.innerHTML = `<span style="color:#e74c3c">金不足 (単価 ${rate.toFixed(2)}貫/石)</span>`; return; }
+                    if (mktStock < 1) { this._container.innerHTML = '<span style="color:#e74c3c">市場に流通米在庫がありません</span>'; return; }
                     this._container.innerHTML = `
-                        <div style="font-size:0.9em; margin-bottom:5px;">米購入(最大${max})</div>
+                        <div style="font-size:0.88em; margin-bottom:5px;">
+                            米購入: 単価 <b style="color:#f1c40f">${rate.toFixed(2)}</b>貫/石 (最大<b>${max}</b>石)<br>
+                            <span style="font-size:0.8em; color:#aaa;">市場在庫:${mktStock}石 / 資金上限:${maxByGold}石</span>
+                        </div>
                         <div class="action-controls">
-                            <input type="range" class="amount-slider" min="1" max="${max}" step="1" value="1" oninput="document.getElementById('slider-val-m').innerText = this.value">
-                            <span style="font-weight:bold; width:50px;"><span id="slider-val-m">1</span></span>
+                            <input type="range" class="amount-slider" min="1" max="${max}" step="1" value="${Math.min(100, max)}" oninput="document.getElementById('slider-val-m').innerText = this.value">
+                            <span style="font-weight:bold; width:50px;"><span id="slider-val-m">${Math.min(100, max)}</span></span>
                             <button class="confirm-btn" data-action="execute">購入</button>
                         </div>
                     `;
@@ -12841,18 +13653,23 @@ const OFFICERS = [
 
             getMarketRate(busho, pRaw, mode) {
                 const p = pRaw?.id != null ? (provinceRepository.byId(pRaw.id) || pRaw) : pRaw;
-                const totalComm = Math.max(0, p?.totalCommerce || 0);
-                // Plan B 商高スケール(数百〜9万貫)に対応した対数スケーリング（同一ターン売買による無限錬金を防止）
-                let commFactor = Math.min(0.18, Math.log10(1 + totalComm / 1000) * 0.09);
-                let intFactor = ((busho?.int || 50) / 100) * 0.12;
-                let clanId = busho?.clanId ?? PLAYER_ID;
-                let facBonus = Math.min(0.15, (typeof FacilityBonus !== 'undefined' && p)
-                    ? Math.max(FacilityBonus.getProvinceBonus(p, 'marketRateBonus', clanId), FacilityBonus.getClanBonus(clanId, 'marketRateBonus') * 0.65)
+                if (p && typeof p.ensureEconomyStocksInitialized === 'function') {
+                    p.ensureEconomyStocksInitialized(world?.month || 1);
+                }
+                const spot = p?.marketPrice ?? 1.0;
+                const intFactor = ((busho?.int || 50) / 100) * 0.055;
+                const clanId = busho?.clanId ?? PLAYER_ID;
+                const facBonus = Math.min(0.065, (typeof FacilityBonus !== 'undefined' && p)
+                    ? Math.max(FacilityBonus.getProvinceBonus(p, 'marketRateBonus', clanId), FacilityBonus.getClanBonus(clanId, 'marketRateBonus') * 0.65) * 0.55
                     : 0);
+                const coeffNarrow = Math.min(0.04, Math.max(-0.04, ((p?.coeff || 1.15) - 1.15) * 0.035));
+                const mountainFriction = (p?.terrain === '山地' && facBonus <= 0) ? 0.035 : 0;
+                // 問屋スプレッド (堺・大坂等の大港津はスプレッドが極小、山間僻地は駄賃摩擦でスプレッドが広い; 同一ターン無限裁定は常に防止)
+                const halfSpread = Math.max(0.025, 0.145 + mountainFriction - intFactor - facBonus - coeffNarrow);
                 if (mode === 'sell') {
-                    return Math.min(0.95, Math.round((0.55 + commFactor + intFactor + facBonus) * 100) / 100);
+                    return Math.max(0.30, Math.round(spot * (1.0 - halfSpread) * 100) / 100);
                 } else {
-                    return Math.max(1.03, Math.round((1.48 - commFactor - intFactor - facBonus) * 100) / 100);
+                    return Math.max(0.36, Math.round(spot * (1.0 + halfSpread) * 100) / 100);
                 }
             }
         }
@@ -13697,11 +14514,11 @@ const OFFICERS = [
                             return 0;
                         };
 
-                        // 1. Bulk Recruit (feudal gun'yaku targetArmy scaling; concentrate onto martial lead commanders; leave budget for arms)
+                        // 1. Bulk Recruit (武士＝兵統一: nomin から動員; feudal gun'yaku targetArmy scaling)
                         const baseGunyakuRate = posture === 'EMERGENCY_DEFENSE' ? 0.065 : (posture === 'INVASION_PREP' ? 0.045 : 0.030);
                         const desiredByPower = Math.max(120, Math.round((est.power || 3000) * baseGunyakuRate));
                         const desiredByThreat = isFrontline ? Math.round(enemyTroops * (posture === 'EMERGENCY_DEFENSE' ? 1.35 : 1.20)) : 0;
-                        const maxSafeMilitarization = Math.max(150, Math.floor(aiProv.nomin * (posture === 'EMERGENCY_DEFENSE' ? 0.22 : 0.15)) + aiProv.bushi);
+                        const maxSafeMilitarization = Math.max(150, Math.floor(aiProv.nomin * (posture === 'EMERGENCY_DEFENSE' ? 0.24 : 0.16)));
                         const targetArmy = Math.min(cap, maxSafeMilitarization, Math.max(desiredByPower, desiredByThreat));
 
                         if (c.isCombatant && currentS < targetArmy && est.gold >= 2) {
@@ -13715,7 +14532,6 @@ const OFFICERS = [
                             // Use peasant levy only in urgent low-gold defense when surplus rice cannot simply be sold for ashigaru cash
                             const usePeasant = (
                                 posture === 'EMERGENCY_DEFENSE' &&
-                                aiProv.bushi < 40 &&
                                 est.gold < 60 &&
                                 budget.surplusRice < 300 &&
                                 est.rice > budget.pureMilitarySafeRice * 1.05 &&
@@ -13734,7 +14550,7 @@ const OFFICERS = [
 
                             const maxByGold = Math.floor(goldPool / Math.max(0.5, unitGold));
                             const maxByRice = Math.floor(ricePool / Math.max(0.15, unitRiceToHarvest));
-                            const availPop = usePeasant ? surplusNomin : (aiProv.bushi + surplusNomin);
+                            const availPop = surplusNomin;
                             const armyShortfall = Math.max(0, targetArmy - currentS);
 
                             const recruitAmt = Math.min(cap - currentS, armyShortfall, availPop, maxByGold, maxByRice);
@@ -13754,8 +14570,7 @@ const OFFICERS = [
                                 else if (hasUnactedLead) score -= 45;
                                 if (shouldArmBeforeMarch && (currentS >= 450 || currentS >= targetArmy * 0.55)) score -= 45;
 
-                                const fromNomin = usePeasant ? recruitAmt : Math.max(0, recruitAmt - aiProv.bushi);
-                                const projectedNomin = Math.max(1, aiProv.nomin - fromNomin);
+                                const projectedNomin = Math.max(1, aiProv.nomin - recruitAmt);
                                 if ((currentS + recruitAmt) / projectedNomin > 0.30) score -= 45;
                                 if (aiProv.civilLoyalty < 42) score -= 50;
 
@@ -14060,34 +14875,53 @@ const OFFICERS = [
                             submitAction('train', tScore, c);
                         }
 
-                        // 7. Bulk Rice Market (sell surplus rice FIRST when cash-hungry via highest-INT officer; buy exact deficit)
+                        // 7. Bulk Rice Market (季節相場・市場在庫対応: 9〜10月の暴落時は投げ売りを控え、春夏高値で売却 / 安値期・不足時に実在庫から買付)
                         if (budget.surplusRice >= 80) {
                             const rate = modalView.getMarketRate(c, aiProv, 'sell');
-                            const urgentCashShortage = budget.discretionaryGold < 80;
-                            const highCashDemand = budget.discretionaryGold < 260 || (isFrontline && est.defense < 180);
-                            const sellRatio = highCashDemand ? 0.70 : (rate >= 0.72 || budget.surplusRice > 3000 ? 0.50 : 0.35);
-                            const sellAmt = Math.max(50, Math.min(budget.surplusRice, Math.floor(budget.surplusRice * sellRatio)));
-                            if (sellAmt >= 50 && (highCashDemand || budget.surplusRice >= 400 || rate >= 0.70)) {
-                                let sellScore = 36 + (rate * 28) + (highCashDemand ? 42 : 0) + (urgentCashShortage ? 42 : 0) + (budget.surplusRice > 4000 ? 18 : 0);
-                                if (bestTrader && c.uid === bestTrader.uid) sellScore += 24;
-                                else sellScore -= 30;
-                                submitAction('market_sell', sellScore, c, sellAmt);
+                            const maxMktSell = economyService.getMaxTradeLimit(aiProv, 'sell', rate);
+                            if (maxMktSell >= 30) {
+                                const urgentCashShortage = budget.discretionaryGold < 75;
+                                const highCashDemand = budget.discretionaryGold < 240 || (isFrontline && est.defense < 180);
+                                const isCrashPrice = rate < 0.68;
+                                const isHighPrice = rate >= 0.98;
+                                const sellRatio = urgentCashShortage ? 0.65
+                                    : (isHighPrice ? 0.62 : (isCrashPrice && !highCashDemand ? 0.18 : 0.40));
+                                const sellAmt = Math.min(maxMktSell, budget.surplusRice, Math.max(30, Math.floor(budget.surplusRice * sellRatio)));
+                                if (sellAmt >= 30 && (urgentCashShortage || highCashDemand || isHighPrice || (!isCrashPrice && budget.surplusRice >= 450) || budget.surplusRice >= 3500)) {
+                                    let sellScore = 30 + (rate * 32)
+                                        + (highCashDemand ? 38 : 0)
+                                        + (urgentCashShortage ? 44 : 0)
+                                        + (isHighPrice ? 18 : 0)
+                                        - (isCrashPrice && !urgentCashShortage ? 24 : 0)
+                                        + (budget.surplusRice > 4000 ? 18 : 0);
+                                    if (bestTrader && c.uid === bestTrader.uid) sellScore += 24;
+                                    else sellScore -= 30;
+                                    submitAction('market_sell', sellScore, c, sellAmt);
+                                }
                             }
                         }
 
-                        if (est.rice < budget.safeRice * 0.92 && est.gold >= 20) {
-                            const rate = modalView.getMarketRate(c, aiProv, 'buy');
-                            const deficit = Math.ceil(budget.safeRice - est.rice);
-                            const starving = est.rice < budget.pureMilitarySafeRice * 0.70;
-                            const goldReserve = starving ? 5 : Math.min(60, Math.floor(budget.safeGold * 0.4));
-                            const spendableGold = Math.max(0, Math.floor(est.gold - goldReserve));
-                            let buyAmt = Math.min(deficit, Math.floor(spendableGold / rate));
-                            while (buyAmt > 0 && Math.ceil(buyAmt * rate) > Math.floor(est.gold)) buyAmt--;
-                            if (buyAmt >= (est.rice < 40 ? 5 : 15)) {
-                                let buyScore = 54 - (rate * 8) + (starving ? 78 : Math.min(42, Math.floor((deficit / Math.max(50, budget.safeRice)) * 55)));
-                                if (bestTrader && c.uid === bestTrader.uid) buyScore += 20;
-                                else buyScore -= 22;
-                                submitAction('market_buy', buyScore, c, buyAmt);
+                        const curRateBuy = (est.gold >= 15) ? modalView.getMarketRate(c, aiProv, 'buy') : 9.9;
+                        const cheapBargainStock = curRateBuy <= 0.72 && est.gold > budget.safeGold * 2.5 && est.rice < budget.safeRice * 1.25;
+                        if ((est.rice < budget.safeRice * 0.95 || cheapBargainStock) && est.gold >= 15) {
+                            const rate = curRateBuy;
+                            const maxMktBuy = economyService.getMaxTradeLimit(aiProv, 'buy', rate);
+                            if (maxMktBuy >= 5) {
+                                const targetR = cheapBargainStock ? Math.ceil(budget.safeRice * 1.25) : budget.safeRice;
+                                const deficit = Math.ceil(targetR - est.rice);
+                                const starving = est.rice < budget.pureMilitarySafeRice * 0.75;
+                                const goldReserve = starving ? 4 : Math.min(60, Math.floor(budget.safeGold * 0.4));
+                                const spendableGold = Math.max(0, Math.floor(est.gold - goldReserve));
+                                let buyAmt = Math.min(deficit, maxMktBuy, Math.floor(spendableGold / rate));
+                                while (buyAmt > 0 && Math.ceil(buyAmt * rate) > Math.floor(est.gold)) buyAmt--;
+                                if (buyAmt >= (est.rice < 40 ? 5 : 15)) {
+                                    let buyScore = 54 - (rate * 10)
+                                        + (starving ? 82 : Math.min(44, Math.floor((deficit / Math.max(50, budget.safeRice)) * 55)))
+                                        + (cheapBargainStock ? 18 : 0);
+                                    if (bestTrader && c.uid === bestTrader.uid) buyScore += 20;
+                                    else buyScore -= 22;
+                                    submitAction('market_buy', buyScore, c, buyAmt);
+                                }
                             }
                         }
 
@@ -14595,7 +15429,7 @@ const OFFICERS = [
                         let rate = modalView.getMarketRate(actor, aiProv, 'sell');
                         let result = economyService.trade(aiProv, 'sell', amount, rate, actingClanId);
                         if (!result.error) {
-                            log(`[AI] ${actor.name}が米${amount}石を一括売却(金 + ${strKan(result.gain)}貫)`, 'trade');
+                            log(`[AI] ${actor.name}が米${result.amount ?? amount}石を一括売却(単価${rate.toFixed(2)}, 金 + ${strKan(result.gain)}貫)`, 'trade');
                             this._refreshMapIfInteractive();
                         }
                     }
@@ -14604,7 +15438,7 @@ const OFFICERS = [
                         let rate = modalView.getMarketRate(actor, aiProv, 'buy');
                         let result = economyService.trade(aiProv, 'buy', amount, rate, actingClanId);
                         if (!result.error) {
-                            log(`[AI] ${actor.name}が米${amount}石を一括購入(金 - ${strKan(result.cost)}貫)`, 'trade');
+                            log(`[AI] ${actor.name}が米${result.amount ?? amount}石を一括購入(単価${rate.toFixed(2)}, 金 - ${strKan(result.cost)}貫)`, 'trade');
                             this._refreshMapIfInteractive();
                         }
                     }
@@ -16084,9 +16918,9 @@ const OFFICERS = [
                     if (result.error) { alert(result.error); return; }
                     busho.acted = true;
                     if (mode === 'sell') {
-                        log(`${busho.name}: 米${val} 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(result.gain)}貫 獲得`, 'trade');
+                        log(`${busho.name}: 米${result.amount ?? val}石 売却(レート${rate.toFixed(2)}) -> 金 ${strKan(result.gain)}貫 獲得`, 'trade');
                     } else {
-                        log(`${busho.name}: 米${val} 購入(レート${rate.toFixed(2)}) < - 金 ${strKan(result.cost)}貫 支払`, 'trade');
+                        log(`${busho.name}: 米${result.amount ?? val}石 購入(レート${rate.toFixed(2)}) <- 金 ${strKan(result.cost)}貫 支払`, 'trade');
                     }
                 }
                 else if (this.uiState.pendingCommand === 'repairFacility') {
