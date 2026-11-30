@@ -5598,10 +5598,11 @@ const OFFICERS = [
             /** Check if two provinces are adjacent */
             isAdjacent(id1, id2) { return PROVINCES[id1].adj.includes(id2); }
 
-            /** Get intelligence level for a province (0=unknown, 1=adjacent rumor, 3=own/spy) */
+            /** Get intelligence level for a province (0=unknown, 1=adjacent rumor, 3=own/spy/spectator) */
             getIntelLevel(provinceId, viewerClanId = PLAYER_ID) {
                 const p = provinceRepository.byId(provinceId);
                 if (!p || viewerClanId == null) return 0;
+                if (viewerClanId === -1 && PLAYER_ID === -1) return 3;
                 if (p.hasClan(viewerClanId)) return 3;
                 if (viewerClanId === PLAYER_ID) {
                     if (this.spies && this.spies[provinceId]) return 3;
@@ -5717,10 +5718,12 @@ const OFFICERS = [
             }
 
             startGame(selectedClanId, capitalProvinceId) {
+                if (typeof turnController !== 'undefined') turnController.stopAutoSpectate(true);
                 let focusProvinceId = capitalProvinceId;
                 if (selectedClanId === -1) {
                     PLAYER_ID = -1;
-                    log("【観戦モード】プレイヤーは参加しません。天下の行方を見守りましょう。", 'info');
+                    if (focusProvinceId == null || focusProvinceId < 0) focusProvinceId = 0; // Center on Kinai (Yamashiro)
+                    log("【観戦モード】全国69ヶ国の詳細・武将情報を公開しました。「▶ 連続進行」「⏹ 停止」および「⚔ 合戦表示」で観戦を制御できます。", 'info');
                 } else if (selectedClanId != null && clanRepository.byId(selectedClanId)) {
                     PLAYER_ID = selectedClanId;
                     if (focusProvinceId == null) {
@@ -5739,6 +5742,14 @@ const OFFICERS = [
                 document.getElementById('start-screen').style.display = 'none';
                 document.getElementById('game-container').style.display = 'flex';
                 mapView.render();
+                if (typeof turnController !== 'undefined') turnController.syncSpectatorUI();
+                if (PLAYER_ID === -1 && focusProvinceId != null && provinceRepository.byId(focusProvinceId)) {
+                    const initProv = provinceRepository.byId(focusProvinceId);
+                    uiState.currentProvince = initProv;
+                    sidebarView.updateProvince(initProv, ViewDataBuilder.buildProvinceInfo(initProv));
+                    const blData = ViewDataBuilder.buildBushoListData(initProv);
+                    sidebarView.renderBushoList(initProv, blData.commanders, blData.vassalSummary);
+                }
 
                 // Scroll map to player's capital province
                 if (focusProvinceId != null && focusProvinceId >= 0 && PROVINCES[focusProvinceId]) {
@@ -5864,8 +5875,10 @@ const OFFICERS = [
 
                     // Hide start screen, show game
                     document.getElementById('start-screen').style.display = 'none';
+                    if (typeof turnController !== 'undefined') turnController.stopAutoSpectate(true);
 
                     mapView.render();
+                    if (typeof turnController !== 'undefined') turnController.syncSpectatorUI();
                     log(`📂 ロードしました (${world.year}年${world.month}月)`, 'success');
                     backupState = null; // clear backup on success
                 } catch (e) {
@@ -8764,7 +8777,8 @@ const OFFICERS = [
 
             /** Province-wide aggregate view */
             _renderProvinceAll(p, intel, cmdrs, soldiers, fName, hasSpy, vassalTag, avgMorale, presentClans, ownEstateDetails, isOwn) {
-                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${isOwn ? '#2ecc71' : '#e74c3c'}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag || ''}`;
+                const titleColor = isOwn ? '#2ecc71' : (PLAYER_ID === -1 ? '#d4af37' : '#e74c3c');
+                let html = `<div style="font-weight:bold; font-size:1.1em; margin-bottom:2px; color:${titleColor}">${p.name} <span style="font-size:0.8em; color:#aaa;">(${fName})</span>${vassalTag || ''}`;
                 if (hasSpy) html += ` <span style="font-size:0.7em; color:#9b59b6;">🕵️密偵</span>`;
                 html += `</div>`;
 
@@ -8813,6 +8827,10 @@ const OFFICERS = [
                     <span title="馬" style="color:#bbb; font-size:0.85em;">🐎 <b>${totalHorses}</b></span>
                     <span title="兵士忠誠度" style="color:#e67e22;">🧡 <b>${avgMorale}</b></span>
                 </div>
+                ${(!isOwn && presentClans && presentClans.length === 1) ? `<div style="display:flex; justify-content:space-between; border-top:1px dashed #333; padding-top:4px; font-size:0.82em; color:#aaa;">
+                    <span>📜 税率: 年貢<b>${presentClans[0].taxRateRice ?? 40}%</b>・商税<b>${presentClans[0].taxRateGold ?? 40}%</b></span>
+                    <span>🏛 予算: 農${presentClans[0].budgetFarm ?? 100}%・商${presentClans[0].budgetCommerce ?? 100}%</span>
+                </div>` : ''}
             </div>`;
 
                     // --- Multi-clan distribution summary ---
@@ -8961,6 +8979,10 @@ const OFFICERS = [
                     <span title="馬" style="color:#bbb; font-size:0.85em;">🐎 <b>${fc.totalHorses}</b></span>
                     <span title="兵士忠誠度" style="color:#e67e22;">🧡 <b>${fc.avgMorale}</b></span>
                 </div>
+                ${!isMyClan ? `<div style="display:flex; justify-content:space-between; border-top:1px dashed #333; padding-top:4px; font-size:0.82em; color:#aaa;">
+                    <span>📜 税率: 年貢<b>${fc.taxRateRice ?? 40}%</b>・商税<b>${fc.taxRateGold ?? 40}%</b></span>
+                    <span>🏛 予算: 農${fc.budgetFarm ?? 100}%・商${fc.budgetCommerce ?? 100}%</span>
+                </div>` : ''}
             </div>`;
 
                     // Show other clans' power comparison
@@ -9358,9 +9380,9 @@ const OFFICERS = [
                     let loyColor = (c._loyalty || 0) >= 80 ? '#2ecc71' : (c._loyalty || 0) >= 50 ? '#f39c12' : '#e74c3c';
                     let prefix = depth > 0 ? '<span style="color:#555;margin-right:2px">└</span>' : '';
 
-                    // Show clan name tag for enemies or multi-clan provinces
+                    // Show clan name tag for enemies, multi-clan provinces, or spectator mode
                     let clanTag = '';
-                    if ((isEnemy || sortedClans.length > 1) && c.clanId != null && c.clanId !== PLAYER_ID) {
+                    if ((isEnemy || sortedClans.length > 1 || PLAYER_ID === -1) && c.clanId != null && c.clanId !== PLAYER_ID) {
                         let clanName = clanRepository.byId(c.clanId)?.name || '?';
                         clanTag = `<span style="color:${clanColor};font-size:0.75em;margin-left:4px">[${clanName}]</span>`;
                     }
@@ -9379,9 +9401,11 @@ const OFFICERS = [
 
                 sortedClans.forEach(cid => {
                     const group = clanGroups.get(cid);
-                    const isEnemy = hasPlayer
-                        ? (cid !== PLAYER_ID && cid !== '__ronin__')
-                        : (cid !== '__ronin__' && cid !== dominantClanId);
+                    const isEnemy = (PLAYER_ID === -1)
+                        ? false
+                        : (hasPlayer
+                            ? (cid !== PLAYER_ID && cid !== '__ronin__')
+                            : (cid !== '__ronin__' && cid !== dominantClanId));
                     const clanColor = cid === '__ronin__' ? '#9e9e9e' : mapView.getClanColor(cid);
 
                     // Build hierarchy within each clan group
@@ -9614,10 +9638,24 @@ const OFFICERS = [
             _ensureStructure() {
                 if (this._initialized) return;
                 this._container.innerHTML = `
-                    <div style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span id="val-actions-left">0</span>人</div>
+                    <div id="bc-actions-left-row" style="text-align:center; font-size:0.75em; color:#95a5a6;">行動可能武将: <span id="val-actions-left">0</span>人</div>
+                    <div id="spectator-controls-box" style="display:none; flex-direction:column; gap:4px; background:#18202c; border:1px solid #34495e; border-radius:4px; padding:5px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72em; color:#d4af37; font-weight:bold;">
+                            <span>👁 観戦コントロール</span>
+                            <span id="spec-run-status" style="color:#95a5a6;">待機中</span>
+                        </div>
+                        <div style="display:flex; gap:4px;">
+                            <button id="spec-auto-start-btn"
+                                style="flex:1; background:#16a085; color:white; border:none; padding:6px 4px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.78em;">▶ 連続進行</button>
+                            <button id="spec-auto-stop-btn" disabled
+                                style="flex:1; background:#555; color:#aaa; border:none; padding:6px 4px; border-radius:3px; font-weight:bold; cursor:not-allowed; font-size:0.78em;">⏹ 停止</button>
+                        </div>
+                        <button id="spec-battle-watch-btn"
+                            style="width:100%; background:#34495e; color:#ecf0f1; border:1px solid #5d6d7e; padding:4px 6px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.74em;">⚔ 合戦画面: OFF(高速)</button>
+                    </div>
                     <button id="end-turn-btn" style="width:100%;">ターン終了</button>
                     <div style="display:flex; gap:3px;">
-                        <div style="position:relative; flex:1;">
+                        <div id="sys-mailbox-wrap" style="position:relative; flex:1;">
                             <button id="sys-mailbox-btn"
                                 style="background:#8e44ad; color:white; border:none; padding:5px; border-radius:3px; font-weight:bold; cursor:pointer; font-size:0.75em; width:100%;">書状</button>
                             <div id="sys-mailbox-badge"
@@ -9632,6 +9670,9 @@ const OFFICERS = [
 
                 const dispatch = (id) => { if (this.onAction) this.onAction(id); };
                 this._container.querySelector('#end-turn-btn').addEventListener('click', () => dispatch('end-turn'));
+                this._container.querySelector('#spec-auto-start-btn').addEventListener('click', () => dispatch('spec-auto-start'));
+                this._container.querySelector('#spec-auto-stop-btn').addEventListener('click', () => dispatch('spec-auto-stop'));
+                this._container.querySelector('#spec-battle-watch-btn').addEventListener('click', () => dispatch('spec-battle-watch'));
                 this._container.querySelector('#sys-mailbox-btn').addEventListener('click', () => dispatch('mailbox-open'));
                 this._container.querySelector('#bc-save-btn').addEventListener('click', () => dispatch('save'));
                 this._container.querySelector('#bc-load-btn').addEventListener('click', () => dispatch('load'));
@@ -9640,7 +9681,6 @@ const OFFICERS = [
 
             render() {
                 this._ensureStructure();
-                // No dynamic rendering needed — badge/actionsLeft updated externally via getElementById
             }
         }
 
@@ -10840,6 +10880,7 @@ const OFFICERS = [
                     let clanCmdrs = prov.clanCommanders(cid);
                     let clanSoldiers = clanCmdrs.reduce((s, c) => s + c.soldiers, 0);
                     let clanMorale = clanCmdrs.length > 0 ? Math.round(clanCmdrs.reduce((s, c) => s + (c.morale || 0), 0) / clanCmdrs.length) : 0;
+                    let directEst = prov.estate(cid) || clanEstates[0] || null;
                     return {
                         clanId: cid,
                         clanName: clanRepository.byId(cid)?.name || '?',
@@ -10848,6 +10889,12 @@ const OFFICERS = [
                         totalCommerce, totalChomin, totalCommerceArea, totalDefense, totalGuns, totalHorses, totalBows,
                         soldiers: clanSoldiers, avgMorale: clanMorale,
                         commanderCount: clanCmdrs.length,
+                        taxRateRice: directEst ? (directEst.taxRateRice ?? 40) : 40,
+                        taxRateGold: directEst ? (directEst.taxRateGold ?? 40) : 40,
+                        budgetFarm: directEst ? (directEst.budgetFarm ?? 100) : 100,
+                        budgetCommerce: directEst ? (directEst.budgetCommerce ?? 100) : 100,
+                        budgetWater: directEst ? (directEst.budgetWater ?? 100) : 100,
+                        budgetDefense: directEst ? (directEst.budgetDefense ?? 100) : 100,
                     };
                 });
                 // Detailed estate list for own province (shows officer fiefs)
@@ -12036,16 +12083,37 @@ const OFFICERS = [
 
         class ResourceSummaryComponent extends Component {
             render() {
-                const { gold, rice, soldiers, actionsLeft } = this._state;
+                const { gold, rice, soldiers, actionsLeft, isSpectator, clanCount } = this._state;
                 if (gold == null) return;
                 const el = (id) => document.getElementById(id);
+                const stripEl = el('top-resource-strip');
+                if (stripEl && this._lastSpectatorMode !== !!isSpectator) {
+                    this._lastSpectatorMode = !!isSpectator;
+                    if (isSpectator) {
+                        stripEl.innerHTML = `
+                            <span style="color:#d4af37;">👁観戦モード</span>
+                            <span>🏛残存勢力: <span id="total-clans" style="color:#f1c40f;">0</span> 家</span>
+                            <span>💰全国総金: <span id="total-gold" class="val-gold">0</span> 貫</span>
+                            <span>🌾全国総米: <span id="total-rice" class="val-rice">0</span> 石</span>
+                            <span>👥全国総兵力: <span id="total-soldiers" class="val-soldier">0</span> 人</span>
+                        `;
+                    } else {
+                        stripEl.innerHTML = `
+                            <span>💰家臣総金: <span id="total-gold" class="val-gold">0</span> 貫</span>
+                            <span>🌾家臣総米: <span id="total-rice" class="val-rice">0</span> 石</span>
+                            <span>👥総兵士数: <span id="total-soldiers" class="val-soldier">0</span> 人</span>
+                        `;
+                    }
+                }
+                const totalClans = el('total-clans');
                 const totalGold = el('total-gold');
                 const totalRice = el('total-rice');
                 const totalSoldiers = el('total-soldiers');
                 const actionsLeftEl = el('val-actions-left');
-                if (totalGold) totalGold.innerText = gold;
-                if (totalRice) totalRice.innerText = rice;
-                if (totalSoldiers) totalSoldiers.innerText = soldiers;
+                if (totalClans && clanCount != null) totalClans.innerText = clanCount;
+                if (totalGold) totalGold.innerText = strKan(gold);
+                if (totalRice) totalRice.innerText = Math.round(rice).toLocaleString();
+                if (totalSoldiers) totalSoldiers.innerText = Math.round(soldiers).toLocaleString();
                 if (actionsLeftEl) actionsLeftEl.innerText = actionsLeft;
             }
         }
@@ -12253,8 +12321,26 @@ const OFFICERS = [
                     }
                 });
 
-                // Update resource summary via component
-                resourceSummaryComponent.setState({ gold: tGold, rice: tRice, soldiers: tSoldiers, actionsLeft: acts });
+                // Update resource summary via component (compute nationwide totals in Spectator Mode)
+                if (PLAYER_ID === -1) {
+                    const activeClans = new Set();
+                    let sGold = 0, sRice = 0, sSoldiers = 0;
+                    estateRepository.all.forEach(e => {
+                        if (e.clanId != null) activeClans.add(e.clanId);
+                        sGold += e.gold || 0;
+                        sRice += e.rice || 0;
+                    });
+                    provinces.forEach(p => { sSoldiers += p._soldiers || 0; });
+                    resourceSummaryComponent.setState({
+                        gold: sGold, rice: sRice, soldiers: sSoldiers, actionsLeft: 0,
+                        isSpectator: true, clanCount: activeClans.size
+                    });
+                } else {
+                    resourceSummaryComponent.setState({
+                        gold: tGold, rice: tRice, soldiers: tSoldiers, actionsLeft: acts,
+                        isSpectator: false, clanCount: null
+                    });
+                }
 
                 // Update season display via component
                 seasonDisplayComponent.setState({ year, month, lowLoyaltyWarning });
@@ -12344,7 +12430,7 @@ const OFFICERS = [
                     gameContainer.innerHTML = `
                         <div class="status-box">
                             <h1>戦国時代シミュレーション: 国別マップ</h1>
-                            <div style="display:flex; gap:20px; font-weight:bold; font-size:0.95em; align-items:center;">
+                            <div id="top-resource-strip" style="display:flex; gap:18px; font-weight:bold; font-size:0.92em; align-items:center; flex-wrap:wrap;">
                                 <span>💰家臣総金: <span id="total-gold" class="val-gold">0</span> 貫</span>
                                 <span>🌾家臣総米: <span id="total-rice" class="val-rice">0</span> 石</span>
                                 <span>👥総兵士数: <span id="total-soldiers" class="val-soldier">0</span> 人</span>
@@ -12777,7 +12863,128 @@ const OFFICERS = [
             constructor(model, mapView) {
                 this.model = model;
                 this.mapView = mapView;
+                this.autoSpectateRunning = false;
+                this._turnInProgress = false;
+                this.spectatorBattleWatchMode = 'off'; // 'off' | 'all' | 'selected'
             }
+
+            setSpectatorBattleWatch(mode, silent = false) {
+                const validModes = ['off', 'all', 'selected'];
+                this.spectatorBattleWatchMode = validModes.includes(mode) ? mode : 'off';
+                window.spectatorBattleWatchMode = this.spectatorBattleWatchMode;
+                window.watchSpectatorBattles = (this.spectatorBattleWatchMode !== 'off');
+                this.syncSpectatorUI();
+                if (!silent) {
+                    const labels = {
+                        off: 'OFF（メモリ上で高速実行）',
+                        all: '全合戦を観戦（戦術画面を表示）',
+                        selected: '選択中の国が関わる合戦のみ観戦'
+                    };
+                    log(`⚔️【観戦設定】合戦画面表示を「${labels[this.spectatorBattleWatchMode]}」に切り替えました。`, 'info');
+                }
+            }
+
+            cycleSpectatorBattleWatch() {
+                const order = ['off', 'all', 'selected'];
+                const next = order[(order.indexOf(this.spectatorBattleWatchMode) + 1) % order.length];
+                this.setSpectatorBattleWatch(next, false);
+            }
+
+            syncSpectatorUI() {
+                const isSpec = (PLAYER_ID === -1);
+                const specBox = document.getElementById('spectator-controls-box');
+                const actsRow = document.getElementById('bc-actions-left-row');
+                const mailWrap = document.getElementById('sys-mailbox-wrap');
+                const startBtn = document.getElementById('spec-auto-start-btn');
+                const stopBtn = document.getElementById('spec-auto-stop-btn');
+                const statusEl = document.getElementById('spec-run-status');
+                const watchBtn = document.getElementById('spec-battle-watch-btn');
+                const endBtn = document.getElementById('end-turn-btn');
+                const saveBtn = document.getElementById('bc-save-btn');
+                const loadBtn = document.getElementById('bc-load-btn');
+
+                if (specBox) specBox.style.display = isSpec ? 'flex' : 'none';
+                if (actsRow) actsRow.style.display = isSpec ? 'none' : 'block';
+                if (mailWrap) mailWrap.style.display = isSpec ? 'none' : 'block';
+
+                if (isSpec) {
+                    const running = this.autoSpectateRunning;
+                    const stoppingMidTurn = !running && this._turnInProgress;
+                    if (statusEl) {
+                        statusEl.innerText = running ? '⏩ 連続進行中' : (stoppingMidTurn ? '⏳ 今月末で停止...' : '⏸ 待機中');
+                        statusEl.style.color = running ? '#2ecc71' : (stoppingMidTurn ? '#f39c12' : '#95a5a6');
+                    }
+                    if (startBtn) {
+                        startBtn.disabled = running || this.model.gameOver;
+                        startBtn.style.background = (running || this.model.gameOver) ? '#555' : '#16a085';
+                        startBtn.style.color = (running || this.model.gameOver) ? '#aaa' : '#fff';
+                        startBtn.style.cursor = (running || this.model.gameOver) ? 'not-allowed' : 'pointer';
+                    }
+                    if (stopBtn) {
+                        stopBtn.disabled = !running;
+                        stopBtn.style.background = running ? '#c0392b' : '#555';
+                        stopBtn.style.color = running ? '#fff' : '#aaa';
+                        stopBtn.style.cursor = running ? 'pointer' : 'not-allowed';
+                    }
+                    if (watchBtn) {
+                        if (this.spectatorBattleWatchMode === 'all') {
+                            watchBtn.innerText = '⚔ 合戦画面: 全観戦 ON';
+                            watchBtn.style.background = '#8e44ad';
+                            watchBtn.style.borderColor = '#bb8fce';
+                        } else if (this.spectatorBattleWatchMode === 'selected') {
+                            watchBtn.innerText = '⚔ 合戦画面: 選択国のみ ON';
+                            watchBtn.style.background = '#d35400';
+                            watchBtn.style.borderColor = '#f39c12';
+                        } else {
+                            watchBtn.innerText = '⚔ 合戦画面: OFF(高速)';
+                            watchBtn.style.background = '#34495e';
+                            watchBtn.style.borderColor = '#5d6d7e';
+                        }
+                    }
+                    if (endBtn && !this._turnInProgress) {
+                        endBtn.disabled = running || this.model.gameOver;
+                        endBtn.innerText = '1ヶ月進める（手動）';
+                    }
+                    if (!this._turnInProgress) {
+                        if (saveBtn) saveBtn.disabled = running;
+                        if (loadBtn) loadBtn.disabled = running;
+                    }
+                } else {
+                    if (endBtn && !this._turnInProgress) {
+                        endBtn.disabled = this.model.gameOver;
+                        endBtn.innerText = 'ターン終了';
+                    }
+                }
+            }
+
+            async startAutoSpectate(maxTurns = Infinity) {
+                if (PLAYER_ID !== -1 || this.model.gameOver || this.autoSpectateRunning) return;
+                this.autoSpectateRunning = true;
+                this.syncSpectatorUI();
+                log('▶️【観戦自動進行】連続ターン進行を開始しました（「⏹ 停止」でいつでも止められます）。', 'info');
+                let completed = 0;
+                try {
+                    while (this.autoSpectateRunning && PLAYER_ID === -1 && !this.model.gameOver && completed < maxTurns) {
+                        await this.endTurn();
+                        completed++;
+                        if (!this.autoSpectateRunning || PLAYER_ID !== -1 || this.model.gameOver || completed >= maxTurns) break;
+                        await new Promise(r => setTimeout(r, 120));
+                    }
+                } finally {
+                    this.autoSpectateRunning = false;
+                    this.syncSpectatorUI();
+                }
+            }
+
+            stopAutoSpectate(silent = false) {
+                const wasRunning = this.autoSpectateRunning;
+                this.autoSpectateRunning = false;
+                this.syncSpectatorUI();
+                if (wasRunning && !silent) {
+                    log(this._turnInProgress ? '⏹【観戦停止】当月の処理が完了次第、連続進行を停止します。' : '⏹【観戦停止】連続ターン進行を停止しました。', 'warning');
+                }
+            }
+
             processSeasonalEvents() {
                 let m = this.model.month;
                 eventService.processTyphoon(m);
@@ -12802,7 +13009,8 @@ const OFFICERS = [
             }
 
             async endTurn() {
-                if (this.model.gameOver) return;
+                if (this.model.gameOver || this._turnInProgress) return;
+                this._turnInProgress = true;
 
                 let endBtn = document.getElementById('end-turn-btn');
                 let saveBtn = document.getElementById('bc-save-btn');
@@ -12834,15 +13042,18 @@ const OFFICERS = [
                     turnService.prepareTurnOrder(this.model);
                     await aiController.aiTurn();
                 } catch (err) {
+                    this.autoSpectateRunning = false;
                     console.error("Turn processing error:", err);
                     alert("ターン処理中にエラーが発生しました:\n" + err.message);
                 } finally {
+                    this._turnInProgress = false;
                     if (endBtn) {
-                        endBtn.disabled = false;
-                        endBtn.innerText = "ターン終了";
+                        endBtn.disabled = this.autoSpectateRunning || this.model.gameOver;
+                        endBtn.innerText = PLAYER_ID === -1 ? "1ヶ月進める（手動）" : "ターン終了";
                     }
-                    if (saveBtn) saveBtn.disabled = false;
-                    if (loadBtn) loadBtn.disabled = false;
+                    if (saveBtn) saveBtn.disabled = this.autoSpectateRunning;
+                    if (loadBtn) loadBtn.disabled = this.autoSpectateRunning;
+                    this.syncSpectatorUI();
                 }
             }
 
@@ -12901,6 +13112,7 @@ const OFFICERS = [
                     const uniqueClanIds = new Set(provinceRepository.all.map(p => p.clanId));
                     if (uniqueClanIds.size === 1) {
                         this.model.gameOver = true;
+                        this.autoSpectateRunning = false;
                         let winner = clanRepository.byId([...uniqueClanIds][0]).name;
                         alert(`天下統一！ 勝者: ${winner} `);
                     }
@@ -12909,10 +13121,22 @@ const OFFICERS = [
 
                 if (uiState.currentProvince) {
                     const realCurProv = provinceRepository.byId(uiState.currentProvince.id);
-                    sidebarView.updateProvince(uiState.currentProvince, ViewDataBuilder.buildProvinceInfo(uiState.currentProvince));
-                    if (realCurProv && realCurProv.hasClan(PLAYER_ID)) {
-                        const blData = ViewDataBuilder.buildBushoListData(uiState.currentProvince);
-                        sidebarView.renderBushoList(uiState.currentProvince, blData.commanders, blData.vassalSummary);
+                    if (realCurProv) {
+                        uiState.currentProvince = realCurProv;
+                        sidebarView.updateProvince(realCurProv, ViewDataBuilder.buildProvinceInfo(realCurProv));
+                        if (realCurProv.hasClan(PLAYER_ID) || this.model.getIntelLevel(realCurProv.id) >= 3) {
+                            const blData = ViewDataBuilder.buildBushoListData(realCurProv);
+                            sidebarView.renderBushoList(realCurProv, blData.commanders, blData.vassalSummary);
+                        }
+                        const openDetailBusho = sidebarView._bushoDetail?._state?.busho;
+                        if (openDetailBusho && sidebarView._bushoDetail?._container?.style.display !== 'none') {
+                            const refreshed = officerRepository.byId(openDetailBusho.uid);
+                            if (refreshed && refreshed.status === 'alive') {
+                                sidebarView.renderBushoDetail(refreshed);
+                            } else {
+                                sidebarView.bushoDetail.hide();
+                            }
+                        }
                     }
                 }
             }
@@ -16145,6 +16369,9 @@ const OFFICERS = [
             bottomControls.onAction = (actionId) => {
                 const handlers = {
                     'end-turn': () => turnController.endTurn(),
+                    'spec-auto-start': () => turnController.startAutoSpectate(),
+                    'spec-auto-stop': () => turnController.stopAutoSpectate(),
+                    'spec-battle-watch': () => turnController.cycleSpectatorBattleWatch(),
                     'mailbox-open': () => {
                         const readyCount = ViewDataBuilder.buildMailboxReadyCount ? ViewDataBuilder.buildMailboxReadyCount() : undefined;
                         mailboxView.open(readyCount, () => {
@@ -19676,7 +19903,7 @@ const OFFICERS = [
                     this.playerClanId = PLAYER_ID;
                 }
                 this.autoPlay = (this.playerClanId === null) || !!window.forceAutoPlay;
-                this.fastForward = (this.autoPlay && !(PLAYER_ID === -1 && window.watchSpectatorBattles)) || !!window.forceAutoPlay;
+                this.fastForward = (this.autoPlay && !this.shouldWatchSpectatorBattle(sourceProvince, targetProvince)) || !!window.forceAutoPlay;
 
                 const defClanId = (this.explicitDefenders && this.explicitDefenders.length > 0)
                     ? this.explicitDefenders[0].clanId
@@ -19690,6 +19917,19 @@ const OFFICERS = [
                     : (defEstate ? (defEstate.defense ?? 100) : (targetProvince.defense ?? 100));
                 this.castleDefense = Math.max(0, initDef);
                 this.maxCastleDefense = Math.max(defEstate ? defEstate.maxDefense : 100, this.castleDefense);
+            }
+
+            shouldWatchSpectatorBattle(sourceProvince, targetProvince) {
+                if (PLAYER_ID !== -1 || window.forceAutoPlay) return false;
+                const mode = (typeof turnController !== 'undefined' && turnController.spectatorBattleWatchMode)
+                    ? turnController.spectatorBattleWatchMode
+                    : (window.spectatorBattleWatchMode || (window.watchSpectatorBattles ? 'all' : 'off'));
+                if (mode === 'all') return true;
+                if (mode === 'selected') {
+                    const selId = uiState?.currentProvince?.id;
+                    return selId != null && (targetProvince?.id === selId || sourceProvince?.id === selId);
+                }
+                return false;
             }
 
             createUnit(busho, clanId, r, c, spec = null) { return BattleLogic.createUnit(busho, clanId, r, c, spec); }
@@ -20123,7 +20363,8 @@ const OFFICERS = [
                                 <button id="btn-step-hour" class="b-btn" style="padding:4px 9px; background:#2980b9;" data-time-action="step_hour">▶ +1時間</button>
                                 <button id="btn-auto-advance" class="b-btn" style="padding:4px 10px; background:#27ae60;" data-time-action="toggle_auto">⏩ 自動進行</button>
                                 <button id="btn-toggle-ai" class="b-btn" style="padding:4px 8px; background:#7f8c8d;" data-time-action="toggle_ai">⚡ 委任</button>
-                                <button id="btn-fast-resolve" class="b-btn" style="padding:4px 8px; background:#d35400;" data-time-action="fast_resolve" title="合戦を即時自動決着">⏭ 即決</button>
+                                <button id="btn-fast-resolve" class="b-btn" style="padding:4px 8px; background:#d35400;" data-time-action="fast_resolve" title="この合戦を即時自動決着">⏭ 即決</button>
+                                <button id="btn-spec-watch-off" class="b-btn" style="display:none; padding:4px 8px; background:#34495e;" data-time-action="spec_watch_off" title="以降の合戦画面表示をOFF(高速スキップ)に戻す">👁 観戦OFF</button>
                             </div>
                         </div>
                         <div id="battle-stage">
@@ -20407,8 +20648,13 @@ const OFFICERS = [
                 }
                 const aiBtn = document.getElementById('btn-toggle-ai');
                 if (aiBtn) {
+                    aiBtn.style.display = (this.model.playerClanId == null) ? 'none' : '';
                     aiBtn.innerText = this.model.autoPlay ? '⚡ 委任解除' : '⚡ 委任';
                     aiBtn.style.background = this.model.autoPlay ? '#8e44ad' : '#7f8c8d';
+                }
+                const specOffBtn = document.getElementById('btn-spec-watch-off');
+                if (specOffBtn) {
+                    specOffBtn.style.display = (PLAYER_ID === -1) ? '' : 'none';
                 }
                 this.renderAdvisors();
             }
@@ -20479,8 +20725,19 @@ const OFFICERS = [
                     onClose();
                     return;
                 }
+                let closed = false;
+                let autoTimer = null;
+                const safeClose = () => {
+                    if (closed) return;
+                    closed = true;
+                    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+                    onClose();
+                };
                 const winnerName = (typeof winner === 'number') ? (clanRepository.byId(winner)?.name || (winner === -2 ? '一揆勢' : '?')) : null;
-                this.battleResult.setState({ winner, winnerName, victoryReason: this.model.victoryReason, detailLogs, onClose });
+                this.battleResult.setState({ winner, winnerName, victoryReason: this.model.victoryReason, detailLogs, onClose: safeClose });
+                if (PLAYER_ID === -1 && typeof turnController !== 'undefined' && turnController.autoSpectateRunning) {
+                    autoTimer = setTimeout(safeClose, 1100);
+                }
             }
 
             showNextCaptive(onNoCaptives) {
@@ -21366,6 +21623,7 @@ const OFFICERS = [
                     return;
                 }
                 if (action === 'toggle_ai') {
+                    if (this.model.playerClanId == null) return;
                     this.model.autoPlay = !this.model.autoPlay;
                     if (this.model.autoPlay) {
                         this.model.autoAdvance = true;
@@ -21375,6 +21633,15 @@ const OFFICERS = [
                     }
                     this.view.updateTimeDisplay();
                     this.view.enableControls(!this.model.autoPlay);
+                    return;
+                }
+                if (action === 'spec_watch_off') {
+                    if (typeof turnController !== 'undefined') turnController.setSpectatorBattleWatch('off', false);
+                    this._stopAutoTimer();
+                    this.model.autoPlay = true;
+                    this.model.fastForward = true;
+                    this.view.hideOverlay();
+                    this._runFastForwardLoop();
                     return;
                 }
                 if (action === 'fast_resolve') {
