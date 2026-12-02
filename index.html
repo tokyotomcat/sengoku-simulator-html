@@ -3490,7 +3490,256 @@ const OFFICERS = [
             { name: '種子島恵時', location: 64, war: 66, int: 72, cha: 74, age: 47, amb: 55, clanName: '種子島家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 51, totalDeviation: 52 },
             { name: '八板金兵衛', location: 64, war: 35, int: 88, cha: 72, age: 48, amb: 40, clanName: '種子島家', parentName: null, status: 'alive', roles: [ROLE.SWORD_SMITH, ROLE.CRAFTSMAN], warDeviation: 37, intDeviation: 64, totalDeviation: 46 },
             { name: '吉田宗桂', location: 0, war: 15, int: 88, cha: 80, age: 38, amb: 30, clanName: null, parentName: '吉田宗忠', status: 'alive', roles: [ROLE.PHYSICIAN, ROLE.CULTURE], warDeviation: 28, intDeviation: 64, totalDeviation: 41 },
-            { name: '金春喜勝', location: 1, war: 15, int: 78, cha: 82, age: 40, amb: 25, clanName: null, parentName: null, status: 'alive', roles: [ROLE.NOH_ACTOR], warDeviation: 28, intDeviation: 56, totalDeviation: 38 }
+            { name: '金春喜勝', location: 1, war: 15, int: 78, cha: 82, age: 40, amb: 25, clanName: null, parentName: null, status: 'alive', roles: [ROLE.NOH_ACTOR], warDeviation: 28, intDeviation: 56, totalDeviation: 38 },
+            { name: '寺田生家', location: 3, war: 66, int: 62, cha: 63, age: 28, amb: 52, clanName: '三好家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 43, totalDeviation: 44 },
+            { name: '沼間任世', location: 3, war: 68, int: 64, cha: 65, age: 30, amb: 55, clanName: '三好家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '下間真頼', location: 4, war: 58, int: 76, cha: 74, age: 45, amb: 48, clanName: '本願寺', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.MONK], warDeviation: 48, intDeviation: 54, totalDeviation: 50 },
+            { name: '下間頼良', location: 4, war: 62, int: 74, cha: 70, age: 32, amb: 50, clanName: '本願寺', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.MONK], warDeviation: 50, intDeviation: 52, totalDeviation: 49 },
+            { name: '実従', location: 4, war: 32, int: 78, cha: 80, age: 52, amb: 35, clanName: '本願寺', parentName: null, status: 'alive', roles: [ROLE.MONK, ROLE.CULTURE], warDeviation: 36, intDeviation: 56, totalDeviation: 44 },
+            { name: '教行寺証誓', location: 4, war: 45, int: 72, cha: 74, age: 44, amb: 40, clanName: '本願寺', parentName: null, status: 'alive', roles: [ROLE.MONK], warDeviation: 42, intDeviation: 51, totalDeviation: 44 },
+            { name: '九鬼浄隆', location: 7, war: 68, int: 64, cha: 66, age: 22, amb: 56, clanName: '九鬼家', parentName: '九鬼定隆', status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 44, totalDeviation: 47 },
+            { name: '小浜景隆', location: 7, war: 74, int: 66, cha: 65, age: 10, amb: 62, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 55, intDeviation: 46, totalDeviation: 49 },
+            { name: '河尻与一', location: 8, war: 66, int: 60, cha: 58, age: 38, amb: 54, clanName: '清洲織田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 41, totalDeviation: 42 },
+            { name: '織田信光', location: 8, war: 76, int: 66, cha: 68, age: 34, amb: 68, clanName: '織田家', parentName: '織田信定', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 56, intDeviation: 46, totalDeviation: 51 },
+            { name: '松平重吉', location: 9, war: 64, int: 70, cha: 66, age: 52, amb: 48, clanName: '今川家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 49, totalDeviation: 47 },
+            { name: '菅沼定村', location: 9, war: 68, int: 63, cha: 64, age: 30, amb: 55, clanName: '今川家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '三木顕綱', location: 22, war: 64, int: 64, cha: 65, age: 18, amb: 52, clanName: '三木家', parentName: '三木直頼', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 44, totalDeviation: 45 },
+            { name: '河上富信', location: 22, war: 60, int: 72, cha: 68, age: 34, amb: 46, clanName: '江馬家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 49, intDeviation: 51, totalDeviation: 47 },
+            { name: '塩屋秋貞', location: 22, war: 70, int: 68, cha: 64, age: 28, amb: 62, clanName: '江馬家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 48 },
+            { name: '広瀬宗域', location: 22, war: 68, int: 60, cha: 62, age: 27, amb: 60, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 41, totalDeviation: 44 },
+            { name: '屋代政国', location: 23, war: 72, int: 74, cha: 68, age: 30, amb: 62, clanName: '村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 52, totalDeviation: 52 },
+            { name: '室賀盛清', location: 23, war: 68, int: 66, cha: 65, age: 35, amb: 54, clanName: '村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '清野清秀', location: 23, war: 67, int: 65, cha: 64, age: 40, amb: 52, clanName: '村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 45, totalDeviation: 46 },
+            { name: '楽岩寺雅方', location: 23, war: 66, int: 62, cha: 62, age: 32, amb: 50, clanName: '村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 43, totalDeviation: 44 },
+            { name: '小笠原信定', location: 23, war: 70, int: 66, cha: 68, age: 29, amb: 58, clanName: '小笠原家', parentName: '小笠原長棟', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 49 },
+            { name: '二木重高', location: 23, war: 68, int: 72, cha: 70, age: 45, amb: 45, clanName: '小笠原家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 51, totalDeviation: 51 },
+            { name: '犬甘政徳', location: 23, war: 69, int: 64, cha: 65, age: 38, amb: 50, clanName: '小笠原家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 44, totalDeviation: 47 },
+            { name: '山家昌治', location: 23, war: 65, int: 63, cha: 64, age: 35, amb: 50, clanName: '小笠原家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 44 },
+            { name: '山村良利', location: 23, war: 62, int: 76, cha: 74, age: 48, amb: 45, clanName: '木曾家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 54, totalDeviation: 52 },
+            { name: '千村家重', location: 23, war: 68, int: 70, cha: 68, age: 35, amb: 48, clanName: '木曾家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 49, totalDeviation: 49 },
+            { name: '馬場昌次', location: 23, war: 67, int: 65, cha: 64, age: 25, amb: 50, clanName: '木曾家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 45, totalDeviation: 46 },
+            { name: '高梨秀政', location: 23, war: 68, int: 64, cha: 64, age: 28, amb: 52, clanName: '高梨家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '井上清政', location: 23, war: 70, int: 65, cha: 66, age: 35, amb: 58, clanName: '高梨家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 45, totalDeviation: 48 },
+            { name: '仁科盛政', location: 23, war: 66, int: 64, cha: 66, age: 40, amb: 55, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 46 },
+            { name: '堀江景忠', location: 29, war: 68, int: 66, cha: 64, age: 28, amb: 60, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '富樫泰俊', location: 30, war: 62, int: 64, cha: 66, age: 39, amb: 58, clanName: '富樫家', parentName: '富樫稙泰', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 44, totalDeviation: 44 },
+            { name: '槻橋近定', location: 30, war: 64, int: 66, cha: 64, age: 42, amb: 46, clanName: '富樫家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 46, totalDeviation: 45 },
+            { name: '七里頼周', location: 30, war: 66, int: 75, cha: 68, age: 33, amb: 64, clanName: '加賀一向一揆', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.MONK], warDeviation: 51, intDeviation: 53, totalDeviation: 51 },
+            { name: '小島職鎮', location: 32, war: 72, int: 74, cha: 68, age: 30, amb: 62, clanName: '神保家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 52, totalDeviation: 52 },
+            { name: '寺島職定', location: 32, war: 68, int: 72, cha: 68, age: 36, amb: 56, clanName: '神保家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 51, totalDeviation: 50 },
+            { name: '塩井職清', location: 32, war: 62, int: 70, cha: 66, age: 34, amb: 48, clanName: '神保家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 49, totalDeviation: 47 },
+            { name: '二宮長恒', location: 32, war: 67, int: 65, cha: 64, age: 25, amb: 52, clanName: '神保家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 45, totalDeviation: 46 },
+            { name: '神前長忠', location: 32, war: 65, int: 66, cha: 64, age: 38, amb: 48, clanName: '椎名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 46 },
+            { name: '土肥政繁', location: 32, war: 72, int: 68, cha: 66, age: 22, amb: 58, clanName: '椎名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 48, totalDeviation: 49 },
+            { name: '本間有泰', location: 34, war: 64, int: 64, cha: 65, age: 38, amb: 54, clanName: '本間家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 44, totalDeviation: 45 },
+            { name: '本間高信', location: 34, war: 68, int: 66, cha: 66, age: 32, amb: 58, clanName: '本間家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '太田康資', location: 15, war: 78, int: 56, cha: 60, age: 19, amb: 62, clanName: '太田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 57, intDeviation: 38, totalDeviation: 45 },
+            { name: '三戸義宣', location: 15, war: 68, int: 72, cha: 68, age: 35, amb: 48, clanName: '太田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 51, totalDeviation: 50 },
+            { name: '春日景定', location: 15, war: 62, int: 70, cha: 66, age: 34, amb: 46, clanName: '太田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 49, totalDeviation: 47 },
+            { name: '梶原政景', location: 15, war: 74, int: 76, cha: 70, age: 4, amb: 60, clanName: '太田家', parentName: '太田資正', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 54, totalDeviation: 55 },
+            { name: '成田泰季', location: 15, war: 68, int: 68, cha: 68, age: 32, amb: 48, clanName: '成田家', parentName: '成田親泰', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 49 },
+            { name: '小田朝興', location: 15, war: 64, int: 66, cha: 65, age: 40, amb: 50, clanName: '成田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 46, totalDeviation: 46 },
+            { name: '別府長清', location: 15, war: 66, int: 64, cha: 64, age: 36, amb: 48, clanName: '成田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 45 },
+            { name: '正木利英', location: 15, war: 76, int: 68, cha: 70, age: 10, amb: 52, clanName: '成田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 56, intDeviation: 48, totalDeviation: 52 },
+            { name: '安保泰広', location: 15, war: 66, int: 62, cha: 64, age: 38, amb: 52, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 43, totalDeviation: 44 },
+            { name: '土岐為頼', location: 17, war: 72, int: 70, cha: 68, age: 45, amb: 58, clanName: '里見家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 49, totalDeviation: 51 },
+            { name: '酒井胤治', location: 17, war: 70, int: 68, cha: 68, age: 27, amb: 56, clanName: '里見家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '真里谷信高', location: 17, war: 64, int: 62, cha: 62, age: 22, amb: 54, clanName: '上総武田家', parentName: '真里谷信応', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 43, totalDeviation: 43 },
+            { name: '鶴見信仲', location: 17, war: 64, int: 66, cha: 64, age: 38, amb: 46, clanName: '上総武田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 46, totalDeviation: 45 },
+            { name: '簗田高助', location: 18, war: 62, int: 74, cha: 72, age: 58, amb: 52, clanName: '古河足利家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 52, totalDeviation: 50 },
+            { name: '一色直朝', location: 18, war: 60, int: 72, cha: 74, age: 30, amb: 46, clanName: '古河足利家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.CULTURE], warDeviation: 49, intDeviation: 51, totalDeviation: 49 },
+            { name: '水谷正村', location: 18, war: 82, int: 76, cha: 74, age: 26, amb: 58, clanName: '結城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 59, intDeviation: 54, totalDeviation: 59 },
+            { name: '山川朝信', location: 18, war: 68, int: 66, cha: 66, age: 28, amb: 52, clanName: '結城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '原胤貞', location: 18, war: 72, int: 70, cha: 68, age: 32, amb: 58, clanName: '千葉家', parentName: '原胤清', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 49, totalDeviation: 51 },
+            { name: '高城胤吉', location: 18, war: 68, int: 74, cha: 70, age: 40, amb: 54, clanName: '千葉家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 52, totalDeviation: 52 },
+            { name: '北義廉', location: 19, war: 72, int: 80, cha: 78, age: 43, amb: 50, clanName: '佐竹家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 57, totalDeviation: 58 },
+            { name: '東政義', location: 19, war: 70, int: 76, cha: 75, age: 54, amb: 48, clanName: '佐竹家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 54, totalDeviation: 55 },
+            { name: '岡本高永', location: 19, war: 54, int: 82, cha: 78, age: 44, amb: 42, clanName: '佐竹家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.CULTURE], warDeviation: 46, intDeviation: 59, totalDeviation: 52 },
+            { name: '和田昭為', location: 19, war: 72, int: 80, cha: 72, age: 18, amb: 58, clanName: '佐竹家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 57, totalDeviation: 56 },
+            { name: '小貫頼久', location: 19, war: 64, int: 74, cha: 70, age: 28, amb: 48, clanName: '佐竹家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 52, totalDeviation: 50 },
+            { name: '小田氏治', location: 19, war: 68, int: 58, cha: 80, age: 16, amb: 72, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 40, totalDeviation: 49 },
+            { name: '江戸忠通', location: 19, war: 66, int: 68, cha: 68, age: 24, amb: 58, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 48 },
+            { name: '横瀬成繁', location: 24, war: 74, int: 78, cha: 72, age: 44, amb: 66, clanName: '山内上杉家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 56, totalDeviation: 56 },
+            { name: '長尾憲景', location: 24, war: 70, int: 72, cha: 70, age: 39, amb: 54, clanName: '山内上杉家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 51, totalDeviation: 52 },
+            { name: '塩谷義孝', location: 25, war: 68, int: 66, cha: 66, age: 32, amb: 56, clanName: '宇都宮家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '益子勝宗', location: 25, war: 70, int: 64, cha: 65, age: 45, amb: 54, clanName: '宇都宮家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 44, totalDeviation: 47 },
+            { name: '祖母井吉胤', location: 25, war: 66, int: 68, cha: 66, age: 36, amb: 46, clanName: '宇都宮家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 47 },
+            { name: '大関高増', location: 25, war: 74, int: 78, cha: 70, age: 23, amb: 66, clanName: '那須家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 56, totalDeviation: 55 },
+            { name: '大田原綱清', location: 25, war: 72, int: 72, cha: 68, age: 25, amb: 58, clanName: '那須家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 51, totalDeviation: 52 },
+            { name: '芦野資興', location: 25, war: 66, int: 66, cha: 66, age: 35, amb: 50, clanName: '那須家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '佐野泰綱', location: 25, war: 70, int: 68, cha: 68, age: 45, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '佐野昌綱', location: 25, war: 78, int: 72, cha: 70, age: 21, amb: 62, clanName: null, parentName: '佐野泰綱', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 57, intDeviation: 51, totalDeviation: 55 },
+            { name: '金上盛備', location: 26, war: 74, int: 82, cha: 78, age: 23, amb: 52, clanName: '蘆名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 59, totalDeviation: 60 },
+            { name: '松本氏輔', location: 26, war: 70, int: 70, cha: 68, age: 35, amb: 52, clanName: '蘆名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 49, totalDeviation: 50 },
+            { name: '平田舜範', location: 26, war: 64, int: 74, cha: 70, age: 42, amb: 46, clanName: '蘆名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 52, totalDeviation: 50 },
+            { name: '佐瀬種常', location: 26, war: 66, int: 72, cha: 70, age: 38, amb: 46, clanName: '蘆名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 51, totalDeviation: 50 },
+            { name: '青田顕治', location: 26, war: 68, int: 74, cha: 70, age: 42, amb: 46, clanName: '相馬家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 52, totalDeviation: 52 },
+            { name: '草野直清', location: 26, war: 70, int: 68, cha: 66, age: 35, amb: 52, clanName: '相馬家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '岡田直胤', location: 26, war: 68, int: 68, cha: 68, age: 32, amb: 48, clanName: '相馬家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 49 },
+            { name: '白河義顕', location: 26, war: 66, int: 68, cha: 66, age: 38, amb: 54, clanName: '白河結城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 47 },
+            { name: '斑目広基', location: 26, war: 68, int: 70, cha: 66, age: 34, amb: 48, clanName: '白河結城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 49, totalDeviation: 49 },
+            { name: '和知直頼', location: 26, war: 64, int: 68, cha: 65, age: 30, amb: 46, clanName: '白河結城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 48, totalDeviation: 46 },
+            { name: '保土原行藤', location: 26, war: 66, int: 70, cha: 66, age: 22, amb: 54, clanName: '二階堂家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 49, totalDeviation: 48 },
+            { name: '箭部義政', location: 26, war: 64, int: 66, cha: 64, age: 36, amb: 46, clanName: '二階堂家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 46, totalDeviation: 45 },
+            { name: '上遠野隆秀', location: 26, war: 68, int: 68, cha: 66, age: 35, amb: 48, clanName: '岩城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 48 },
+            { name: '猪狩隆清', location: 26, war: 68, int: 64, cha: 64, age: 36, amb: 48, clanName: '岩城家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '田村顕頼', location: 26, war: 72, int: 78, cha: 70, age: 30, amb: 50, clanName: '田村家', parentName: '田村義顕', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 56, totalDeviation: 55 },
+            { name: '橋本顕徳', location: 26, war: 68, int: 66, cha: 65, age: 26, amb: 48, clanName: '田村家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '氏家直継', location: 26, war: 66, int: 72, cha: 66, age: 38, amb: 54, clanName: '大崎家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 51, totalDeviation: 49 },
+            { name: '黒川晴氏', location: 26, war: 70, int: 68, cha: 68, age: 36, amb: 56, clanName: '大崎家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '柏山明吉', location: 26, war: 68, int: 66, cha: 66, age: 32, amb: 52, clanName: '葛西家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '浜田宗綱', location: 26, war: 68, int: 65, cha: 65, age: 40, amb: 50, clanName: '葛西家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 45, totalDeviation: 47 },
+            { name: '森岡信元', location: 26, war: 70, int: 74, cha: 70, age: 24, amb: 50, clanName: '大浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 52, totalDeviation: 52 },
+            { name: '兼平綱則', location: 26, war: 78, int: 62, cha: 66, age: 26, amb: 50, clanName: '大浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 57, intDeviation: 43, totalDeviation: 49 },
+            { name: '留守景宗', location: 26, war: 68, int: 70, cha: 70, age: 58, amb: 52, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 49, totalDeviation: 50 },
+            { name: '懸田俊宗', location: 26, war: 70, int: 62, cha: 62, age: 40, amb: 60, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 43, totalDeviation: 45 },
+            { name: '安東堯季', location: 27, war: 64, int: 70, cha: 72, age: 55, amb: 50, clanName: '安東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 49, totalDeviation: 49 },
+            { name: '浅利則祐', location: 27, war: 70, int: 66, cha: 66, age: 45, amb: 58, clanName: '安東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 48 },
+            { name: '豊島重村', location: 27, war: 68, int: 66, cha: 66, age: 32, amb: 52, clanName: '安東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '嘉成常清', location: 27, war: 62, int: 70, cha: 66, age: 34, amb: 46, clanName: '安東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 49, totalDeviation: 47 },
+            { name: '氏家定直', location: 27, war: 66, int: 78, cha: 74, age: 38, amb: 48, clanName: '最上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 56, totalDeviation: 54 },
+            { name: '氏家守棟', location: 27, war: 68, int: 84, cha: 78, age: 16, amb: 52, clanName: '最上家', parentName: '氏家定直', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 60, totalDeviation: 58 },
+            { name: '天童頼貞', location: 27, war: 70, int: 66, cha: 68, age: 30, amb: 58, clanName: '最上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 49 },
+            { name: '白鳥長久', location: 27, war: 72, int: 74, cha: 70, age: 28, amb: 62, clanName: '最上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 52, totalDeviation: 53 },
+            { name: '戸沢忠盛', location: 27, war: 66, int: 66, cha: 66, age: 40, amb: 48, clanName: '戸沢家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '本堂忠親', location: 27, war: 68, int: 66, cha: 66, age: 32, amb: 52, clanName: '戸沢家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '戸沢政重', location: 27, war: 64, int: 68, cha: 65, age: 35, amb: 46, clanName: '戸沢家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 48, totalDeviation: 46 },
+            { name: '八柏道為', location: 27, war: 68, int: 80, cha: 72, age: 25, amb: 48, clanName: '小野寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 57, totalDeviation: 55 },
+            { name: '西馬音内茂道', location: 27, war: 68, int: 66, cha: 66, age: 28, amb: 50, clanName: '小野寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '砂越氏維', location: 27, war: 68, int: 68, cha: 66, age: 45, amb: 56, clanName: '大宝寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 48 },
+            { name: '来次時秀', location: 27, war: 72, int: 66, cha: 65, age: 28, amb: 56, clanName: '大宝寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 46, totalDeviation: 48 },
+            { name: '六郷道行', location: 27, war: 66, int: 68, cha: 68, age: 34, amb: 52, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 48 },
+            { name: '厚谷季貞', location: 68, war: 68, int: 68, cha: 66, age: 35, amb: 48, clanName: '蠣崎家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 48 },
+            { name: '長門広益', location: 68, war: 66, int: 70, cha: 66, age: 36, amb: 46, clanName: '蠣崎家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 49, totalDeviation: 48 },
+            { name: '内藤国貞', location: 35, war: 70, int: 68, cha: 68, age: 42, amb: 56, clanName: '波多野家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '波多野秀親', location: 35, war: 66, int: 68, cha: 66, age: 30, amb: 50, clanName: '波多野家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 47 },
+            { name: '荒木氏綱', location: 35, war: 76, int: 64, cha: 64, age: 28, amb: 54, clanName: '波多野家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 56, intDeviation: 44, totalDeviation: 49 },
+            { name: '籾井綱重', location: 35, war: 72, int: 64, cha: 66, age: 32, amb: 50, clanName: '波多野家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 44, totalDeviation: 48 },
+            { name: '延永春信', location: 36, war: 66, int: 68, cha: 66, age: 40, amb: 52, clanName: '一色家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 47 },
+            { name: '石川直経', location: 36, war: 66, int: 66, cha: 65, age: 38, amb: 50, clanName: '一色家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 46 },
+            { name: '一色清長', location: 36, war: 68, int: 66, cha: 66, age: 34, amb: 50, clanName: '一色家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '太田垣輝延', location: 37, war: 70, int: 68, cha: 68, age: 30, amb: 54, clanName: '但馬山名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '田結庄是義', location: 37, war: 70, int: 66, cha: 66, age: 32, amb: 54, clanName: '但馬山名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 48 },
+            { name: '八木豊信', location: 37, war: 68, int: 68, cha: 66, age: 26, amb: 52, clanName: '但馬山名家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 48 },
+            { name: '行松正盛', location: 39, war: 70, int: 70, cha: 68, age: 35, amb: 50, clanName: '尼子家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 49, totalDeviation: 50 },
+            { name: '福山茲正', location: 39, war: 68, int: 66, cha: 65, age: 32, amb: 48, clanName: '尼子家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '南条宗勝', location: 39, war: 72, int: 72, cha: 70, age: 53, amb: 60, clanName: null, parentName: '南条宗皓', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 51, totalDeviation: 52 },
+            { name: '三沢為清', location: 40, war: 72, int: 70, cha: 68, age: 28, amb: 58, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 49, totalDeviation: 51 },
+            { name: '三刀屋久扶', location: 40, war: 70, int: 68, cha: 68, age: 23, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '下瀬頼定', location: 41, war: 72, int: 70, cha: 68, age: 32, amb: 48, clanName: '吉見家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 49, totalDeviation: 51 },
+            { name: '上領頼規', location: 41, war: 68, int: 68, cha: 68, age: 35, amb: 48, clanName: '吉見家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 49 },
+            { name: '波多野滋信', location: 41, war: 64, int: 68, cha: 66, age: 38, amb: 46, clanName: '吉見家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 48, totalDeviation: 47 },
+            { name: '大谷実繁', location: 41, war: 66, int: 70, cha: 66, age: 36, amb: 46, clanName: '益田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 49, totalDeviation: 48 },
+            { name: '増野矩重', location: 41, war: 64, int: 68, cha: 66, age: 34, amb: 46, clanName: '益田家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 48, totalDeviation: 47 },
+            { name: '福屋隆兼', location: 41, war: 70, int: 66, cha: 66, age: 36, amb: 58, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 48 },
+            { name: '隠岐清政', location: 42, war: 66, int: 64, cha: 64, age: 30, amb: 54, clanName: '隠岐家', parentName: '隠岐豊清', status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 51, intDeviation: 44, totalDeviation: 45 },
+            { name: '金田弘久', location: 44, war: 66, int: 68, cha: 66, age: 35, amb: 48, clanName: '三浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 47 },
+            { name: '牧清冬', location: 44, war: 68, int: 64, cha: 65, age: 22, amb: 48, clanName: '三浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '亀井秀綱', location: 44, war: 62, int: 72, cha: 66, age: 58, amb: 50, clanName: '尼子家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 51, totalDeviation: 47 },
+            { name: '草刈衡継', location: 44, war: 72, int: 68, cha: 66, age: 34, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 48, totalDeviation: 49 },
+            { name: '石川久智', location: 46, war: 68, int: 68, cha: 68, age: 34, amb: 52, clanName: '庄家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 49 },
+            { name: '植木秀長', location: 46, war: 68, int: 66, cha: 66, age: 32, amb: 52, clanName: '庄家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '三村親成', location: 46, war: 66, int: 74, cha: 70, age: 26, amb: 50, clanName: '三村家', parentName: '三村宗親', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 52, totalDeviation: 51 },
+            { name: '禰屋親光', location: 46, war: 70, int: 64, cha: 64, age: 28, amb: 48, clanName: '三村家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 44, totalDeviation: 47 },
+            { name: '祝亮俊', location: 47, war: 66, int: 68, cha: 66, age: 36, amb: 48, clanName: '三吉家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 47 },
+            { name: '平賀広相', location: 47, war: 70, int: 68, cha: 68, age: 22, amb: 54, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '山内隆通', location: 47, war: 70, int: 72, cha: 72, age: 20, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 51, totalDeviation: 52 },
+            { name: '冷泉隆豊', location: 49, war: 80, int: 76, cha: 78, age: 37, amb: 45, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 58, intDeviation: 54, totalDeviation: 60 },
+            { name: '相良武任', location: 49, war: 38, int: 82, cha: 74, age: 52, amb: 50, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.CULTURE], warDeviation: 38, intDeviation: 59, totalDeviation: 45 },
+            { name: '問田隆盛', location: 49, war: 64, int: 68, cha: 68, age: 32, amb: 50, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 48, totalDeviation: 47 },
+            { name: '青景隆著', location: 49, war: 58, int: 74, cha: 68, age: 40, amb: 48, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 48, intDeviation: 52, totalDeviation: 47 },
+            { name: '吉田興種', location: 50, war: 62, int: 70, cha: 68, age: 45, amb: 46, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 49, totalDeviation: 47 },
+            { name: '貫隆仲', location: 50, war: 68, int: 68, cha: 66, age: 38, amb: 48, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 48, totalDeviation: 48 },
+            { name: '岡吉正', location: 51, war: 74, int: 66, cha: 66, age: 28, amb: 54, clanName: '雑賀衆', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 46, totalDeviation: 49 },
+            { name: '湊高秀', location: 51, war: 68, int: 68, cha: 66, age: 35, amb: 52, clanName: '雑賀衆', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 48, totalDeviation: 48 },
+            { name: '泉識坊快厳', location: 51, war: 68, int: 72, cha: 68, age: 42, amb: 50, clanName: '根来衆', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.MONK], warDeviation: 52, intDeviation: 51, totalDeviation: 50 },
+            { name: '岩室坊勢祐', location: 51, war: 70, int: 66, cha: 64, age: 36, amb: 50, clanName: '根来衆', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.MONK], warDeviation: 53, intDeviation: 46, totalDeviation: 47 },
+            { name: '玉置直和', location: 51, war: 68, int: 66, cha: 66, age: 30, amb: 54, clanName: '河内畠山家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '安宅清康', location: 52, war: 68, int: 64, cha: 65, age: 20, amb: 50, clanName: '三好家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '野口長宗', location: 52, war: 68, int: 66, cha: 66, age: 30, amb: 52, clanName: '三好家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '菅達長', location: 52, war: 74, int: 64, cha: 64, age: 25, amb: 56, clanName: '三好家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 55, intDeviation: 44, totalDeviation: 48 },
+            { name: '一宮成助', location: 53, war: 70, int: 68, cha: 66, age: 28, amb: 58, clanName: '阿波細川家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '海部友光', location: 53, war: 68, int: 66, cha: 66, age: 30, amb: 52, clanName: '阿波細川家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '大西頼武', location: 53, war: 68, int: 66, cha: 66, age: 35, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '安富盛方', location: 54, war: 68, int: 70, cha: 68, age: 35, amb: 52, clanName: '十河家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 49, totalDeviation: 49 },
+            { name: '寒川元政', location: 54, war: 66, int: 68, cha: 68, age: 42, amb: 50, clanName: '十河家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 48, totalDeviation: 48 },
+            { name: '神内景之', location: 54, war: 68, int: 66, cha: 65, age: 34, amb: 48, clanName: '十河家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '香川景則', location: 54, war: 66, int: 64, cha: 65, age: 28, amb: 48, clanName: '香川家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 46 },
+            { name: '奈良元政', location: 54, war: 66, int: 66, cha: 66, age: 32, amb: 52, clanName: '香川家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '土居清宗', location: 55, war: 74, int: 78, cha: 76, age: 67, amb: 46, clanName: '西園寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 56, totalDeviation: 57 },
+            { name: '法華津前延', location: 55, war: 70, int: 68, cha: 68, age: 26, amb: 54, clanName: '西園寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '津島通顕', location: 55, war: 66, int: 66, cha: 66, age: 32, amb: 50, clanName: '西園寺家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '大野利直', location: 55, war: 70, int: 66, cha: 66, age: 35, amb: 56, clanName: '伊予宇都宮家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 48 },
+            { name: '菅田直之', location: 55, war: 76, int: 66, cha: 66, age: 25, amb: 52, clanName: '伊予宇都宮家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 56, intDeviation: 46, totalDeviation: 50 },
+            { name: '村上吉継', location: 55, war: 72, int: 68, cha: 66, age: 28, amb: 52, clanName: '能島村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 54, intDeviation: 48, totalDeviation: 49 },
+            { name: '村上隆重', location: 55, war: 68, int: 70, cha: 68, age: 34, amb: 48, clanName: '能島村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 49, totalDeviation: 49 },
+            { name: '島吉利', location: 55, war: 74, int: 70, cha: 66, age: 24, amb: 52, clanName: '能島村上家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 55, intDeviation: 49, totalDeviation: 51 },
+            { name: '平岡房実', location: 55, war: 70, int: 74, cha: 72, age: 37, amb: 48, clanName: '河野家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 52, totalDeviation: 53 },
+            { name: '本山茂辰', location: 56, war: 74, int: 66, cha: 66, age: 25, amb: 64, clanName: '本山家', parentName: '本山茂宗', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 46, totalDeviation: 49 },
+            { name: '本山茂直', location: 56, war: 66, int: 66, cha: 65, age: 34, amb: 50, clanName: '本山家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 46 },
+            { name: '大平元国', location: 56, war: 64, int: 64, cha: 65, age: 38, amb: 50, clanName: '本山家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 44, totalDeviation: 45 },
+            { name: '安芸実親', location: 56, war: 66, int: 66, cha: 66, age: 36, amb: 48, clanName: '安芸家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '有沢元綱', location: 56, war: 70, int: 68, cha: 66, age: 40, amb: 48, clanName: '安芸家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '香宗我部親秀', location: 56, war: 66, int: 72, cha: 72, age: 44, amb: 52, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 51, totalDeviation: 51 },
+            { name: '野仲鎮兼', location: 57, war: 72, int: 66, cha: 66, age: 30, amb: 56, clanName: '城井家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 46, totalDeviation: 49 },
+            { name: '如法寺親並', location: 57, war: 66, int: 70, cha: 68, age: 32, amb: 48, clanName: '城井家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 49, totalDeviation: 49 },
+            { name: '佐田隆居', location: 57, war: 70, int: 74, cha: 70, age: 38, amb: 50, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 52, totalDeviation: 52 },
+            { name: '長野助盛', location: 57, war: 68, int: 66, cha: 66, age: 30, amb: 52, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '秋月晴種', location: 59, war: 70, int: 66, cha: 68, age: 21, amb: 56, clanName: '秋月家', parentName: '秋月文種', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 49 },
+            { name: '内田実久', location: 59, war: 68, int: 76, cha: 72, age: 30, amb: 48, clanName: '秋月家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 54, totalDeviation: 53 },
+            { name: '深江種良', location: 59, war: 66, int: 66, cha: 66, age: 35, amb: 48, clanName: '秋月家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '占部尚安', location: 59, war: 70, int: 70, cha: 68, age: 35, amb: 48, clanName: '宗像家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 53, intDeviation: 49, totalDeviation: 50 },
+            { name: '許斐氏備', location: 59, war: 68, int: 66, cha: 66, age: 28, amb: 50, clanName: '宗像家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '原田隆種', location: 59, war: 72, int: 70, cha: 70, age: 34, amb: 56, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 49, totalDeviation: 52 },
+            { name: '麻生隆守', location: 59, war: 68, int: 66, cha: 66, age: 28, amb: 52, clanName: '大内家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '蒲池鑑広', location: 60, war: 70, int: 72, cha: 72, age: 32, amb: 54, clanName: '蒲池家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 51, totalDeviation: 52 },
+            { name: '西牟田親毎', location: 60, war: 68, int: 66, cha: 66, age: 34, amb: 52, clanName: '蒲池家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '黒木鑑隆', location: 60, war: 68, int: 66, cha: 66, age: 30, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '籠手田安経', location: 61, war: 74, int: 74, cha: 72, age: 34, amb: 48, clanName: '松浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR, ROLE.CHRISTIAN], warDeviation: 55, intDeviation: 52, totalDeviation: 55 },
+            { name: '一部安親', location: 61, war: 70, int: 68, cha: 68, age: 32, amb: 48, clanName: '松浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '志佐純元', location: 61, war: 66, int: 66, cha: 66, age: 35, amb: 50, clanName: '松浦家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 51, intDeviation: 46, totalDeviation: 47 },
+            { name: '朝長純基', location: 61, war: 64, int: 72, cha: 70, age: 35, amb: 48, clanName: '大村家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 51, totalDeviation: 49 },
+            { name: '富永忠直', location: 61, war: 70, int: 64, cha: 65, age: 30, amb: 48, clanName: '大村家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 44, totalDeviation: 47 },
+            { name: '鶴田前', location: 61, war: 68, int: 66, cha: 66, age: 32, amb: 52, clanName: '波多家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '有浦高', location: 61, war: 66, int: 66, cha: 65, age: 30, amb: 48, clanName: '波多家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 51, intDeviation: 46, totalDeviation: 46 },
+            { name: '宇久盛定', location: 61, war: 66, int: 68, cha: 68, age: 38, amb: 54, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 51, intDeviation: 48, totalDeviation: 48 },
+            { name: '深水長智', location: 62, war: 62, int: 84, cha: 80, age: 36, amb: 45, clanName: '相良家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 60, totalDeviation: 57 },
+            { name: '犬童頼安', location: 62, war: 80, int: 70, cha: 70, age: 29, amb: 50, clanName: '相良家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 58, intDeviation: 49, totalDeviation: 55 },
+            { name: '東長兄', location: 62, war: 66, int: 76, cha: 72, age: 36, amb: 46, clanName: '相良家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 54, totalDeviation: 52 },
+            { name: '隈部親永', location: 62, war: 72, int: 74, cha: 70, age: 34, amb: 60, clanName: '阿蘇家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 52, totalDeviation: 53 },
+            { name: '米良重方', location: 63, war: 76, int: 66, cha: 66, age: 35, amb: 50, clanName: '伊東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 56, intDeviation: 46, totalDeviation: 50 },
+            { name: '山田宗昌', location: 63, war: 74, int: 78, cha: 74, age: 33, amb: 48, clanName: '伊東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 56, totalDeviation: 57 },
+            { name: '落合兼朝', location: 63, war: 68, int: 72, cha: 70, age: 38, amb: 48, clanName: '伊東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 51, totalDeviation: 51 },
+            { name: '川崎祐長', location: 63, war: 64, int: 72, cha: 68, age: 34, amb: 46, clanName: '伊東家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 51, totalDeviation: 49 },
+            { name: '北原兼守', location: 63, war: 66, int: 64, cha: 66, age: 20, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 46 },
+            { name: '禰寝清年', location: 64, war: 70, int: 70, cha: 70, age: 42, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 53, intDeviation: 49, totalDeviation: 51 },
+            { name: '禰寝重長', location: 64, war: 74, int: 72, cha: 70, age: 14, amb: 58, clanName: null, parentName: '禰寝清年', status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 55, intDeviation: 51, totalDeviation: 53 },
+            { name: '入来院重嗣', location: 65, war: 72, int: 70, cha: 68, age: 28, amb: 60, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 49, totalDeviation: 51 },
+            { name: '佐須盛円', location: 67, war: 68, int: 74, cha: 70, age: 38, amb: 48, clanName: '宗家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 52, intDeviation: 52, totalDeviation: 52 },
+            { name: '仁位盛家', location: 67, war: 66, int: 68, cha: 68, age: 36, amb: 48, clanName: '宗家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.SAILOR], warDeviation: 51, intDeviation: 48, totalDeviation: 48 },
+            { name: '萱振賢継', location: 2, war: 64, int: 70, cha: 68, age: 40, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI, ROLE.MONK], warDeviation: 50, intDeviation: 49, totalDeviation: 48 },
+            { name: '関盛信', location: 6, war: 70, int: 68, cha: 68, age: 22, amb: 60, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '神戸具盛', location: 6, war: 68, int: 66, cha: 68, age: 26, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 48 },
+            { name: '安西実元', location: 16, war: 66, int: 62, cha: 64, age: 32, amb: 50, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 43, totalDeviation: 44 },
+            { name: '国分胤憲', location: 18, war: 68, int: 64, cha: 65, age: 34, amb: 54, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '朽木稙綱', location: 20, war: 66, int: 74, cha: 74, age: 46, amb: 48, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 52, totalDeviation: 52 },
+            { name: '朽木元綱', location: 20, war: 68, int: 72, cha: 72, age: 1, amb: 52, clanName: null, parentName: '朽木稙綱', status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 51, totalDeviation: 52 },
+            { name: '那波宗俊', location: 24, war: 68, int: 64, cha: 64, age: 35, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 44, totalDeviation: 46 },
+            { name: '本郷信富', location: 28, war: 62, int: 72, cha: 70, age: 19, amb: 46, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 50, intDeviation: 51, totalDeviation: 49 },
+            { name: '得田続長', location: 31, war: 66, int: 64, cha: 64, age: 32, amb: 50, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 45 },
+            { name: '唐人親広', location: 32, war: 70, int: 66, cha: 64, age: 22, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 46, totalDeviation: 47 },
+            { name: '本庄実乃', location: 33, war: 72, int: 82, cha: 76, age: 37, amb: 42, clanName: '長尾家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 59, totalDeviation: 58 },
+            { name: '大川忠秀', location: 33, war: 68, int: 62, cha: 64, age: 32, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 43, totalDeviation: 45 },
+            { name: '宇津頼重', location: 35, war: 66, int: 64, cha: 62, age: 30, amb: 58, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 51, intDeviation: 44, totalDeviation: 44 },
+            { name: '吉岡定勝', location: 38, war: 72, int: 68, cha: 66, age: 25, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 54, intDeviation: 48, totalDeviation: 49 },
+            { name: '別所重棟', location: 43, war: 68, int: 74, cha: 70, age: 21, amb: 52, clanName: '別所家', parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 52, totalDeviation: 52 },
+            { name: '宇野政頼', location: 43, war: 68, int: 66, cha: 66, age: 30, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 46, totalDeviation: 47 },
+            { name: '細川通董', location: 46, war: 68, int: 70, cha: 72, age: 15, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 52, intDeviation: 49, totalDeviation: 51 },
+            { name: '天野隆重', location: 48, war: 78, int: 78, cha: 74, age: 47, amb: 46, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 57, intDeviation: 56, totalDeviation: 58 },
+            { name: '羽床資載', location: 54, war: 70, int: 68, cha: 68, age: 36, amb: 52, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 48, totalDeviation: 49 },
+            { name: '金子元成', location: 55, war: 74, int: 66, cha: 68, age: 25, amb: 50, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 55, intDeviation: 46, totalDeviation: 50 },
+            { name: '佐伯惟教', location: 58, war: 76, int: 70, cha: 68, age: 21, amb: 58, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 56, intDeviation: 49, totalDeviation: 52 },
+            { name: '城親冬', location: 62, war: 70, int: 72, cha: 70, age: 35, amb: 56, clanName: null, parentName: null, status: 'alive', roles: [ROLE.SAMURAI], warDeviation: 53, intDeviation: 51, totalDeviation: 52 }
 ];
         // --- Legacy POJO Wrappers (delegate to Entity/World methods) ---
         // These accept raw busho POJOs for backward compatibility.
@@ -5982,24 +6231,22 @@ const OFFICERS = [
                 this.initializeRelations();
             }
 
-            /** Assign initial troops to adult combatant commanders in a province, drawing from prov.bushi without distorting nomin/population */
+            /** Assign initial troops to adult combatant commanders per-Estate proportional to Estate population, preserving exact province & estate population invariants */
             _assignTroops(provinceId, population) {
                 const prov = world.provinces[provinceId];
                 if (!prov) return;
 
-                let commanders = provinceRepository.byId(provinceId).commanders.filter(c => c.age >= 15 && c.isCombatant);
-                if (commanders.length === 0) return;
+                const pWrap = provinceRepository.byId(provinceId);
+                const ests = pWrap.estates;
+                let allCmdrs = pWrap.commanders.filter(c => c.age >= 15 && c.isCombatant);
+                if (ests.length === 0 || (allCmdrs.length === 0 && !pWrap.commanders.some(c => c.isDaimyo))) return;
 
                 const ratio = PROVINCES[provinceId]?.soldierRatio !== undefined ? PROVINCES[provinceId].soldierRatio : 0.03;
                 let basePop = population || prov.population;
                 let total = Math.floor(basePop * ratio);
-                let per = Math.floor(total / commanders.length);
-                let remainder = total % commanders.length;
 
-                commanders.forEach((c, i) => {
-                    let soldiers = per + (i < remainder ? 1 : 0);
+                const assignUnitComp = (c, soldiers) => {
                     c.soldiers = soldiers;
-
                     let r = Math.random();
                     if (r < 0.6) {
                         c.troops = { peasant: 0, inf: soldiers, cav: 0, gun: 0, bow: 0 };
@@ -6010,29 +6257,44 @@ const OFFICERS = [
                         let inf = Math.floor(soldiers / 2);
                         c.troops = { peasant: 0, inf, cav: 0, gun: soldiers - inf, bow: 0 };
                     }
+                };
+
+                const sumEstPop = Math.max(1, ests.reduce((s, e) => s + e.population, 0));
+                const allocs = ests.map(est => {
+                    const eCmdrsAll = pWrap.clanCommanders(est.clanId);
+                    let eCmdrs = eCmdrsAll.filter(c => c.age >= 15 && c.isCombatant);
+                    if (eCmdrs.length === 0 && eCmdrsAll.length > 0) eCmdrs = [eCmdrsAll[0]];
+                    const share = est.population / sumEstPop;
+                    return { est, eCmdrs, share, estTotal: eCmdrs.length > 0 ? Math.floor(total * share) : 0 };
                 });
 
-                // 武士＝兵(soldiers)統一 ＆ Estate単位人口: 各武将の所属大名Estateの在方人口(nomin)から引き当て、過不足があれば同国内Estateで吸収して総人口を完全維持
-                const pWrap = provinceRepository.byId(provinceId);
+                const validAllocs = allocs.filter(a => a.eCmdrs.length > 0);
+                if (validAllocs.length > 0) {
+                    validAllocs.sort((a, b) => b.share - a.share);
+                    const remTotal = total - validAllocs.reduce((s, a) => s + a.estTotal, 0);
+                    validAllocs[0].estTotal += remTotal;
+                }
+
                 let spillover = 0;
-                commanders.forEach(c => {
-                    const sCnt = c.soldiers || 0;
-                    if (sCnt <= 0) return;
-                    const est = pWrap.estate(c.clanId);
-                    if (est && est.nomin >= sCnt) {
-                        est.nomin -= sCnt;
-                    } else if (est) {
-                        spillover += (sCnt - est.nomin);
-                        est.nomin = 0;
+                validAllocs.forEach(({ est, eCmdrs, estTotal }) => {
+                    let per = Math.floor(estTotal / eCmdrs.length);
+                    let rem = estTotal % eCmdrs.length;
+                    eCmdrs.forEach((c, idx) => {
+                        assignUnitComp(c, per + (idx < rem ? 1 : 0));
+                    });
+                    if (est.nomin >= estTotal) {
+                        est.nomin -= estTotal;
                     } else {
-                        spillover += sCnt;
+                        spillover += (estTotal - est.nomin);
+                        est.nomin = 0;
                     }
                 });
+
                 if (spillover > 0) {
-                    const ests = pWrap.estates.sort((a, b) => b.nomin - a.nomin);
-                    for (let k = 0; k < ests.length && spillover > 0; k++) {
-                        const take = Math.min(ests[k].nomin, spillover);
-                        ests[k].nomin -= take;
+                    const sortedEsts = pWrap.estates.sort((a, b) => b.nomin - a.nomin);
+                    for (let k = 0; k < sortedEsts.length && spillover > 0; k++) {
+                        const take = Math.min(sortedEsts[k].nomin, spillover);
+                        sortedEsts[k].nomin -= take;
                         spillover -= take;
                     }
                 }
@@ -11772,12 +12034,15 @@ const OFFICERS = [
                     }
                 }
                 else if (cmd === 'search') {
-                    if ((est?.gold || 0) < CONFIG.ACTION_COST.SEARCH) {
+                    const hasHiddenBusho = p && officerRepository.byProvince(p.id).some(c => c.age >= 15 && !c.isDiscovered);
+                    if (!hasHiddenBusho) {
+                        html = `<div class="action-desc" style="color:#aaa;">現在この国に見出せる未発見の在野人材はいません</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
+                    } else if ((est?.gold || 0) < CONFIG.ACTION_COST.SEARCH) {
                         html = `<div class="action-desc" style="color:#e74c3c">資金不足 (必要: 金${CONFIG.ACTION_COST.SEARCH})</div><div style="text-align:right"><button class="confirm-btn" disabled>尋出</button></div>`;
                     } else {
                         html = `
                             <div class="action-desc">尋出 (金${CONFIG.ACTION_COST.SEARCH})</div>
-                            <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">未発見の武将を探します。（成功率は知略依存）</div>
+                            <div style="font-size:0.9em; margin-bottom:10px; color:#ccc;">未発見の在野武将を探します。（成功率は知略依存）</div>
                             <input type="hidden" class="amount-slider" value="10">
                             <div style="text-align:right"><button class="confirm-btn" data-action="execute">実行</button></div>
                         `;
