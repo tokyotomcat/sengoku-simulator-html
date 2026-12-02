@@ -8658,6 +8658,27 @@ const OFFICERS = [
                 return false;
             }
 
+            /** @returns {Clan} Topmost overlord clan in the vassal hierarchy (returns self if independent; cycle-safe) */
+            get rootOverlord() {
+                let current = this;
+                const visited = new Set([this.id]);
+                while (current && current.data) {
+                    const parentId = current.data.parentClanId;
+                    if (parentId == null || visited.has(parentId)) break;
+                    const parent = world.clans[parentId] ? clanRepository.byId(parentId) : null;
+                    if (!parent || !parent.data) break;
+                    visited.add(parent.id);
+                    current = parent;
+                }
+                return current;
+            }
+
+            /** @returns {number|null} Root overlord clan ID for a given clanId */
+            static rootOverlordIdOf(clanId) {
+                if (clanId == null || !world.clans[clanId]) return clanId ?? null;
+                return clanRepository.byId(clanId).rootOverlord.id;
+            }
+
             // --- Methods ---
 
             static MULTI_CHAR_SURNAMES = [
@@ -14629,6 +14650,78 @@ const OFFICERS = [
                 }
             }
 
+            /**
+             * Evaluate defeat and nationwide unification across ALL Estates via rootOverlord convergence.
+             * Handles: (1) Player defeat, (2) Direct or vassal unification by Player,
+             * (3) Unification by Player's overlord while Player survives as a vassal, (4) Spectator unification.
+             */
+            checkGameEnd() {
+                if (this.model.gameOver) return true;
+
+                if (PLAYER_ID !== -1) {
+                    const playerEstates = estateRepository.byClan(PLAYER_ID);
+                    if (playerEstates.length === 0) {
+                        this.model.gameOver = true;
+                        this.syncSpectatorUI();
+                        log('💀 当家はすべての所領を失い、滅亡しました…（ゲームオーバー）', 'danger');
+                        alert('ゲームオーバー');
+                        return true;
+                    }
+                }
+
+                const allProvs = provinceRepository.all;
+                if (allProvs.length === 0 || allProvs.some(p => p.estates.length === 0)) {
+                    return false;
+                }
+
+                const allEstates = estateRepository.all;
+                if (allEstates.length === 0) return false;
+
+                const rootIds = new Set();
+                const ownerClanIds = new Set();
+                for (let i = 0; i < allEstates.length; i++) {
+                    const cid = allEstates[i].clanId;
+                    if (cid == null) return false;
+                    ownerClanIds.add(cid);
+                    rootIds.add(Clan.rootOverlordIdOf(cid));
+                    if (rootIds.size > 1) return false;
+                }
+
+                if (rootIds.size !== 1) return false;
+
+                const unifierId = [...rootIds][0];
+                const unifierName = (world.clans[unifierId] && clanRepository.byId(unifierId)?.name) || '不明';
+                const vassalCount = [...ownerClanIds].filter(cid => cid !== unifierId).length;
+
+                this.model.gameOver = true;
+                this.autoSpectateRunning = false;
+                this.syncSpectatorUI();
+
+                if (PLAYER_ID !== -1) {
+                    if (unifierId === PLAYER_ID) {
+                        if (vassalCount === 0) {
+                            log('🏯【天下統一】当家が全国の全所領を直轄制圧し、天下統一を成し遂げました！', 'success');
+                            alert('天下統一！');
+                        } else {
+                            log(`🏯【天下統一】全国の全大名（従属${vassalCount}家）が当家の傘下に服属し、天下統一を成し遂げました！`, 'success');
+                            alert(`天下統一！ 全大名（従属${vassalCount}家）が当家に服属し、天下が平定されました！`);
+                        }
+                    } else {
+                        log(`🏯【天下統一・終結】最高宗主・${unifierName}のもとに全大名が服属し、天下統一が成し遂げられました（当家は${unifierName}傘下の従属大名として存続）。`, 'warning');
+                        alert(`天下統一！ 最高宗主・${unifierName}のもとに全大名が服属し、戦国の世が終結しました。（当家は${unifierName}の従属大名として存続）`);
+                    }
+                } else {
+                    if (vassalCount === 0) {
+                        log(`🏯【天下統一】${unifierName}が全国の全所領を制圧し、天下統一を達成しました！`, 'success');
+                        alert(`天下統一！ 勝者: ${unifierName}`);
+                    } else {
+                        log(`🏯【天下統一】最高宗主・${unifierName}のもとに全勢力（従属${vassalCount}家）が服属し、天下統一を達成しました！`, 'success');
+                        alert(`天下統一！ 勝者: ${unifierName}（従属${vassalCount}家を含む全国平定）`);
+                    }
+                }
+                return true;
+            }
+
             processSeasonalEvents() {
                 let m = this.model.month;
                 eventService.processTyphoon(m);
@@ -14748,19 +14841,7 @@ const OFFICERS = [
                 // Population Growth (independent of economy)
                 provinceRepository.all.forEach(p => p.calculatePopulationGrowth());
 
-                if (PLAYER_ID !== -1) {
-                    const pCount = provinceRepository.byClan(PLAYER_ID).length;
-                    if (pCount === 0) { this.model.gameOver = true; alert("ゲームオーバー"); }
-                    else if (pCount === provinceRepository.count) { this.model.gameOver = true; alert("天下統一！"); }
-                } else {
-                    const uniqueClanIds = new Set(provinceRepository.all.map(p => p.clanId));
-                    if (uniqueClanIds.size === 1) {
-                        this.model.gameOver = true;
-                        this.autoSpectateRunning = false;
-                        let winner = clanRepository.byId([...uniqueClanIds][0]).name;
-                        alert(`天下統一！ 勝者: ${winner} `);
-                    }
-                }
+                this.checkGameEnd();
                 this.mapView.render();
 
                 if (uiState.currentProvince) {
@@ -17101,6 +17182,7 @@ const OFFICERS = [
                             let myDaimyo = Clan.daimyoOf(toClan);
                             let theirDaimyo = Clan.daimyoOf(fromFaction);
                             if (myDaimyo && theirDaimyo) officerRepository.byId(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_GIFT);
+                            if (typeof turnController !== 'undefined') turnController.checkGameEnd();
                         }
                     } else {
                         log(`[臣従拒否] ${clanRepository.byId(fromFaction).name} に臣従を拒否されました。`, 'warning');
