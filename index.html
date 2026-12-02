@@ -4607,10 +4607,11 @@ const OFFICERS = [
 
                     let prov = estate.province;
                     let adjIds = PROVINCES[prov.id]?.adj || [];
+                    const myAllies = allianceService.getAlliesOf(estate.clanId);
                     let isFrontline = adjIds.some(nid => {
                         let neighbor = provinceRepository.byId(nid);
-                        return neighbor && neighbor.clanId !== estate.clanId && !prov.allies.includes(neighbor.clanId);
-                    }) || prov.estates.some(re => re.clanId !== estate.clanId && !prov.allies.includes(re.clanId));
+                        return neighbor && neighbor.clanId !== estate.clanId && !myAllies.includes(neighbor.clanId);
+                    }) || prov.estates.some(re => re.clanId !== estate.clanId && !myAllies.includes(re.clanId));
 
                     let dropRate = isFrontline ? 2.0 : 1.0;
                     let moraleDrop = shortage * dropRate;
@@ -5345,7 +5346,6 @@ const OFFICERS = [
                         shogyoHaakuRitsu: parentEstate?.shogyoHaakuRitsu
                     });
                 }
-                (model?.allianceService || allianceService).form(newClanId, playerClanId, 9999, 99999);
                 let playerDaimyo = Clan.daimyoOf(playerClanId);
                 if (playerDaimyo) officerRepository.byId(playerDaimyo.uid).modRelation(busho.uid, CONFIG.DIPLOMACY.REL_REWARD);
                 return { bushoName: busho.name, movedSubs };
@@ -5428,7 +5428,6 @@ const OFFICERS = [
                     }
                 });
                 p.conquerEstateFrom(vassalClanId, playerClanId);
-                if (!p.allies.includes(vassalClanId)) p.allies.push(vassalClanId);
                 let vassalDaimyo = Clan.daimyoOf(vassalClanId); let playerDaimyo = Clan.daimyoOf(playerClanId);
                 if (vassalDaimyo && playerDaimyo) officerRepository.byId(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_CONFISCATE);
                 return { provName: p.name, vassalName: clanRepository.byId(vassalClanId).name, movedNames };
@@ -5448,7 +5447,7 @@ const OFFICERS = [
                         if (daimyoProv) b.location = daimyoProv.id;
                     }
                 });
-                allianceService.dissolve(vassalClanId, playerClanId);
+                allianceService.dissolveAllForClan(vassalClanId);
                 if (vassalDaimyo && playerDaimyo) officerRepository.byId(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_DEMOTE);
                 let vName = clanRepository.byId(vassalClanId)?.name || '?\u5bb6';
                 // Preserve any remaining non-empty estates before removing clan
@@ -5475,7 +5474,6 @@ const OFFICERS = [
                 let movedNames = [];
                 provinceRepository.byId(provinceId).commanders.forEach(c => { if (c.clanId === playerClanId) { officerService.move(c, nearestOwn.id); movedNames.push(c.name); } });
                 p.conquerEstateFrom(playerClanId, vassalClanId);
-                if (!p.allies.includes(playerClanId)) p.allies.push(playerClanId);
                 let vassalDaimyo = Clan.daimyoOf(vassalClanId);
                 if (vassalDaimyo) { let playerDaimyo = Clan.daimyoOf(playerClanId); if (playerDaimyo) officerRepository.byId(playerDaimyo.uid).modRelation(vassalDaimyo.uid, CONFIG.DIPLOMACY.REL_LAND_GRANT); }
                 return { provName: p.name, vassalName: clanRepository.byId(vassalClanId).name, movedNames, nearestProvName: nearestOwn.name };
@@ -6087,7 +6085,6 @@ const OFFICERS = [
                         maxCho: initMaxCho,
                         tanshu: hist.tanshu,
                         coeff: hist.coeff,
-                        allies: [],
                         facilities: provFacilities
                     });
 
@@ -6206,7 +6203,8 @@ const OFFICERS = [
                     prov.data.population = prov.population;
                 });
 
-                // Pass 5: Set up initial alliances from CLANS relations
+                // Pass 5: Set up initial equal alliances between independent clans from CLANS relations
+                // (Vassal-overlord, sibling-vassal, and rear-vassal relations are derived dynamically via Clan.rootOverlord)
                 const alliancePairs = new Set();
                 CLANS.forEach(clanDef => {
                     if (!clanDef.relations) return;
@@ -6216,14 +6214,11 @@ const OFFICERS = [
                         if (rel.type !== 'alliance') return;
                         let targetId = clanNameToId[rel.target];
                         if (targetId === undefined) return;
+                        if (clanRepository.byId(myId)?.isVassal || clanRepository.byId(targetId)?.isVassal) return;
                         let key = Math.min(myId, targetId) + ',' + Math.max(myId, targetId);
                         if (alliancePairs.has(key)) return;
                         alliancePairs.add(key);
                         world.alliances.push({ f1: myId, f2: targetId });
-                        provinceRepository.all.forEach(p => {
-                            if (p.clanId === myId && !p.allies.includes(targetId)) p.allies.push(targetId);
-                            if (p.clanId === targetId && !p.allies.includes(myId)) p.allies.push(myId);
-                        });
                     });
                 });
 
@@ -6631,11 +6626,24 @@ const OFFICERS = [
                             ests[0].chomin += (legacyChomin - ests.reduce((s, e) => s + e.chomin, 0));
                             ests[0].maxCho += (legacyMaxCho - ests.reduce((s, e) => s + e.maxCho, 0));
                         }
+                        if (Array.isArray(rawP.allies) && pObj.clanId != null) {
+                            rawP.allies.forEach(aid => {
+                                if (aid != null && world.clans[aid]) allianceService.form(pObj.clanId, aid);
+                            });
+                        }
+                        delete rawP.allies;
                         delete rawP.bushi;
                         delete rawP.nomin;
                         delete rawP.chomin;
                         pObj.ensureEconomyStocksInitialized(curM);
                         pObj.data.population = pObj.population;
+                    });
+
+                    // Normalize diplomatic sovereignty: vassal clans delegate diplomacy to their rootOverlord
+                    clanRepository.all.forEach(c => {
+                        if (c.isVassal) {
+                            allianceService.dissolveAllForClan(c.id);
+                        }
                     });
 
                     // pendingBattles are normalized (preserve both regular battles and Ikki battles)
@@ -7045,11 +7053,6 @@ const OFFICERS = [
             get maxCommerce() {
                 return this.maxChomin;
             }
-
-            /** @returns {Array<number>} Allied clan IDs */
-            get allies() { return this.data.allies; }
-            /** @param {Array<number>} val */
-            set allies(val) { this.data.allies = val; }
 
             /** @returns {Array<number>} Adjacent province IDs */
             get adjacentIds() { let s = this.static; return s ? s.adj : []; }
@@ -8897,12 +8900,8 @@ const OFFICERS = [
                     o.masterUid = null;
                     o.isDaimyo = false;
                 });
-                // Clean up allies references across all provinces
-                provinceRepository.all.forEach(p => {
-                    if (p.data.allies) {
-                        p.data.allies = p.data.allies.filter(id => id !== this.id);
-                    }
-                });
+                // Clean up all alliances involving this clan
+                allianceService.dissolveAllForClan(this.id);
                 // Preserve population, land, and stocks of any remaining estates on clan dissolution
                 estateRepository.byClan(this.id).forEach(de => {
                     const p = de.province;
@@ -10019,6 +10018,7 @@ const OFFICERS = [
 
             /** @returns {Alliance|null} Find alliance between two clans */
             findBetween(clanId1, clanId2) {
+                if (clanId1 == null || clanId2 == null) return null;
                 const data = (_world.alliances || []).find(a =>
                     (a.f1 == clanId1 && a.f2 == clanId2) || (a.f1 == clanId2 && a.f2 == clanId1)
                 );
@@ -10027,6 +10027,7 @@ const OFFICERS = [
 
             /** @returns {Alliance[]} All alliances involving a clan */
             findByClan(clanId) {
+                if (clanId == null) return [];
                 return (_world.alliances || []).filter(a => a.f1 == clanId || a.f2 == clanId).map(d => new Alliance(d));
             }
 
@@ -10036,11 +10037,17 @@ const OFFICERS = [
             }
 
             delete(clanId1, clanId2) {
+                if (clanId1 == null || clanId2 == null) return;
                 if (_world.alliances) {
                     _world.alliances = _world.alliances.filter(a =>
                         !((a.f1 == clanId1 && a.f2 == clanId2) || (a.f1 == clanId2 && a.f2 == clanId1))
                     );
                 }
+            }
+
+            deleteByClan(clanId) {
+                if (clanId == null || !_world.alliances) return;
+                _world.alliances = _world.alliances.filter(a => a.f1 != clanId && a.f2 != clanId);
             }
         }
 
@@ -10217,17 +10224,17 @@ const OFFICERS = [
         class AllianceService {
 
             form(clanId1, clanId2, duration, expires) {
-                if (this.exists(clanId1, clanId2)) return;
-                const data = { f1: clanId1, f2: clanId2 };
+                if (clanId1 == null || clanId2 == null || clanId1 == clanId2) return;
+                const c1 = clanRepository.byId(Number(clanId1));
+                const c2 = clanRepository.byId(Number(clanId2));
+                // Diplomatic sovereignty belongs strictly to independent (root overlord) clans
+                if (!c1 || !c2 || c1.isVassal || c2.isVassal) return;
+                if (this.exists(c1.id, c2.id)) return;
+                const data = { f1: c1.id, f2: c2.id };
                 if (duration != null) data.duration = duration;
                 if (expires != null) data.expires = expires;
                 const alliance = new Alliance(data);
                 allianceRepository.save(alliance);
-                // Update province allies arrays
-                provinceRepository.all.forEach(p => {
-                    if (p.clanId === clanId1 && !p.allies.includes(clanId2)) p.data.allies.push(clanId2);
-                    if (p.clanId === clanId2 && !p.allies.includes(clanId1)) p.data.allies.push(clanId1);
-                });
             }
 
             /** Expire alliances past their duration. Returns expired Alliance entities. */
@@ -10240,22 +10247,71 @@ const OFFICERS = [
 
             dissolve(clanId1, clanId2) {
                 allianceRepository.delete(clanId1, clanId2);
-                provinceRepository.all.forEach(p => {
-                    if (p.clanId === clanId1) p.allies = p.allies.filter(id => id !== clanId2);
-                    if (p.clanId === clanId2) p.allies = p.allies.filter(id => id !== clanId1);
-                });
             }
 
-            exists(clanId1, clanId2) { return !!allianceRepository.findBetween(clanId1, clanId2); }
+            dissolveAllForClan(clanId) {
+                allianceRepository.deleteByClan(clanId);
+            }
 
+            /** True iff an explicit alliance treaty exists directly between the two clans in _world.alliances. */
+            exists(clanId1, clanId2) {
+                if (clanId1 == null || clanId2 == null || clanId1 == clanId2) return false;
+                return !!allianceRepository.findBetween(clanId1, clanId2);
+            }
+
+            /** True iff two distinct clans belong to the same vassal hierarchy (overlord, direct vassal, rear vassal, or sibling vassal). */
+            inSameHierarchy(clanId1, clanId2) {
+                if (clanId1 == null || clanId2 == null || clanId1 == clanId2) return false;
+                const id1 = Number(clanId1), id2 = Number(clanId2);
+                if (!_world.clans || !_world.clans[id1] || !_world.clans[id2]) return false;
+                return Clan.rootOverlordIdOf(id1) === Clan.rootOverlordIdOf(id2);
+            }
+
+            /**
+             * Effective military & diplomatic ally check (Pattern B):
+             * True if two clans share the same rootOverlord OR their respective rootOverlords hold an active alliance treaty.
+             */
             isAlly(clanId1, clanId2) {
-                let p1 = provinceRepository.byClan(clanId1)[0];
-                return p1 && p1.allies.includes(clanId2);
+                if (clanId1 == null || clanId2 == null || clanId1 == clanId2) return false;
+                const id1 = Number(clanId1), id2 = Number(clanId2);
+                if (!_world.clans || !_world.clans[id1] || !_world.clans[id2]) return false;
+                const r1 = Clan.rootOverlordIdOf(id1);
+                const r2 = Clan.rootOverlordIdOf(id2);
+                if (r1 === r2) return true;
+                return this.exists(r1, r2) || this.exists(id1, id2);
             }
 
+            /**
+             * Returns all effective allied clan IDs for clanId (exact set matching isAlly(clanId, otherId) === true).
+             */
             getAlliesOf(clanId) {
-                let p = provinceRepository.byClan(clanId)[0];
-                return p ? p.allies || [] : [];
+                if (clanId == null || !_world.clans || !_world.clans[clanId]) return [];
+                const cid = Number(clanId);
+                const myRoot = Clan.rootOverlordIdOf(cid);
+                const alliedRoots = new Set([myRoot]);
+                allianceRepository.findByClan(myRoot).forEach(a => {
+                    const p = Number(a.getPartner(myRoot));
+                    if (!Number.isNaN(p) && _world.clans[p] != null) {
+                        alliedRoots.add(Clan.rootOverlordIdOf(p));
+                    }
+                });
+                const directExtra = new Set();
+                if (cid !== myRoot) {
+                    allianceRepository.findByClan(cid).forEach(a => {
+                        const p = Number(a.getPartner(cid));
+                        if (!Number.isNaN(p) && _world.clans[p] != null) directExtra.add(p);
+                    });
+                }
+                const result = [];
+                for (const otherIdStr of Object.keys(_world.clans)) {
+                    const otherId = Number(otherIdStr);
+                    if (otherId === cid) continue;
+                    const otherRoot = Clan.rootOverlordIdOf(otherId);
+                    if (alliedRoots.has(otherRoot) || directExtra.has(otherId)) {
+                        result.push(otherId);
+                    }
+                }
+                return result;
             }
         }
 
@@ -12430,11 +12486,36 @@ const OFFICERS = [
                 if (!busho || !targetProvince) { this._container.innerHTML = ''; return; }
                 const realTarget = targetProvince.id != null ? provinceRepository.byId(targetProvince.id) : null;
                 const isSharedOwn = realTarget ? realTarget.hasClan(PLAYER_ID) : false;
-                const cidAttr = targetClanId != null ? ` data-target-clan-id="${targetClanId}"` : '';
+                const resolvedClanId = targetClanId != null
+                    ? targetClanId
+                    : ((realTarget && realTarget.clanId !== PLAYER_ID && realTarget.clanId != null)
+                        ? realTarget.clanId
+                        : realTarget?.presentClanIds.find(cid => cid !== PLAYER_ID));
+                const cidAttr = resolvedClanId != null ? ` data-target-clan-id="${resolvedClanId}"` : '';
+                const playerClan = clanRepository.byId(PLAYER_ID);
+                const targetClan = resolvedClanId != null ? clanRepository.byId(resolvedClanId) : null;
+                const playerIsVassal = !!playerClan?.isVassal;
+                const targetIsVassal = !!targetClan?.isVassal;
+                const inSameHouse = resolvedClanId != null && allianceService.inSameHierarchy(PLAYER_ID, resolvedClanId);
+                const alreadyAllied = resolvedClanId != null && allianceService.isAlly(PLAYER_ID, resolvedClanId);
+                const canAlliance = !playerIsVassal && !targetIsVassal && !alreadyAllied;
+                const canVassalize = !playerIsVassal && !targetIsVassal && !inSameHouse;
+                const canBribe = !inSameHouse;
+
+                let statusNote = '';
+                if (inSameHouse) {
+                    statusNote = `<div style="font-size:0.72em; color:#2ecc71; padding:2px 4px; background:#1b2a22;">※同一傘下の味方勢力（同盟・臣従・引抜不可）</div>`;
+                } else if (playerIsVassal) {
+                    statusNote = `<div style="font-size:0.72em; color:#f1c40f; padding:2px 4px; background:#2a2618;">※当家は従属勢力のため同盟・臣従外交は宗主（${playerClan.rootOverlord.name}）に属します</div>`;
+                } else if (targetIsVassal) {
+                    statusNote = `<div style="font-size:0.72em; color:#aaa; padding:2px 4px; background:#252525;">※${targetClan.rootOverlord.name}傘下のため同盟・臣従外交は宗主宛のみ可能</div>`;
+                } else if (alreadyAllied) {
+                    statusNote = `<div style="font-size:0.72em; color:#2ecc71; padding:2px 4px; background:#1b2a22;">※同盟締結中</div>`;
+                }
 
                 let html = `<div style="font-size:0.8em; color:#9b59b6; padding:4px; background:#222; border-bottom:1px solid #333;">
                     🕊️ 外交対象: <b>${targetProvince.name}</b> (${fName})
-                </div><div style="padding:4px;">`;
+                </div>${statusNote}<div style="padding:4px;">`;
 
                 if (busho.acted) {
                     html += '<div style="padding:4px; color:#777; text-align:center; font-size:0.8em;">行動済み</div>';
@@ -12442,14 +12523,14 @@ const OFFICERS = [
                     html += '<div class="cmd-grid">';
                     html += `<div class="cmd-btn" data-diplo-action="gift" data-target-id="${targetProvince.id}"${cidAttr}>
                         <span class="cmd-icon">🎁</span><span class="cmd-label">贈物</span><span class="cmd-cost">金+米</span></div>`;
-                    html += `<div class="cmd-btn" data-diplo-action="bribe" data-target-id="${targetProvince.id}"${cidAttr}>
+                    html += `<div class="cmd-btn${canBribe ? '' : ' disabled'}" data-diplo-action="bribe" data-target-id="${targetProvince.id}"${cidAttr}>
                         <span class="cmd-icon">🤫</span><span class="cmd-label">引抜</span><span class="cmd-cost">金</span></div>`;
-                    html += `<div class="cmd-btn" data-diplo-action="alliance" data-target-id="${targetProvince.id}"${cidAttr}>
+                    html += `<div class="cmd-btn${canAlliance ? '' : ' disabled'}" data-diplo-action="alliance" data-target-id="${targetProvince.id}"${cidAttr}>
                         <span class="cmd-icon">🤝</span><span class="cmd-label">同盟</span><span class="cmd-cost">金${CONFIG.ACTION_COST.ALLIANCE}</span></div>`;
-                    html += `<div class="cmd-btn" data-diplo-action="vassalize" data-target-id="${targetProvince.id}"${cidAttr}>
+                    html += `<div class="cmd-btn${canVassalize ? '' : ' disabled'}" data-diplo-action="vassalize" data-target-id="${targetProvince.id}"${cidAttr}>
                         <span class="cmd-icon">👑</span><span class="cmd-label">臣従</span><span class="cmd-cost">金${CONFIG.ACTION_COST.VASSALIZE}</span></div>`;
 
-                    if (!isSharedOwn) {
+                    if (!isSharedOwn && !alreadyAllied) {
                         if (hasSpy) {
                             html += `<div class="cmd-btn" data-spy-action="recall" data-target-id="${targetProvince.id}">
                                 <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span></div>`;
@@ -12457,6 +12538,9 @@ const OFFICERS = [
                             html += `<div class="cmd-btn" data-spy-action="deploy" data-target-id="${targetProvince.id}">
                                 <span class="cmd-icon">🕵️</span><span class="cmd-label">密偵派遣</span><span class="cmd-cost">金${CONFIG.ACTION_COST.SPY}</span></div>`;
                         }
+                    } else if (!isSharedOwn && hasSpy) {
+                        html += `<div class="cmd-btn" data-spy-action="recall" data-target-id="${targetProvince.id}">
+                            <span class="cmd-icon">📤</span><span class="cmd-label">密偵撤収</span><span class="cmd-cost">-</span></div>`;
                     }
                     html += '</div>';
                 }
@@ -12480,6 +12564,9 @@ const OFFICERS = [
                         vassalTag = ' <span style="font-size:0.7em; color:#9b59b6;">[従属]</span>';
                     } else if (clanRepository.byId(PLAYER_ID)?.isVassalOf(p.clanId)) {
                         vassalTag = ' <span style="font-size:0.7em; color:#f1c40f;">[宗主]</span>';
+                    } else if (allianceService.inSameHierarchy(PLAYER_ID, p.clanId)) {
+                        let rootClan = clanRepository.byId(p.clanId).rootOverlord;
+                        vassalTag = ` <span style="font-size:0.7em; color:#2ecc71;">[同門・${rootClan.name}臣下]</span>`;
                     } else {
                         let overlordClan = clanRepository.byId(p.clanId).overlord;
                         if (overlordClan) {
@@ -12699,6 +12786,7 @@ const OFFICERS = [
                     p._ownActiveCount = ownCommanders.filter(c => !c.acted).length;
                     p._isVassal = prov.clanId != null && clanRepository.byId(prov.clanId)?.isVassalOf(PLAYER_ID);
                     p._isOverlord = playerClan?.isVassalOf(prov.clanId) || false;
+                    p._isAlly = prov.clanId != null && allianceService.isAlly(PLAYER_ID, prov.clanId);
                     p._hasBattle = warService.hasPendingForTarget(prov.id);
                     p._mapStats = `石${prov.power} 商${prov.totalCommerce}`;
                     if (!p._hasPlayerEstate) {
@@ -12712,10 +12800,10 @@ const OFFICERS = [
                         if (world.commandType === 'gift') {
                             p._isTargetable = prov.id !== uiState.sourceProvinceId;
                         } else {
-                            // Adjacent provinces OR own province with rival estates (civil war)
+                            // Adjacent provinces OR own province with hostile rival estates (civil war)
                             let isAdj = world.isAdjacent(uiState.sourceProvinceId, prov.id);
                             let hasCivilWarTarget = prov.id === uiState.sourceProvinceId
-                                && prov.estates.some(e => e.clanId !== PLAYER_ID);
+                                && prov.estates.some(e => e.clanId !== PLAYER_ID && !allianceService.isAlly(PLAYER_ID, e.clanId));
                             p._isTargetable = isAdj || hasCivilWarTarget;
                         }
                     } else {
@@ -12781,7 +12869,17 @@ const OFFICERS = [
                 let clanIds = [];
                 provinceRepository.all.forEach(p => {
                     p.presentClanIds.forEach(cid => {
-                        if (cid != null && cid !== PLAYER_ID && !clanIds.includes(cid)) clanIds.push(cid);
+                        if (cid == null || cid === PLAYER_ID || clanIds.includes(cid)) return;
+                        const c = clanRepository.byId(cid);
+                        if (!c) return;
+                        if (diploType === 'alliance') {
+                            if (c.isVassal || allianceService.isAlly(PLAYER_ID, cid)) return;
+                        } else if (diploType === 'vassalize') {
+                            if (c.isVassal || allianceService.inSameHierarchy(PLAYER_ID, cid)) return;
+                        } else if (diploType === 'bribe') {
+                            if (allianceService.inSameHierarchy(PLAYER_ID, cid)) return;
+                        }
+                        clanIds.push(cid);
                     });
                 });
                 return clanIds.map(fid => ({
@@ -13864,7 +13962,7 @@ const OFFICERS = [
                         div.style.opacity = "0.95";
                     } else {
                         div.style.opacity = "0.95";
-                        if (p.allies.includes(PLAYER_ID)) {
+                        if (p._isAlly) {
                             div.style.border = "3px dashed #2ecc71";
                         }
                     }
@@ -15036,15 +15134,16 @@ const OFFICERS = [
 
             async processClanTurn(clanId) {
                 let provinces = provinceRepository.byClan(clanId);
+                const sortAllies = allianceService.getAlliesOf(clanId);
                 // Process safe rear provinces FIRST so supply convoys & reinforcements arrive at frontlines this turn
                 provinces.sort((a, b) => {
                     let aFront = PROVINCES[a.id].adj.some(nid => {
                         const np = provinceRepository.byId(nid);
-                        return np && np.clanId !== clanId && !a.allies.includes(np.clanId);
+                        return np && np.clanId !== clanId && !sortAllies.includes(np.clanId);
                     }) ? 1 : 0;
                     let bFront = PROVINCES[b.id].adj.some(nid => {
                         const np = provinceRepository.byId(nid);
-                        return np && np.clanId !== clanId && !b.allies.includes(np.clanId);
+                        return np && np.clanId !== clanId && !sortAllies.includes(np.clanId);
                     }) ? 1 : 0;
                     return aFront - bFront;
                 });
@@ -15052,11 +15151,12 @@ const OFFICERS = [
                     const realProv = provinceRepository.byId(p.id);
                     const est = realProv ? realProv.estate(clanId) : null;
                     if (realProv && est) {
+                        const myAllies = allianceService.getAlliesOf(clanId);
                         const pCmds = realProv.clanCommanders(clanId);
                         const enemyNeighbors = PROVINCES[p.id].adj
                             .map(nid => provinceRepository.byId(nid))
-                            .filter(n => n && n.clanId !== clanId && !realProv.allies.includes(n.clanId));
-                        const isFrontline = enemyNeighbors.length > 0 || estateRepository.byProvince(p.id).some(e => e.clanId !== clanId && !realProv.allies.includes(e.clanId));
+                            .filter(n => n && n.clanId !== clanId && !myAllies.includes(n.clanId));
+                        const isFrontline = enemyNeighbors.length > 0 || estateRepository.byProvince(p.id).some(e => e.clanId !== clanId && !myAllies.includes(e.clanId));
                         const enemyTroops = enemyNeighbors.reduce((sum, n) => sum + n.clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0), 0);
                         const currentS = pCmds.reduce((s, cm) => s + cm.soldiers, 0);
                         const threatRatio = enemyTroops / Math.max(1, currentS);
@@ -15314,12 +15414,13 @@ const OFFICERS = [
                     };
 
                     // --- Estate-Level Strategic Diagnosis (computed once per action step) ---
+                    const myAllies = allianceService.getAlliesOf(actingClanId);
                     const pCommanders = aiProv.clanCommanders(actingClanId);
                     const cap = est.power * 2;
                     const neighbors = PROVINCES[p.id].adj.map(nid => provinceRepository.byId(nid)).filter(Boolean);
-                    const enemyNeighbors = neighbors.filter(n => n.clanId !== actingClanId && !aiProv.allies.includes(n.clanId));
+                    const enemyNeighbors = neighbors.filter(n => n.clanId !== actingClanId && !myAllies.includes(n.clanId));
                     const rivalEstates = estateRepository.byProvince(p.id).filter(e => e.clanId !== actingClanId);
-                    const hostileRivalEstates = rivalEstates.filter(e => !aiProv.allies.includes(e.clanId));
+                    const hostileRivalEstates = rivalEstates.filter(e => !myAllies.includes(e.clanId));
                     const isFrontline = enemyNeighbors.length > 0 || hostileRivalEstates.length > 0;
                     const enemyTroops = enemyNeighbors.reduce((sum, n) => sum + n.clanCommanders(n.clanId).reduce((s, cm) => s + cm.soldiers, 0), 0);
 
@@ -15339,7 +15440,7 @@ const OFFICERS = [
                     } else if (!isFrontline && hostileRivalEstates.length === 0) {
                         const hasFriendlyFrontline = neighbors.some(n => n.hasClan(actingClanId) && PROVINCES[n.id].adj.some(nid => {
                             const nn = provinceRepository.byId(nid);
-                            return nn && nn.clanId !== actingClanId && !n.allies.includes(nn.clanId);
+                            return nn && nn.clanId !== actingClanId && !myAllies.includes(nn.clanId);
                         }));
                         if (hasFriendlyFrontline) posture = 'REAR_LOGISTICS';
                     }
@@ -15390,7 +15491,7 @@ const OFFICERS = [
                             if (ce) myTotalPower += ce.power;
                             PROVINCES[cp.id].adj.forEach(nid => {
                                 const np = provinceRepository.byId(nid);
-                                if (np && np.clanId != null && np.clanId !== actingClanId && !rcp.allies.includes(np.clanId)) {
+                                if (np && np.clanId != null && np.clanId !== actingClanId && !myAllies.includes(np.clanId)) {
                                     hostileClanIds.add(np.clanId);
                                 }
                             });
@@ -15926,13 +16027,13 @@ const OFFICERS = [
                                 const targetDaimyo = Clan.daimyoOf(targetClanId);
                                 if (!targetClan || !targetDaimyo || !myDaimyo) return;
 
-                                const isAlly = aiProv.allies.includes(targetClanId);
+                                const isAlly = myAllies.includes(targetClanId);
                                 const curRel = officerRepository.byId(myDaimyo.uid).getRelation(targetDaimyo.uid);
                                 const targetClanSoldiers = provinceRepository.byClan(targetClanId)
                                     .reduce((s, tp) => s + provinceRepository.byId(tp.id).clanCommanders(targetClanId).reduce((s2, cm) => s2 + cm.soldiers, 0), 0);
 
-                                // 11a. Strategic Alliance & Inverse-Sized Pre-Alliance Gift Chain (minor survival OR multi-front relief)
-                                const wantsStrategicPact = !isAlly && (
+                                // 11a. Strategic Alliance & Inverse-Sized Pre-Alliance Gift Chain (sovereign independent clans only)
+                                const wantsStrategicPact = !isAlly && !myClan?.isVassal && !targetClan.isVassal && (
                                     (myTotalSoldiers < 600 && targetClanSoldiers > myTotalSoldiers * 1.35) ||
                                     (hostileClanIds.size >= 2 && targetClanSoldiers >= myTotalSoldiers * 0.55)
                                 );
@@ -15978,7 +16079,7 @@ const OFFICERS = [
                                 }
 
                                 // 11d. Clan-Aware Bribery with Dynamic Bonus Gold Sizing
-                                if (world.getIntelLevel(n.id, actingClanId) >= 3) {
+                                if (world.getIntelLevel(n.id, actingClanId) >= 3 && !allianceService.inSameHierarchy(actingClanId, targetClanId)) {
                                     const isDesperate = clanProvs.length <= 2 || c.amb >= 72;
                                     if (!((isAlly || curRel >= 55) && !isDesperate)) {
                                         n.clanCommanders(targetClanId).forEach(targetC => {
@@ -16023,7 +16124,7 @@ const OFFICERS = [
                                 const nReal = provinceRepository.byId(n.id);
                                 const nEst = nReal ? nReal.estate(actingClanId) : null;
                                 if (!nReal || !nEst) return;
-                                const nEnemyList = PROVINCES[n.id].adj.map(nid => provinceRepository.byId(nid)).filter(nn => nn && nn.clanId !== actingClanId && !nReal.allies.includes(nn.clanId));
+                                const nEnemyList = PROVINCES[n.id].adj.map(nid => provinceRepository.byId(nid)).filter(nn => nn && nn.clanId !== actingClanId && !myAllies.includes(nn.clanId));
                                 const nIsFront = nEnemyList.length > 0;
                                 if (!nIsFront) return;
 
@@ -16064,12 +16165,12 @@ const OFFICERS = [
                         const totalAtkSoldiers = marchingPeers.reduce((s, cm) => s + cm.soldiers, 0);
 
                         if (allowOffensiveWar && !isUnderAttack && c.isCombatant && c.soldiers > 15 && totalAtkSoldiers >= 60 && est.gold > 45) {
-                            const myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? (clanRepository.byId(actingClanId).overlord?.id ?? null) : null;
+                            const myClanObj = clanRepository.byId(actingClanId);
+                            const myOverlord = myClanObj?.overlord?.id ?? null;
+                            const myRootOverlord = myClanObj?.isVassal ? Clan.rootOverlordIdOf(actingClanId) : null;
                             const atkTargets = neighbors.filter(n => {
                                 if (n.clanId === actingClanId) return false;
-                                if (aiProv.allies.includes(n.clanId)) return false;
-                                const tOverlord = (n.clanId != null && clanRepository.byId(n.clanId)) ? (clanRepository.byId(n.clanId).overlord?.id ?? null) : null;
-                                if (myOverlord && (tOverlord === myOverlord || n.clanId == myOverlord)) return false;
+                                if (myAllies.includes(n.clanId)) return false;
                                 return true;
                             });
 
@@ -16094,11 +16195,13 @@ const OFFICERS = [
                                         if (target.civilLoyalty < 40) score += 28;
                                         if (target.defense < 60) score += 18;
                                     }
-                                    if (myOverlord) {
-                                        const overlordProvs = provinceRepository.byClan(myOverlord);
-                                        if (overlordProvs.some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id))) score += 38;
+                                    if (myRootOverlord) {
+                                        const overlordIds = myOverlord && myOverlord !== myRootOverlord ? [myOverlord, myRootOverlord] : [myRootOverlord];
+                                        const adjToOverlord = overlordIds.some(oid =>
+                                            provinceRepository.byClan(oid).some(op => PROVINCES[op.id].adj && PROVINCES[op.id].adj.includes(target.id))
+                                        );
+                                        if (adjToOverlord) score += 38;
                                     }
-                                    const myAllies = aiProv.allies || [];
                                     if (myAllies.length > 0 && PROVINCES[target.id].adj.some(nid => {
                                         const np = provinceRepository.byId(nid);
                                         return np && np.clanId !== target.clanId && myAllies.includes(np.clanId);
@@ -16114,12 +16217,10 @@ const OFFICERS = [
 
                         // 14. Domestic Unification War (civilWar) — Operation-Duration Logistics Sizing
                         if (allowOffensiveWar && !isUnderAttack && c.isCombatant && c.soldiers > 15 && hostileRivalEstates.length > 0 && est.rice > budget.pureMilitarySafeRice && est.gold > 35) {
-                            const myOverlord = (actingClanId != null && clanRepository.byId(actingClanId)) ? (clanRepository.byId(actingClanId).overlord?.id ?? null) : null;
                             const avgWar = marchingPeers.reduce((s, cm) => s + cm.war, 0) / Math.max(1, marchingPeers.length);
 
                             hostileRivalEstates.forEach(rivalEst => {
                                 const rivalClanId = rivalEst.clanId;
-                                if (myOverlord && (rivalClanId === myOverlord || clanRepository.byId(rivalClanId)?.overlord?.id === myOverlord)) return;
 
                                 const sup = this.calcCampaignSupplies(marchingPeers, rivalEst.defense || 80, est, budget, actingClanId, true);
                                 if (sup.cRice < sup.idealRice * 0.70) return;
@@ -16809,12 +16910,17 @@ const OFFICERS = [
                 if (!targetBusho || !senderBusho) return;
 
                 if (mail.type === 'alliance_req') {
+                    let senderClan = clanRepository.byId(fromFaction);
+                    let receiverClan = clanRepository.byId(toClan);
                     let senderDaimyo = Clan.daimyoOf(fromFaction);
                     let targetDaimyo = Clan.daimyoOf(toClan);
-                    if (!senderDaimyo || !targetDaimyo) return;
-                    let diploMult = 1.0 + FacilityBonus.getClanBonus(fromFaction, 'diplomacyBonus');
-                    let chance = officerRepository.byId(senderDaimyo.uid).getRelation(targetDaimyo.uid) * diploMult;
-                    let accepted = (Math.random() * 100 < chance);
+                    if (!senderDaimyo || !targetDaimyo || !senderClan || !receiverClan) return;
+                    let accepted = false;
+                    if (!senderClan.isVassal && !receiverClan.isVassal && !allianceService.isAlly(fromFaction, toClan)) {
+                        let diploMult = 1.0 + FacilityBonus.getClanBonus(fromFaction, 'diplomacyBonus');
+                        let chance = officerRepository.byId(senderDaimyo.uid).getRelation(targetDaimyo.uid) * diploMult;
+                        accepted = (Math.random() * 100 < chance);
+                    }
                     this.model.queueMail({
                         type: 'alliance_reply', fromClanId: toClan, fromProvId: mail.toProvId,
                         toClanId: fromFaction, toProvId: mail.fromProvId,
@@ -16822,27 +16928,36 @@ const OFFICERS = [
                     }, Math.max(0, this.model.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1));
                 }
                 else if (mail.type === 'alliance_reply') {
-                    if (mail.data.accepted) {
-                        log(`[同盟締結] ${clanRepository.byId(fromFaction).name} と ${clanRepository.byId(toClan).name} が同盟を結びました！`, 'success');
+                    let c1 = clanRepository.byId(fromFaction);
+                    let c2 = clanRepository.byId(toClan);
+                    if (mail.data.accepted && c1 && c2 && !c1.isVassal && !c2.isVassal) {
+                        log(`[同盟締結] ${c1.name} と ${c2.name} が同盟を結びました！`, 'success');
                         let duration = 24;
                         allianceService.form(fromFaction, toClan, duration, this.model.year * 12 + this.model.month + duration);
+                    } else if (mail.data.accepted) {
+                        log(`[同盟不成立] 従属関係の変化により ${c1?.name || '?'} と ${c2?.name || '?'} の同盟は成立しませんでした。`, 'info');
                     } else {
                         log(`[同盟拒否] ${clanRepository.byId(toClan).name} は ${clanRepository.byId(fromFaction).name} の同盟打診を拒否しました。`, 'warning');
                     }
                 }
                 else if (mail.type === 'vassalize_req') {
+                    let senderClan = clanRepository.byId(fromFaction);
+                    let receiverClan = clanRepository.byId(toClan);
                     let senderDaimyo = Clan.daimyoOf(fromFaction);
                     let targetDaimyo = Clan.daimyoOf(toClan);
-                    if (!senderDaimyo || !targetDaimyo) return;
-                    let senderPower = 0, targetPower = 0;
-                    provinceRepository.all.forEach(p => {
-                        if (p.clanId === fromFaction) senderPower += p.clanCommanders(fromFaction).reduce((s, c) => s + c.soldiers, 0);
-                        if (p.clanId === toClan) targetPower += p.clanCommanders(toClan).reduce((s, c) => s + c.soldiers, 0);
-                    });
-                    let ratio = senderPower / (targetPower || 1);
-                    let relation = officerRepository.byId(senderDaimyo.uid).getRelation(targetDaimyo.uid);
-                    let chance = (relation - 30) + (ratio >= 3 ? 40 : ratio >= 2 ? 20 : ratio >= 1.5 ? 10 : 0);
-                    let accepted = (Math.random() * 100 < chance);
+                    if (!senderDaimyo || !targetDaimyo || !senderClan || !receiverClan) return;
+                    let accepted = false;
+                    if (!senderClan.isVassal && !receiverClan.isVassal && !allianceService.inSameHierarchy(fromFaction, toClan)) {
+                        let senderPower = 0, targetPower = 0;
+                        provinceRepository.all.forEach(p => {
+                            if (p.clanId === fromFaction) senderPower += p.clanCommanders(fromFaction).reduce((s, c) => s + c.soldiers, 0);
+                            if (p.clanId === toClan) targetPower += p.clanCommanders(toClan).reduce((s, c) => s + c.soldiers, 0);
+                        });
+                        let ratio = senderPower / (targetPower || 1);
+                        let relation = officerRepository.byId(senderDaimyo.uid).getRelation(targetDaimyo.uid);
+                        let chance = (relation - 30) + (ratio >= 3 ? 40 : ratio >= 2 ? 20 : ratio >= 1.5 ? 10 : 0);
+                        accepted = (Math.random() * 100 < chance);
+                    }
                     this.model.queueMail({
                         type: 'vassalize_reply', fromClanId: toClan, fromProvId: mail.toProvId,
                         toClanId: fromFaction, toProvId: mail.fromProvId,
@@ -16852,10 +16967,15 @@ const OFFICERS = [
                 else if (mail.type === 'vassalize_reply') {
                     if (mail.data.accepted) {
                         let vassal = clanRepository.byId(fromFaction);
-                        if (vassal) {
+                        let overlord = clanRepository.byId(toClan);
+                        if (vassal && overlord && !vassal.isVassal && !overlord.isVassal && !overlord.isVassalOf(fromFaction)) {
+                            // Dissolve any standalone treaties held by the new vassal; diplomacy now delegates to rootOverlord
+                            allianceService.dissolveAllForClan(fromFaction);
                             vassal.data.parentClanId = toClan;
-                            log(`[臣従] ${clanRepository.byId(fromFaction).name} が ${clanRepository.byId(toClan).name} に臣従しました！`, 'success');
-                            allianceService.form(fromFaction, toClan, 9999, 99999);
+                            log(`[臣従] ${vassal.name} が ${overlord.name} に臣従しました！`, 'success');
+                            if (typeof turnController !== 'undefined') turnController.checkGameEnd();
+                        } else if (vassal && overlord) {
+                            log(`[臣従不成立] 従属関係の変化により ${vassal.name} の臣従は成立しませんでした。`, 'info');
                         }
                     } else {
                         log(`[臣従拒否] ${clanRepository.byId(fromFaction).name} は ${clanRepository.byId(toClan).name} の臣従要求を拒否しました。`, 'warning');
@@ -17137,6 +17257,12 @@ const OFFICERS = [
                 let toClan = mail.toClanId;
 
                 if (mail.type === 'alliance_req') {
+                    const senderClan = clanRepository.byId(fromFaction);
+                    const myClan = clanRepository.byId(toClan);
+                    if (accept && (senderClan?.isVassal || myClan?.isVassal)) {
+                        alert('従属勢力は独自の同盟を結べません（外交権は宗主に属します）。');
+                        return;
+                    }
                     let delay = Math.max(0, this.model.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
                     this.model.queueMail({
                         type: 'alliance_reply', fromClanId: toClan, fromProvId: mail.toProvId,
@@ -17150,17 +17276,27 @@ const OFFICERS = [
                         log(`[同盟返答] 当家は ${clanRepository.byId(fromFaction).name} の同盟打診を拒否する返書を送りました。(到着予定: ${delayStr})`, 'info');
                     }
                 } else if (mail.type === 'alliance_reply') {
-                    if (mail.data.accepted) {
-                        log(`[同盟締結] ${clanRepository.byId(fromFaction).name} との同盟が成立しました！`, 'success');
+                    const c1 = clanRepository.byId(fromFaction);
+                    const c2 = clanRepository.byId(toClan);
+                    if (mail.data.accepted && c1 && c2 && !c1.isVassal && !c2.isVassal) {
+                        log(`[同盟締結] ${c1.name} との同盟が成立しました！`, 'success');
                         let duration = 24;
                         allianceService.form(fromFaction, toClan, duration, this.model.year * 12 + this.model.month + duration);
                         let myDaimyo = Clan.daimyoOf(toClan);
                         let theirDaimyo = Clan.daimyoOf(fromFaction);
                         if (myDaimyo && theirDaimyo) officerRepository.byId(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_ALLIANCE);
+                    } else if (mail.data.accepted) {
+                        log(`[同盟不成立] 従属関係の変化により ${c1?.name || '?'} との同盟は成立しませんでした。`, 'info');
                     } else {
                         log(`[同盟拒否] ${clanRepository.byId(fromFaction).name} に同盟を拒否されました。`, 'warning');
                     }
                 } else if (mail.type === 'vassalize_req') {
+                    const senderClan = clanRepository.byId(fromFaction);
+                    const myClan = clanRepository.byId(toClan);
+                    if (accept && (senderClan?.isVassal || myClan?.isVassal)) {
+                        alert('既に他家の従属下にあるため、この臣従要求は承諾できません。');
+                        return;
+                    }
                     let delay = Math.max(0, this.model.getProvinceDistance(mail.toProvId, mail.fromProvId) - 1);
                     this.model.queueMail({
                         type: 'vassalize_reply', fromClanId: toClan, fromProvId: mail.toProvId,
@@ -17175,14 +17311,18 @@ const OFFICERS = [
                 } else if (mail.type === 'vassalize_reply') {
                     if (mail.data.accepted) {
                         let vassal = clanRepository.byId(fromFaction);
-                        if (vassal) {
+                        let overlord = clanRepository.byId(toClan);
+                        if (vassal && overlord && !vassal.isVassal && !overlord.isVassal && !overlord.isVassalOf(fromFaction)) {
+                            // Dissolve any standalone treaties held by the new vassal; diplomacy now delegates to rootOverlord
+                            allianceService.dissolveAllForClan(fromFaction);
                             vassal.data.parentClanId = toClan;
-                            log(`[臣従] ${clanRepository.byId(fromFaction).name} が当家に臣従しました！`, 'success');
-                            allianceService.form(fromFaction, toClan, 9999, 99999);
+                            log(`[臣従] ${vassal.name} が当家に臣従しました！`, 'success');
                             let myDaimyo = Clan.daimyoOf(toClan);
                             let theirDaimyo = Clan.daimyoOf(fromFaction);
                             if (myDaimyo && theirDaimyo) officerRepository.byId(myDaimyo.uid).modRelation(theirDaimyo.uid, CONFIG.DIPLOMACY.REL_GIFT);
                             if (typeof turnController !== 'undefined') turnController.checkGameEnd();
+                        } else if (vassal) {
+                            log(`[臣従不成立] 従属関係の変化により ${vassal.name} の臣従は成立しませんでした。`, 'info');
                         }
                     } else {
                         log(`[臣従拒否] ${clanRepository.byId(fromFaction).name} に臣従を拒否されました。`, 'warning');
@@ -17315,6 +17455,29 @@ const OFFICERS = [
                 this.sidebarView = sidebarView;
                 this.diplomacyView = diplomacyView;
             }
+            _validateDiplomacyTarget(type, targetClanId) {
+                const playerClan = clanRepository.byId(PLAYER_ID);
+                if ((type === 'alliance' || type === 'vassalize') && playerClan?.isVassal) {
+                    alert(`当家は${playerClan.rootOverlord.name}の従属勢力のため、独自の同盟・臣従外交は行えません（外交権は宗主に属します）。`);
+                    return false;
+                }
+                if (targetClanId == null) return true;
+                const targetClan = clanRepository.byId(targetClanId);
+                if (!targetClan) return false;
+                if ((type === 'alliance' || type === 'vassalize' || type === 'bribe') && allianceService.inSameHierarchy(PLAYER_ID, targetClanId)) {
+                    alert(`${targetClan.name}は同一一門・傘下の味方勢力です。`);
+                    return false;
+                }
+                if ((type === 'alliance' || type === 'vassalize') && targetClan.isVassal) {
+                    alert(`${targetClan.name}は${targetClan.rootOverlord.name}の従属勢力です。同盟・臣従外交は最高宗主である${targetClan.rootOverlord.name}に対して行ってください。`);
+                    return false;
+                }
+                if (type === 'alliance' && allianceService.isAlly(PLAYER_ID, targetClanId)) {
+                    alert(`${targetClan.name}とは既に同盟関係にあります。`);
+                    return false;
+                }
+                return true;
+            }
             startDiplomacy(type, targetProvinceId, explicitTargetClanId) {
                 const targetP = provinceRepository.byId(targetProvinceId);
                 if (!targetP) return;
@@ -17330,6 +17493,7 @@ const OFFICERS = [
                     alert("外交対象の勢力が見つかりません");
                     return;
                 }
+                if (!this._validateDiplomacyTarget(type, targetClanId)) return;
                 diploType = type;
                 diploSource = { province: sourceP, agent: busho };
                 if (type === 'alliance' || type === 'vassalize') {
@@ -17372,6 +17536,8 @@ const OFFICERS = [
             prepDiplomacy(type) {
                 const targetP = this.uiState.currentProvince;
                 const targetB = officerRepository.byId(this.uiState.activeBushoUid);
+                const targetClanId = targetB?.clanId ?? targetP?.clanId;
+                if (!this._validateDiplomacyTarget(type, targetClanId)) return;
                 diploTarget = { province: targetP, busho: targetB };
                 let bestProv = null;
                 let maxGold = 0;
@@ -17419,6 +17585,7 @@ const OFFICERS = [
                 let tB = diploTarget.busho;
                 let tP = diploTarget.province?.id != null ? (provinceRepository.byId(diploTarget.province.id) || diploTarget.province) : diploTarget.province;
                 const targetClanId = tB?.clanId ?? tP.clanId;
+                if (!this._validateDiplomacyTarget(type, targetClanId)) return;
                 const sEst = sP.estate(PLAYER_ID);
                 if (!sEst) { alert("所領が存在しません"); return; }
                 sA.acted = true;
@@ -17622,6 +17789,7 @@ const OFFICERS = [
             }
 
             prepAgent(type) {
+                if (!this._validateDiplomacyTarget(type, null)) return;
                 diploType = type;
                 const pRaw = this.uiState.currentProvince;
                 const p = pRaw?.id != null ? (provinceRepository.byId(pRaw.id) || pRaw) : pRaw;
@@ -17633,6 +17801,7 @@ const OFFICERS = [
             }
 
             selectClan(fid) {
+                if (!this._validateDiplomacyTarget(diploType, fid)) return;
                 if (diploType === 'alliance' || diploType === 'vassalize') {
                     let targetDaimyo = Clan.daimyoOf(fid);
                     if (!targetDaimyo) { alert("\u5927\u540d\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093"); return; }
@@ -18010,8 +18179,8 @@ const OFFICERS = [
                 // movingBushos.reverse(); // No longer needed for array splice order
 
                 // コスト
-                let isCivilWar = (target.id === source.id && target.estates.some(e => e.clanId !== PLAYER_ID));
                 const playerClanId = world.playerClanId || PLAYER_ID;
+                let isCivilWar = (target.id === source.id && target.estates.some(e => e.clanId !== playerClanId && !allianceService.isAlly(playerClanId, e.clanId)));
                 const sEst = source.estate(playerClanId);
                 const tEst = target.estate(playerClanId);
 
@@ -18024,8 +18193,8 @@ const OFFICERS = [
                         sEst.rice = Math.max(0, sEst.rice - (5 + halfRice));
                     }
 
-                    // 防衛側: 自勢力以外で最大のEstate
-                    let rivalEstates = target.estates.filter(e => e.clanId !== PLAYER_ID);
+                    // 防衛側: 自勢力および味方以外で最大のEstate
+                    let rivalEstates = target.estates.filter(e => e.clanId !== playerClanId && !allianceService.isAlly(playerClanId, e.clanId));
                     let targetClanId = rivalEstates.sort((a, b) => b.cho - a.cho)[0]?.clanId;
                     if (!targetClanId) { alert('攻撃対象がありません'); this.mapView.render(); return; }
 
@@ -18040,7 +18209,7 @@ const OFFICERS = [
                     });
                     log(`【国内戦】武将${movingBushos.length}名が${target.name}の${clanRepository.byId(targetClanId)?.name || '?'}勢力へ攻撃を開始！`, 'danger');
                     this.mapView.render();
-                } else if (target.hasClan(playerClanId) || allianceService.exists(playerClanId, target.clanId) || (source.clanId === playerClanId && source.allies.includes(target.clanId))) {
+                } else if (target.hasClan(playerClanId) || allianceService.isAlly(playerClanId, target.clanId)) {
                     if (sEst) {
                         sEst.gold = Math.max(0, sEst.gold - this.model.valGold);
                         sEst.rice = Math.max(0, sEst.rice - (10 + this.model.valRice));
@@ -18823,16 +18992,14 @@ const OFFICERS = [
             isEnemy(fid1, fid2) {
                 if (fid1 === fid2) return false;
                 if (fid1 == null || fid2 == null) return true;
-                let p1 = provinceRepository.byClan(fid1)[0];
-                return !p1 || !p1.allies.includes(fid2);
+                return !allianceService.isAlly(fid1, fid2);
             },
             isEnemyUnit(u, target) {
                 return BattleLogic.isEnemy(u.clanId, target.clanId);
             },
             isPlayerFaction(fid) {
                 if (fid === PLAYER_ID) return true;
-                let pp = provinceRepository.byClan(PLAYER_ID)[0];
-                return pp && pp.allies.includes(fid);
+                return allianceService.isAlly(PLAYER_ID, fid);
             },
 
             // --- Hex geometry (odd-r pointy-top) ---
@@ -19427,9 +19594,8 @@ const OFFICERS = [
                 if (ownLands.length > 0) return ownLands[0];
 
                 let alliedLands = neighbors.filter(p => {
-                    if (p.clanId === fid) return false;
-                    let myProv = provinceRepository.byClan(fid)[0];
-                    return myProv && myProv.allies.includes(p.clanId);
+                    if (p.clanId === fid || p.clanId == null) return false;
+                    return allianceService.isAlly(fid, p.clanId);
                 });
                 if (alliedLands.length > 0) return alliedLands[0];
 
@@ -24577,8 +24743,7 @@ const OFFICERS = [
                         let attackerFactions = [...new Set(war.units.filter(u => !u.isKonida && u.clanId !== defClanId).map(u => u.clanId))];
                         let allAllied = attackerFactions.length > 0 && attackerFactions.every(fid => {
                             if (fid === defClanId) return true;
-                            let p = provinceRepository.byClan(fid)[0];
-                            return p && p.allies.includes(defClanId);
+                            return allianceService.isAlly(fid, defClanId);
                         });
                         if (allAllied) {
                             log(`【戦争終結】${targetProv.name}は同盟国の支配下に。戦争は終結しました。`, 'info');
