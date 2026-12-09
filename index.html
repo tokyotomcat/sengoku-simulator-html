@@ -1046,7 +1046,17 @@
             background: rgba(20, 20, 26, 0.92) !important;
             border-left: 1px solid var(--border-gold) !important;
             overflow-y: auto !important;
+            overflow-x: hidden;
             backdrop-filter: blur(12px);
+        }
+
+        #sidebar > * {
+            flex-shrink: 0;
+        }
+
+        #sidebar > .sidebar-spacer {
+            flex: 1 1 auto;
+            min-height: 4px;
         }
 
         #busho-popup-panel {
@@ -12609,13 +12619,14 @@ const OFFICERS = [
                     this._activeTab = 'all';
                     return;
                 }
-                this._tabsEl.style.display = 'block';
+                this._tabsEl.style.display = 'flex';
 
                 const mkTab = (id, label, color, isActive) => {
-                    const bg = isActive ? 'rgba(255,255,255,0.08)' : 'transparent';
+                    const bg = isActive ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.02)';
                     const border = isActive ? color : 'transparent';
-                    const textColor = isActive ? '#fff' : '#777';
-                    return `<span data-estate-tab="${escHtml(id)}" style="display:inline-block; padding:3px 8px; margin-right:2px; cursor:pointer; color:${textColor}; background:${bg}; border-bottom:2px solid ${border}; border-radius:3px 3px 0 0; transition:all 0.15s;">${escHtml(label)}</span>`;
+                    const textColor = isActive ? '#fff' : '#888';
+                    const fw = isActive ? 'bold' : 'normal';
+                    return `<span data-estate-tab="${escHtml(id)}" style="display:inline-block; padding:3px 7px; cursor:pointer; font-weight:${fw}; line-height:1.25; color:${textColor}; background:${bg}; border-bottom:2px solid ${border}; border-radius:3px 3px 0 0; transition:all 0.15s;">${escHtml(label)}</span>`;
                 };
 
                 let tabsHtml = mkTab('all', '国全体', '#d4af37', this._activeTab === 'all');
@@ -16778,7 +16789,7 @@ const OFFICERS = [
                                 <div id="sidebar-spy-overview"
                                     style="display:none; border-bottom:1px solid #333; background:#1a1026; font-size:0.7em;"></div>
                                 <div id="sidebar-estate-tabs"
-                                    style="display:none; background:#1a1a2e; border-bottom:1px solid #333; padding:2px 4px 0; font-size:0.65em; overflow-x:auto; white-space:nowrap;"></div>
+                                    style="display:none; flex-wrap:wrap; gap:2px 3px; align-items:center; flex-shrink:0; position:sticky; top:0; z-index:6; background:#1a1a2e; border-bottom:1px solid #333; padding:3px 4px 2px; font-size:0.68em;"></div>
                                 <div id="sidebar-province-info"
                                     style="background:#1a1a2e; border-bottom:1px solid #333; padding:4px 6px; font-size:0.7em; display:none;">
                                 </div>
@@ -16797,8 +16808,8 @@ const OFFICERS = [
                                 <div id="sidebar-action-area"
                                     style="display:none; background:#202020; padding:4px 6px; border-bottom:1px solid #333; font-size:0.75em;">
                                 </div>
-                                <div style="flex:1;"></div>
-                                <div id="sidebar-bottom-controls" style="display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid #333;"></div>
+                                <div class="sidebar-spacer" style="flex:1;"></div>
+                                <div id="sidebar-bottom-controls" style="display:flex; flex-direction:column; flex-shrink:0; gap:3px; padding:4px; border-top:1px solid #333;"></div>
                             </div>
                         </div>
                     `;
